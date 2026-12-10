@@ -24,6 +24,12 @@ Nothing in this file authorizes performance work.
 
 ## Lifecycle and ownership
 
+- **Flutter 3.50.2 + NVIDIA: every FlView after the first is black.** `#198260`
+  (`87209c93024`) moved the subsurface EGL context to the raster thread;
+  `eglMakeCurrent` fails, the strip's Flutter layer paints nothing (blur only).
+  3.50.1 renders; per-view engine avoids but breaks one-engine; Mesa EGL masks
+  then SIGSEGVs; not fonts/Impeller. https://github.com/flutter/flutter/issues/198260#issuecomment-7583294953
+
 - **3.50 hide/show can leave a black strip.** `#196862`: after
   `gtk_widget_hide`/`show`, GTK replaces the toplevel `wl_surface` and the
   subsurface is not recreated. Trickster hides/shows strips for
