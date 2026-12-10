@@ -49,6 +49,20 @@ The settings document path is always
 
 An invalid `session.conf` is ignored with a log line and defaults are used.
 
+## Runtime log
+
+**Current.** The bar and the settings process share one append-only runtime
+log. `TRICKSTER_LOG_FILE` in the process environment selects the file; it is
+not read from `session.conf` and has no CLI flag. Otherwise the path is
+`$XDG_STATE_HOME/trickster/trickster.log`, falling back to
+`$HOME/.local/state/trickster/trickster.log`. If that file cannot be written,
+the logger falls back to `$XDG_RUNTIME_DIR/trickster.log`, then
+`$TMPDIR|/tmp/trickster.log`, then stderr; a failed write still reaches
+stderr. Each file caps at 1 MiB and rotates to a single `.1` backup before an
+append that would cross the cap. Records are UTC-stamped and tagged `[bar]`,
+`[settings]`, or `[native]`, and the first INFO line at startup names the
+chosen path.
+
 ## `$XDG_CONFIG_HOME/trickster/outputs.conf`
 
 Denial's `system_bar=` grammar, verbatim:
@@ -135,14 +149,18 @@ The document carries:
   instead of silently defaulting. Duplicates keep their first occurrence;
   unknown names stay in the document but render and start nothing.
 - `module_placement`: leading/center/trailing zone per module;
+- `apps.pins`: the ordered pinned-launcher list, each entry
+  `{desktop_id, name, icon, wm_class}`. The cached name and icon keep a pin
+  readable when its desktop file disappears, and the settings pin editor
+  writes the same list;
 - `accent`, `accent_source`, `accent_wallpaper_pick`;
 - `display_appearance`: per-connector appearance overrides; an unplugged
   connector that still owns one keeps its own chip beside the live outputs, so
   the stale entry stays selectable and resettable without the monitor
   attached;
-- `appearance`, `workspaces`, `cpu`, `ram`, `temperature`, `disk`, `clock`,
-  `battery`, `network`, `gpu`, `vram`, `media`, `opencode`: nested module
-  options;
+- `appearance`, `workspaces`, `apps`, `cpu`, `ram`, `temperature`, `disk`,
+  `clock`, `battery`, `network`, `gpu`, `vram`, `media`, `opencode`: nested
+  module options;
 - `locale`: `en` or `zh`; null follows the system.
 
 Every write is revision-checked against a fresh read of the live document.
