@@ -525,6 +525,10 @@
   "@settingsUnavailableNoBattery": {
     "description": "Reason shown when no battery is detected."
   },
+  "settingsUnavailableNoGpu": "未检测到 GPU 使用率来源",
+  "@settingsUnavailableNoGpu": {
+    "description": "Reason shown when no GPU utilization source is detected."
+  },
   "settingsUnavailableNoVram": "未检测到独立显存",
   "@settingsUnavailableNoVram": {
     "description": "Reason shown when no dedicated GPU memory source is detected."
@@ -1173,5 +1177,149 @@
   "barMenuSettings": "Trickster 设置",
   "@barMenuSettings": {
     "description": "Entry in the empty-bar context menu that opens the settings application."
+  },
+  "moduleApps": "应用",
+  "@moduleApps": {
+    "description": "Display name of the apps module."
+  },
+  "appsPinTooltipRunning": "{name} — 运行中",
+  "@appsPinTooltipRunning": {
+    "description": "Tooltip for a pinned launcher with at least one open window.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Firefox"
+      }
+    }
+  },
+  "appsPinTooltipIdle": "{name} — 未运行",
+  "@appsPinTooltipIdle": {
+    "description": "Tooltip for a pinned launcher with no open window.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Firefox"
+      }
+    }
+  },
+  "appsWindowTooltip": "{title} — {workspace}",
+  "@appsWindowTooltip": {
+    "description": "Tooltip for a running window icon: its title and workspace.",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "收件箱"
+      },
+      "workspace": {
+        "type": "String",
+        "example": "2"
+      }
+    }
+  },
+  "appsMenuLaunch": "启动",
+  "@appsMenuLaunch": {
+    "description": "Apps menu entry that starts a pinned application."
+  },
+  "appsMenuUnpin": "取消固定",
+  "@appsMenuUnpin": {
+    "description": "Apps menu entry that removes a pinned launcher."
+  },
+  "appsMenuClose": "关闭",
+  "@appsMenuClose": {
+    "description": "Apps menu entry that closes a running window."
+  },
+  "appsMenuSendToWorkspace": "移动到工作区",
+  "@appsMenuSendToWorkspace": {
+    "description": "Apps menu submenu that moves a running window to another workspace."
+  },
+  "appsMenuPin": "固定到状态栏",
+  "@appsMenuPin": {
+    "description": "Apps menu entry that pins a running window's desktop entry to the bar."
+  },
+  "settingsAppsPinned": "已固定应用",
+  "@settingsAppsPinned": {
+    "description": "Heading above the ordered list of pinned launcher apps."
+  },
+  "settingsAppsPinnedEmpty": "还没有固定应用。可从运行中窗口的菜单固定，或在下方添加。",
+  "@settingsAppsPinnedEmpty": {
+    "description": "Caption shown while the Apps pin list is empty."
+  },
+  "settingsAppsAdd": "添加应用",
+  "@settingsAppsAdd": {
+    "description": "Heading above the installed-application search."
+  },
+  "settingsAppsSearch": "搜索应用",
+  "@settingsAppsSearch": {
+    "description": "Accessible label for the installed-application search field."
+  },
+  "settingsAppsSearchHint": "按名称或桌面文件 ID 筛选",
+  "@settingsAppsSearchHint": {
+    "description": "Hint text inside the installed-application search field."
+  },
+  "settingsAppsLoading": "正在加载已安装应用…",
+  "@settingsAppsLoading": {
+    "description": "Caption shown while the installed-application catalog loads."
+  },
+  "settingsAppsNoApplications": "未找到已安装应用。",
+  "@settingsAppsNoApplications": {
+    "description": "Caption shown when the desktop-application catalog is empty."
+  },
+  "settingsAppsNoMatches": "没有匹配的应用。",
+  "@settingsAppsNoMatches": {
+    "description": "Caption shown when the application search matches nothing."
+  },
+  "settingsAppsInstalled": "已安装应用",
+  "@settingsAppsInstalled": {
+    "description": "Heading above the filtered installed-application candidates."
+  },
+  "settingsAppsPin": "将 {name} 固定到状态栏",
+  "@settingsAppsPin": {
+    "description": "Accessible label for an installed-application candidate row.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Firefox"
+      }
+    }
+  },
+  "settingsAppsPinRow": "已固定：{name}",
+  "@settingsAppsPinRow": {
+    "description": "Accessible label for one pinned-application row.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Firefox"
+      }
+    }
+  },
+  "settingsAppsMoveUp": "将 {name} 前移",
+  "@settingsAppsMoveUp": {
+    "description": "Accessible label for a pin's move-earlier button.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Firefox"
+      }
+    }
+  },
+  "settingsAppsMoveDown": "将 {name} 后移",
+  "@settingsAppsMoveDown": {
+    "description": "Accessible label for a pin's move-later button.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Firefox"
+      }
+    }
+  },
+  "settingsAppsRemove": "从状态栏移除 {name}",
+  "@settingsAppsRemove": {
+    "description": "Accessible label for a pin's remove button.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Firefox"
+      }
+    }
   }
 }

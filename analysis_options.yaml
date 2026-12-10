@@ -36,7 +36,6 @@ linter:
     # API / maintainability
     - combinators_ordering
     - comment_references
-    - one_member_abstracts
     - use_super_parameters
     - use_named_constants
 

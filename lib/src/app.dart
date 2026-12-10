@@ -20,11 +20,13 @@ import 'package:trickster/src/control/control_server.dart';
 import 'package:trickster/src/layout/shell_keys.dart';
 import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/locale.dart';
+import 'package:trickster/src/logging.dart';
 import 'package:trickster/src/platform/layer_shell.dart';
 import 'package:trickster/src/platform/power_settings.dart';
 import 'package:trickster/src/services/overlay_coordinator.dart';
 import 'package:trickster/src/services/status_notifier.dart'
     show SystemTrayAction;
+import 'package:trickster/src/state/apps_menu.dart';
 import 'package:trickster/src/state/bar_menu_bloc.dart';
 import 'package:trickster/src/state/calendar_bloc.dart';
 import 'package:trickster/src/state/capabilities_bloc.dart';
@@ -165,6 +167,7 @@ class _TricksterAppState extends State<TricksterApp>
   late final OverlayCoordinator _overlayCoordinator;
   late final TrayMenuBloc _menuBloc;
   late final BarMenuBloc _barMenuBloc;
+  late final AppsMenuBloc _appsMenuBloc;
   late final CalendarBloc _calendarBloc;
   late final VolumeSliderBloc _volumeSliderBloc;
   late final OverlayTooltipBloc _tooltipBloc;
@@ -216,6 +219,10 @@ class _TricksterAppState extends State<TricksterApp>
       // Forward the bar's effective outputs override so the settings
       // application edits the same document this process read.
       configPath: widget.initial.paths.outputOverride,
+    );
+    _appsMenuBloc = AppsMenuBloc(
+      layerShell: _layerShell,
+      coordinator: _overlayCoordinator,
     );
     _calendarBloc = CalendarBloc(
       layerShell: _layerShell,
@@ -303,6 +310,7 @@ class _TricksterAppState extends State<TricksterApp>
     unawaited(_control?.dispose());
     unawaited(_menuBloc.close());
     unawaited(_barMenuBloc.close());
+    unawaited(_appsMenuBloc.close());
     unawaited(_calendarBloc.close());
     unawaited(_volumeSliderBloc.close());
     unawaited(_tooltipBloc.close());
@@ -327,6 +335,7 @@ class _TricksterAppState extends State<TricksterApp>
         .toSet();
     _menuBloc.add(TrayMenuViewsRetained(liveViewIds));
     _barMenuBloc.add(BarMenuViewsRetained(liveViewIds));
+    _appsMenuBloc.add(AppsMenuViewsRetained(liveViewIds));
     _calendarBloc.add(CalendarViewsRetained(liveViewIds));
     _volumeSliderBloc.add(VolumeSliderViewsRetained(liveViewIds));
     _tooltipBloc.add(OverlayTooltipViewsRetained(liveViewIds));
@@ -335,6 +344,7 @@ class _TricksterAppState extends State<TricksterApp>
           (viewId) =>
               !_menuBloc.state.isMenuView(viewId) &&
               !_barMenuBloc.state.isBarMenuView(viewId) &&
+              !_appsMenuBloc.state.isAppsMenuView(viewId) &&
               !_calendarBloc.state.isCalendarView(viewId) &&
               !_volumeSliderBloc.state.isSliderView(viewId) &&
               !_tooltipBloc.state.isTooltipView(viewId),
@@ -360,7 +370,7 @@ class _TricksterAppState extends State<TricksterApp>
       );
       _apply(merged);
       if (merged.outputsWarning case final warning?) {
-        stderr.writeln(
+        logWarn(
           'trickster: outputs.conf invalid ($warning); '
           'using outputs.conf.prev',
         );
@@ -369,10 +379,10 @@ class _TricksterAppState extends State<TricksterApp>
         return null;
       }
       final error = merged.errorSummary!;
-      stderr.writeln('trickster: keeping last-good config: $error');
+      logError('trickster: keeping last-good config: $error');
       return error;
     } on Object catch (error) {
-      stderr.writeln('trickster: keeping last-good config: $error');
+      logError('trickster: keeping last-good config: $error');
       return '$error';
     }
   }
@@ -518,6 +528,7 @@ class _TricksterAppState extends State<TricksterApp>
                       for (final view in views)
                         if (_menuBloc.state.isMenuView(view.viewId) ||
                             _barMenuBloc.state.isBarMenuView(view.viewId) ||
+                            _appsMenuBloc.state.isAppsMenuView(view.viewId) ||
                             _calendarBloc.state.isCalendarView(view.viewId) ||
                             _volumeSliderBloc.state.isSliderView(view.viewId) ||
                             _tooltipBloc.state.isTooltipView(view.viewId))
@@ -537,31 +548,35 @@ class _TricksterAppState extends State<TricksterApp>
                       value: _volumeSliderBloc,
                       child: BlocProvider<OverlayTooltipBloc>.value(
                         value: _tooltipBloc,
-                        child: ModuleScope(
-                          // The control status handler needs a context below the
-                          // module providers to read their states.
-                          child: Builder(
-                            builder: (context) {
-                              _moduleContext = context;
-                              return ViewCollection(
-                                views: outputs.active
-                                    ? <Widget>[
-                                        for (final view in views)
-                                          if (hostedViewIds == null ||
-                                              hostedViewIds.contains(
-                                                view.viewId,
-                                              ))
-                                            _ViewSurface(
-                                              key: ValueKey<int>(view.viewId),
-                                              view: view,
-                                              layerShell: _layerShell,
-                                              blur: blur,
-                                              output: viewOutputs[view.viewId],
-                                            ),
-                                      ]
-                                    : const <Widget>[],
-                              );
-                            },
+                        child: BlocProvider<AppsMenuBloc>.value(
+                          value: _appsMenuBloc,
+                          child: ModuleScope(
+                            // The control status handler needs a context below the
+                            // module providers to read their states.
+                            child: Builder(
+                              builder: (context) {
+                                _moduleContext = context;
+                                return ViewCollection(
+                                  views: outputs.active
+                                      ? <Widget>[
+                                          for (final view in views)
+                                            if (hostedViewIds == null ||
+                                                hostedViewIds.contains(
+                                                  view.viewId,
+                                                ))
+                                              _ViewSurface(
+                                                key: ValueKey<int>(view.viewId),
+                                                view: view,
+                                                layerShell: _layerShell,
+                                                blur: blur,
+                                                output:
+                                                    viewOutputs[view.viewId],
+                                              ),
+                                        ]
+                                      : const <Widget>[],
+                                );
+                              },
+                            ),
                           ),
                         ),
                       ),
@@ -618,6 +633,7 @@ class _ViewSurfaceState extends State<_ViewSurface> {
   bool get _isOverlayView {
     return context.read<TrayMenuBloc>().state.isMenuView(widget.view.viewId) ||
         context.read<BarMenuBloc>().state.isBarMenuView(widget.view.viewId) ||
+        context.read<AppsMenuBloc>().state.isAppsMenuView(widget.view.viewId) ||
         context.read<CalendarBloc>().state.isCalendarView(widget.view.viewId) ||
         context.read<VolumeSliderBloc>().state.isSliderView(
           widget.view.viewId,

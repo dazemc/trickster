@@ -19,6 +19,7 @@ void main() {
         network: NetworkOptions(interface: 'missing0'),
       ),
       hasBattery: () => false,
+      hasGpuUsage: () => false,
       hasVram: () => false,
       hasTemperature: () => false,
       hasDisk: () => false,
@@ -27,6 +28,7 @@ void main() {
       hasBacklight: () => false,
     );
     expect(_modules(unavailable), [
+      'gpu',
       'vram',
       'temperature',
       'disk',
@@ -36,6 +38,7 @@ void main() {
       'network',
     ]);
     expect(unavailable.map((entry) => entry.reason), [
+      ModuleUnavailableReason.noGpu,
       ModuleUnavailableReason.noVram,
       ModuleUnavailableReason.noTemperature,
       ModuleUnavailableReason.noDisk,
@@ -46,10 +49,39 @@ void main() {
     ]);
   });
 
+  test('availability answers with the same fields compare equal', () {
+    List<ModuleAvailability> probe() => probeModuleAvailability(
+      hasBattery: () => false,
+      hasGpuUsage: () => true,
+      hasVram: () => true,
+      hasTemperature: () => true,
+      hasDisk: () => true,
+      hasNetwork: () => true,
+      hasKeyboardLayoutBackend: () => true,
+      hasBacklight: () => true,
+    );
+
+    final first = probe();
+    final second = probe();
+    expect(first, second);
+    expect(first.single, second.single);
+    expect(first.single.hashCode, second.single.hashCode);
+    expect(
+      first.single,
+      isNot(
+        const ModuleAvailability(
+          module: 'battery',
+          reason: ModuleUnavailableReason.noNetwork,
+        ),
+      ),
+    );
+  });
+
   test('probe is empty when every seam reports available', () {
     expect(
       probeModuleAvailability(
         hasBattery: () => true,
+        hasGpuUsage: () => true,
         hasVram: () => true,
         hasTemperature: () => true,
         hasDisk: () => true,
@@ -64,6 +96,7 @@ void main() {
   test('probe isolates a single missing sensor', () {
     final unavailable = probeModuleAvailability(
       hasBattery: () => true,
+      hasGpuUsage: () => true,
       hasVram: () => true,
       hasTemperature: () => false,
       hasDisk: () => true,
@@ -75,9 +108,76 @@ void main() {
     expect(unavailable.single.reason, ModuleUnavailableReason.noTemperature);
   });
 
+  test('a machine without GPU usage reports the GPU row, not VRAM', () {
+    final unavailable = probeModuleAvailability(
+      hasBattery: () => true,
+      hasGpuUsage: () => false,
+      hasVram: () => true,
+      hasTemperature: () => true,
+      hasDisk: () => true,
+      hasNetwork: () => true,
+      hasKeyboardLayoutBackend: () => true,
+      hasBacklight: () => true,
+    );
+    expect(_modules(unavailable), ['gpu']);
+    expect(unavailable.single.reason, ModuleUnavailableReason.noGpu);
+  });
+
+  test('a usage-only GPU is available and does not report VRAM missing', () {
+    final unavailable = probeModuleAvailability(
+      hasBattery: () => true,
+      hasGpuUsage: () => true,
+      hasVram: () => false,
+      hasTemperature: () => true,
+      hasDisk: () => true,
+      hasNetwork: () => true,
+      hasKeyboardLayoutBackend: () => true,
+      hasBacklight: () => true,
+    );
+    expect(_modules(unavailable), ['vram']);
+    expect(unavailable.single.reason, ModuleUnavailableReason.noVram);
+  });
+
+  test('GPU usage probe reads a busy file but not VRAM-only memory files', () {
+    final root = Directory.systemTemp.createTempSync('trickster-drm');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final card = Directory('${root.path}/card0')..createSync();
+    final device = Directory('${card.path}/device')..createSync();
+    File('${device.path}/vendor').writeAsStringSync('0x1002\n');
+    File('${device.path}/mem_info_vram_total').writeAsStringSync('1024');
+    File('${device.path}/mem_info_vram_used').writeAsStringSync('512');
+    expect(
+      hasGpuUsageSource(
+        drmRoot: root.path,
+        nvidiaDriverPath: '${root.path}/absent-nvidia',
+      ),
+      isFalse,
+    );
+
+    File('${device.path}/gpu_busy_percent').writeAsStringSync('42\n');
+    expect(
+      hasGpuUsageSource(
+        drmRoot: root.path,
+        nvidiaDriverPath: '${root.path}/absent-nvidia',
+      ),
+      isTrue,
+    );
+
+    File('${device.path}/gpu_busy_percent').deleteSync();
+    File('${device.path}/vendor').writeAsStringSync('0x10de\n');
+    expect(
+      hasGpuUsageSource(
+        drmRoot: root.path,
+        nvidiaDriverPath: '${root.path}/absent-nvidia',
+      ),
+      isTrue,
+    );
+  });
+
   test('a probe read failure is reported as unavailable, never thrown', () {
     final unavailable = probeModuleAvailability(
       hasBattery: () => throw const FileSystemException('permission denied'),
+      hasGpuUsage: () => true,
       hasVram: () => true,
       hasTemperature: () => true,
       hasDisk: () => true,
@@ -200,6 +300,7 @@ void main() {
     addTearDown(() => root.deleteSync(recursive: true));
     List<ModuleAvailability> probe() => probeModuleAvailability(
       hasBattery: () => true,
+      hasGpuUsage: () => true,
       hasVram: () => true,
       hasTemperature: () => true,
       hasDisk: () => true,

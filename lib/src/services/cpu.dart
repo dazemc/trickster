@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import 'package:trickster/src/services/sample_clock.dart';
+
 /// One `/proc/loadavg` reading with the online CPU count used to normalize it.
 class LoadAverage extends Equatable {
   const LoadAverage({
@@ -195,14 +197,12 @@ class CpuSampler {
   CpuSampler({
     this.interval = const Duration(seconds: 1),
     this.resumePrime = const Duration(milliseconds: 100),
-    String cpuInfoPath = '/proc/cpuinfo',
-    String statPath = '/proc/stat',
-    String loadavgPath = '/proc/loadavg',
-    String onlineCpusPath = '/sys/devices/system/cpu/online',
-  }) : _cpuInfoPath = cpuInfoPath,
-       _statPath = statPath,
-       _loadavgPath = loadavgPath,
-       _onlineCpusPath = onlineCpusPath;
+    this._cpuInfoPath = '/proc/cpuinfo',
+    this._statPath = '/proc/stat',
+    this._loadavgPath = '/proc/loadavg',
+    this._onlineCpusPath = '/sys/devices/system/cpu/online',
+    DateTime Function()? wallClock,
+  }) : _wallClock = wallClock ?? DateTime.now;
 
   final Duration interval;
 
@@ -214,6 +214,7 @@ class CpuSampler {
   final String _statPath;
   final String _loadavgPath;
   final String _onlineCpusPath;
+  final DateTime Function() _wallClock;
   final Uint8List _buffer = Uint8List(256);
   final Uint8List _loadavgBuffer = Uint8List(128);
   int? _idle;
@@ -294,7 +295,21 @@ class CpuSampler {
     });
   }
 
+  /// Waits for the next wall-clock [interval] boundary, then samples and
+  /// continues at [interval]. The immediate start/resume sample already
+  /// happened, so this only aligns the first periodic tick.
   void _schedule() {
+    _timer ??= Timer(nextSampleDelay(interval, now: _wallClock()), () {
+      _timer = null;
+      if (_paused || !_running) {
+        return;
+      }
+      _sample();
+      _schedulePeriodic();
+    });
+  }
+
+  void _schedulePeriodic() {
     _timer ??= Timer.periodic(interval, (_) => _sample());
   }
 

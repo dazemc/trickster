@@ -801,6 +801,57 @@ void main() {
       );
     });
 
+    test('media and opencode options reject wrong scalar types', () {
+      expect(
+        () => MediaOptions.fromJson(<String, dynamic>{'bars': 'seven'}),
+        throwsFormatException,
+      );
+      expect(
+        () => MediaOptions.fromJson(<String, dynamic>{'volume_step': 'fast'}),
+        throwsFormatException,
+      );
+      expect(
+        () => OpencodeOptions.fromJson(<String, dynamic>{'show_cost': 'yes'}),
+        throwsFormatException,
+      );
+      expect(
+        () => BarSettings.decode(
+          '{"revision": 1, "media": {"bars": "seven"}}',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => BarSettings.decode(
+          '{"revision": 1, "opencode": {"show_cost": 1}}',
+        ),
+        throwsFormatException,
+      );
+
+      // Absent keys keep their defaults; valid values still parse.
+      expect(const MediaOptions().bars, MediaOptions.defaultBars);
+      expect(
+        MediaOptions.fromJson(const <String, dynamic>{'bars': 6}).bars,
+        6,
+      );
+      expect(
+        MediaOptions.fromJson(const <String, dynamic>{
+          'volume_step': 9,
+        }).volumeStep,
+        9,
+      );
+      expect(const OpencodeOptions().showCost, isTrue);
+      expect(
+        OpencodeOptions.fromJson(const <String, dynamic>{
+          'show_cost': false,
+        }).showCost,
+        isFalse,
+      );
+      final absent = BarSettings.decode('{"revision": 1}');
+      expect(absent.media.bars, MediaOptions.defaultBars);
+      expect(absent.media.volumeStep, MediaOptions.defaultVolumeStep);
+      expect(absent.opencode.showCost, isTrue);
+    });
+
     test('the retired shared meter options migrate into both meters', () {
       final decoded = BarSettings.decode(
         '{"revision": 1, "meter": {"caption_source": "device", '
@@ -903,6 +954,66 @@ void main() {
         ),
         throwsFormatException,
       );
+    });
+
+    test('apps pins round-trip, deduplicate, and reject malformed entries', () {
+      const firefox = AppPin(
+        desktopId: 'firefox.desktop',
+        name: 'Firefox',
+        icon: 'firefox',
+        wmClass: 'firefox',
+      );
+      const terminal = AppPin(
+        desktopId: 'Alacritty.desktop',
+        name: 'Alacritty',
+        icon: '',
+        wmClass: 'Alacritty',
+      );
+      final settings = BarSettings(
+        revision: 2,
+        apps: const AppsOptions(pins: [firefox, terminal, firefox]),
+      );
+      final decoded = BarSettings.decode(settings.encode());
+      expect(decoded.apps.pins, const [firefox, terminal]);
+      expect(decoded.apps.isEmpty, isFalse);
+      expect(decoded.includes('apps'), isTrue);
+      expect(decoded.zoneFor('apps'), ModuleZone.trailing);
+      expect(decoded.withLocale('en').apps, decoded.apps);
+      expect(decoded.withAccent(const Color(0xff123456)).apps, decoded.apps);
+      expect(decoded.withAccentWallpaperPick('#654321').apps, decoded.apps);
+      expect(decoded.copyWith(revision: 3).apps, decoded.apps);
+
+      expect(
+        BarSettings.decode('{"revision": 1}').apps.isEmpty,
+        isTrue,
+        reason: 'documents written before the Apps module decode unchanged',
+      );
+      expect(
+        BarSettings.decode('{"revision": 1, "apps": {}}').apps.isEmpty,
+        isTrue,
+      );
+      for (final source in [
+        '{"revision": 1, "apps": {"pins": [null]}}',
+        '{"revision": 1, "apps": {"pins": [3]}}',
+        '{"revision": 1, "apps": {"pins": {}}}',
+        '{"revision": 1, "apps": {"pins": [{"desktop_id": "a.desktop", '
+            '"name": "A", "icon": "a"}]}}',
+        '{"revision": 1, "apps": {"pins": [{"desktop_id": "", '
+            '"name": "A", "icon": "a", "wm_class": ""}]}}',
+        '{"revision": 1, "apps": {"pins": [{"desktop_id": "a.desktop", '
+            '"name": "", "icon": "a", "wm_class": ""}]}}',
+        '{"revision": 1, "apps": {"pins": [{"desktop_id": "a.desktop", '
+            '"name": "A", "icon": 7, "wm_class": ""}]}}',
+        '{"revision": 1, "apps": {"pins": [{"desktop_id": "a.desktop", '
+            '"name": "A", "icon": "a", "wm_class": 7}]}}',
+        '{"revision": 1, "apps": []}',
+      ]) {
+        expect(
+          () => BarSettings.decode(source),
+          throwsFormatException,
+          reason: source,
+        );
+      }
     });
   });
 

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'package:trickster/src/bar/stable_width.dart';
 import 'package:trickster/src/theme/accent.dart';
 import 'package:trickster/src/theme/motion.dart';
 import 'package:trickster/src/theme/tokens.dart';
@@ -56,6 +57,15 @@ class LoadMeter extends StatelessWidget {
     final text = readingText ?? '$percent';
     final unit = readingUnit;
     final captionColor = accent.captionColor();
+    final valueStyle = withTabularFigures(
+      ShellText.systemBarValue.copyWith(color: valueColor),
+    );
+    final unitStyle = withTabularFigures(
+      ShellText.systemBarCaption.copyWith(color: captionColor),
+    );
+    // Every reading keeps the same cell in both orientations: `0` and `100`
+    // share it, so samples never resize the meter.
+    final readingWidth = readingText == null ? 34.0 : 44.0;
     if (vertical) {
       return Semantics(
         label: label,
@@ -77,13 +87,15 @@ class LoadMeter extends StatelessWidget {
                         color: captionColor,
                       ),
                     ),
-                    Text(
-                      '$text$unit',
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      style: ShellText.systemBarValue.copyWith(
-                        color: valueColor,
+                    SizedBox(
+                      width: readingWidth,
+                      child: Text(
+                        '$text$unit',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: valueStyle,
                       ),
                     ),
                   ],
@@ -104,14 +116,18 @@ class LoadMeter extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 4),
+                    // Flexible so a strip narrower than the reserve can
+                    // shrink the cell instead of overflowing it.
                     Flexible(
-                      child: Text(
-                        '$text$unit',
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
-                        style: ShellText.systemBarValue.copyWith(
-                          color: valueColor,
+                      child: SizedBox(
+                        width: readingWidth,
+                        child: Text(
+                          '$text$unit',
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
+                          style: valueStyle,
                         ),
                       ),
                     ),
@@ -172,19 +188,12 @@ class LoadMeter extends StatelessWidget {
             ],
             const SizedBox(width: 7),
             SizedBox(
-              width: readingText == null ? 34 : 44,
+              width: readingWidth,
               child: Text.rich(
                 TextSpan(
                   text: text,
-                  style: ShellText.systemBarValue.copyWith(color: valueColor),
-                  children: [
-                    TextSpan(
-                      text: unit,
-                      style: ShellText.systemBarCaption.copyWith(
-                        color: captionColor,
-                      ),
-                    ),
-                  ],
+                  style: valueStyle,
+                  children: [TextSpan(text: unit, style: unitStyle)],
                 ),
                 textAlign: TextAlign.right,
                 maxLines: 1,

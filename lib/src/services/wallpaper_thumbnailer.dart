@@ -21,13 +21,11 @@ typedef ThumbnailProcessRunner =
 class ProcessWallpaperThumbnailer implements WallpaperThumbnailer {
   ProcessWallpaperThumbnailer({
     ThumbnailProcessRunner? run,
-    bool? magickAvailable,
-    bool? ffmpegAvailable,
+    this._magickAvailable,
+    this._ffmpegAvailable,
     this.timeout = const Duration(seconds: 20),
     this.maxOutputBytes = 8 * 1024 * 1024,
-  }) : _run = run ?? _runProcess,
-       _magickAvailable = magickAvailable,
-       _ffmpegAvailable = ffmpegAvailable;
+  }) : _run = run ?? _runProcess;
 
   final ThumbnailProcessRunner _run;
   bool? _magickAvailable;

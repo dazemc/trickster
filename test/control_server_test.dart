@@ -973,6 +973,50 @@ void main() {
     await socket.close();
     expect(reply, contains('false'));
   });
+
+  test('a client gone before the reply cannot raise an unhandled error', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'trickster-control-gone',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final path = '${directory.path}/control.sock';
+    final handlerStarted = Completer<void>();
+    final release = Completer<void>();
+    final server = ControlServer(
+      socketPath: path,
+      handler: (_) async {
+        if (!handlerStarted.isCompleted) {
+          handlerStarted.complete();
+        }
+        await release.future;
+        return <String, Object?>{'ok': true};
+      },
+    );
+    addTearDown(server.dispose);
+
+    final errors = <Object>[];
+    var started = false;
+    await runZonedGuarded(() async {
+      started = await server.start();
+      final socket = await Socket.connect(
+        InternetAddress(path, type: InternetAddressType.unix),
+        0,
+      );
+      socket.write('{"command":"status"}\n');
+      await handlerStarted.future;
+      // controlRequest gave up after its 2 s deadline and dropped the client.
+      socket.destroy();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      release.complete();
+      // Let the reply write/flush hit the dead socket.
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }, (error, stackTrace) {
+      errors.add(error);
+    });
+
+    expect(started, isTrue);
+    expect(errors, isEmpty);
+  });
 }
 
 Future<void> _waitUntil(bool Function() condition) async {

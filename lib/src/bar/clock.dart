@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
+import 'package:trickster/src/bar/stable_width.dart';
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/locale.dart';
@@ -141,9 +142,35 @@ class _ClockRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final locale = Localizations.localeOf(context).toLanguageTag();
     final time = _formatTime(context, now);
     final date = _formatDate(context, now);
     final withDate = showDate && !vertical;
+    final timeStyle = withTabularFigures(ShellText.systemBarValue);
+    final captionStyle = withTabularFigures(
+      ShellText.systemBarCaption.copyWith(color: accent.captionColor()),
+    );
+    // Reserve the widest time this format can paint; the switcher then fades
+    // a new value inside a fixed box instead of animating the layout width.
+    final timeWidth = reservedTextWidth(context, <String>[
+      time,
+      for (final probe in _timeWidthProbes) _formatTime(context, probe),
+    ], timeStyle);
+    // Every month at a two-digit day plus one week of days covers the widest
+    // month name, day count, and weekday name the configured style can show.
+    final dateSamples = withDate
+        ? <String>[
+            date,
+            for (var month = 1; month <= 12; month += 1)
+              formatBarDate(
+                DateTime(2024, month, 28),
+                locale,
+                style: dateStyle,
+              ),
+            for (var day = 1; day <= 7; day += 1)
+              formatBarDate(DateTime(2024, 1, day), locale, style: dateStyle),
+          ]
+        : const <String>[];
     return PillTooltip(
       accent: accent,
       label: withDate ? '$date $time' : time,
@@ -157,40 +184,37 @@ class _ClockRow extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (withDate) ...[
-                Flexible(
-                  child: Text(
-                    date,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                    style: ShellText.systemBarCaption.copyWith(
-                      color: accent.captionColor(),
-                    ),
-                  ),
+                StableWidthText(
+                  text: date,
+                  samples: dateSamples,
+                  style: captionStyle,
                 ),
                 const SizedBox(width: 8),
               ],
-              AnimatedSwitcher(
-                duration: Motion.duration(context, Motion.cardSettle),
-                switchInCurve: Motion.standard,
-                switchOutCurve: Motion.standard,
-                transitionBuilder: (child, animation) => FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0, 0.25),
-                      end: Offset.zero,
-                    ).animate(animation),
-                    child: child,
+              SizedBox(
+                width: timeWidth,
+                child: AnimatedSwitcher(
+                  duration: Motion.duration(context, Motion.cardSettle),
+                  switchInCurve: Motion.standard,
+                  switchOutCurve: Motion.standard,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0, 0.25),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
                   ),
-                ),
-                child: Text(
-                  time,
-                  key: ValueKey<String>(time),
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.visible,
-                  style: ShellText.systemBarValue,
+                  child: Text(
+                    time,
+                    key: ValueKey<String>(time),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.clip,
+                    style: timeStyle,
+                  ),
                 ),
               ),
             ],
@@ -227,6 +251,16 @@ class _ClockRow extends StatelessWidget {
     return formatBarDate(now, locale, style: dateStyle);
   }
 }
+
+/// Times whose formatted widths bracket every digit count a clock can paint:
+/// one- and two-digit hours, minutes, and seconds, and both day periods.
+final List<DateTime> _timeWidthProbes = <DateTime>[
+  DateTime(2024, 1, 1),
+  DateTime(2024, 1, 1, 9, 9, 9),
+  DateTime(2024, 1, 1, 11, 11, 11),
+  DateTime(2024, 1, 1, 12, 58, 58),
+  DateTime(2024, 1, 1, 23, 59, 59),
+];
 
 /// Locale-aware date caption (`Sep 12` in `en_US`, `12. Sept.` in `de_DE`).
 /// Kept top-level and pure so unit tests can pin fixed dates.

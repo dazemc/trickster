@@ -5,6 +5,9 @@ import 'dart:typed_data';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import 'package:trickster/src/logging.dart';
+import 'package:trickster/src/services/sample_clock.dart';
+
 enum NetworkMedium { unknown, ethernet, wifi }
 
 enum NetworkLink { unknown, down, up }
@@ -801,13 +804,13 @@ class NetworkSampler {
     this.interval = const Duration(seconds: 1),
     this.interface,
     NetworkReader? reader,
-    NetworkMetadataSource? metadata,
-    int Function()? nowMicros,
+    this._metadata,
+    this._nowMicros,
     void Function(String)? log,
+    DateTime Function()? wallClock,
   }) : _reader = reader ?? SystemNetworkReader(),
-       _metadata = metadata,
-       _nowMicros = nowMicros,
-       _log = log ?? stderr.writeln;
+       _log = log ?? _infoLog,
+       _wallClock = wallClock ?? DateTime.now;
 
   final Duration interval;
 
@@ -817,6 +820,7 @@ class NetworkSampler {
   final NetworkMetadataSource? _metadata;
   final int Function()? _nowMicros;
   final void Function(String) _log;
+  final DateTime Function() _wallClock;
   final Stopwatch _stopwatch = Stopwatch()..start();
   final _controller = StreamController<NetworkSample>.broadcast();
 
@@ -902,7 +906,20 @@ class NetworkSampler {
     _schedule();
   }
 
+  /// Waits for the next wall-clock [interval] boundary, then samples and
+  /// continues at [interval].
   void _schedule() {
+    _timer ??= Timer(nextSampleDelay(interval, now: _wallClock()), () {
+      _timer = null;
+      if (!_running || _paused || _disposed) {
+        return;
+      }
+      _sample();
+      _schedulePeriodic();
+    });
+  }
+
+  void _schedulePeriodic() {
     _timer ??= Timer.periodic(interval, (_) => _sample());
   }
 
@@ -1079,3 +1096,5 @@ class NetworkSampler {
     }
   }
 }
+
+void _infoLog(String message) => logInfo(message);

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:trickster/l10n/generated/app_localizations.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
+import 'package:trickster/src/bar/stable_width.dart';
 import 'package:trickster/src/locale.dart';
 import 'package:trickster/src/services/battery.dart';
 import 'package:trickster/src/theme/accent.dart';
@@ -46,6 +47,9 @@ class BatteryPill extends StatelessWidget {
         : capacity <= warn
         ? ShellTelemetryColors.warning
         : null;
+    final percentStyle = withTabularFigures(
+      ShellText.systemBarValue.copyWith(color: levelColor),
+    );
     return PillTooltip(
       accent: accent,
       label: label,
@@ -68,9 +72,12 @@ class BatteryPill extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
-              '$capacity%',
-              style: ShellText.systemBarValue.copyWith(color: levelColor),
+            // `0%` through `100%` share one box, so a charge change never
+            // moves the gauge or the pills after this one.
+            StableWidthText(
+              text: '$capacity%',
+              samples: const <String>['0%', '9%', '99%', '100%'],
+              style: percentStyle,
             ),
           ],
         ),

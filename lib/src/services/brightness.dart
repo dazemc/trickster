@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import 'package:trickster/src/services/sample_clock.dart';
+
 /// One readable backlight from `/sys/class/backlight`.
 ///
 /// [fraction] is the driver's stored level over its maximum. Zero is a valid
@@ -99,11 +101,13 @@ class _BrightnessReading {
 class BrightnessSampler {
   BrightnessSampler({
     this.interval = const Duration(seconds: 1),
-    String backlightRoot = '/sys/class/backlight',
-  }) : _backlightRoot = backlightRoot;
+    this._backlightRoot = '/sys/class/backlight',
+    DateTime Function()? wallClock,
+  }) : _wallClock = wallClock ?? DateTime.now;
 
   final Duration interval;
   final String _backlightRoot;
+  final DateTime Function() _wallClock;
 
   /// Whether the machine publishes at least one usable backlight. Used by the
   /// settings availability probe without starting a sampler.
@@ -142,14 +146,18 @@ class BrightnessSampler {
       } else if (_timer == null) {
         // A previous scan found no device and stopped the timer; a repeated
         // start is a cheap re-probe.
-        _sample();
+        if (_sample()) {
+          _schedule();
+        }
       }
       return;
     }
     _running = true;
     _paused = paused;
     if (!_paused) {
-      _sample();
+      if (_sample()) {
+        _schedule();
+      }
     }
   }
 
@@ -170,7 +178,9 @@ class BrightnessSampler {
     if (!_running) {
       return;
     }
-    _sample();
+    if (_sample()) {
+      _schedule();
+    }
   }
 
   /// Re-probes after a settings reload. A paused or stopped sampler ignores
@@ -179,13 +189,29 @@ class BrightnessSampler {
     if (!_running || _paused || _disposed) {
       return;
     }
-    _sample();
+    if (_sample()) {
+      _schedule();
+    }
   }
 
+  /// Waits for the next wall-clock [interval] boundary, then samples and
+  /// continues at [interval].
   void _schedule() {
     if (_disposed) {
       return;
     }
+    _timer ??= Timer(nextSampleDelay(interval, now: _wallClock()), () {
+      _timer = null;
+      if (!_running || _paused || _disposed) {
+        return;
+      }
+      if (_sample()) {
+        _schedulePeriodic();
+      }
+    });
+  }
+
+  void _schedulePeriodic() {
     _timer ??= Timer.periodic(interval, (_) => _sample());
   }
 
@@ -201,9 +227,9 @@ class BrightnessSampler {
     _controller.close();
   }
 
-  void _sample() {
+  bool _sample() {
     if (!_running || _paused || _disposed) {
-      return;
+      return false;
     }
     final sample = _read(_backlightRoot);
     if (sample == null) {
@@ -215,7 +241,7 @@ class BrightnessSampler {
         _latest = const BrightnessSample();
         _controller.add(_latest);
       }
-      return;
+      return false;
     }
     // Re-emit only real changes; a static brightness must not rebuild the
     // pill once per second.
@@ -223,7 +249,7 @@ class BrightnessSampler {
       _latest = sample;
       _controller.add(sample);
     }
-    _schedule();
+    return true;
   }
 
   static BrightnessSample? _read(String root) {

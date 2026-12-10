@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:trickster/src/bar/overlay_view.dart';
 import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/locale.dart';
+import 'package:trickster/src/state/apps_menu.dart';
 import 'package:trickster/src/state/bar_menu_bloc.dart';
 import 'package:trickster/src/state/calendar_bloc.dart';
 import 'package:trickster/src/state/overlay_tooltip.dart';
@@ -106,6 +107,9 @@ Future<void> _pumpSlots(
           )
         else
           BlocProvider<BarMenuBloc>.value(value: barMenu),
+        BlocProvider<AppsMenuBloc>(
+          create: (_) => AppsMenuBloc(layerShell: shell),
+        ),
         BlocProvider<CalendarBloc>(
           create: (_) => CalendarBloc(layerShell: shell),
         ),

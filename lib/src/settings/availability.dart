@@ -12,11 +12,25 @@ class ModuleAvailability {
 
   final String module;
   final ModuleUnavailableReason reason;
+
+  // A probe that returns the same answers is the same availability; equality
+  // lets `ModulesState`/`ModulesAvailabilityLoaded` skip a page rebuild.
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        other is ModuleAvailability &&
+            other.module == module &&
+            other.reason == reason;
+  }
+
+  @override
+  int get hashCode => Object.hash(module, reason);
 }
 
 /// Why a module cannot run here; the settings page maps this to a caption.
 enum ModuleUnavailableReason {
   noBattery,
+  noGpu,
   noVram,
   noTemperature,
   noDisk,
@@ -35,6 +49,7 @@ enum ModuleUnavailableReason {
 List<ModuleAvailability> probeModuleAvailability({
   BarSettings settings = const BarSettings(),
   bool Function()? hasBattery,
+  bool Function()? hasGpuUsage,
   bool Function()? hasVram,
   bool Function()? hasTemperature,
   bool Function()? hasDisk,
@@ -49,6 +64,14 @@ List<ModuleAvailability> probeModuleAvailability({
       const ModuleAvailability(
         module: 'battery',
         reason: ModuleUnavailableReason.noBattery,
+      ),
+    );
+  }
+  if (!_available(hasGpuUsage, hasGpuUsageSource)) {
+    unavailable.add(
+      const ModuleAvailability(
+        module: 'gpu',
+        reason: ModuleUnavailableReason.noGpu,
       ),
     );
   }
@@ -127,6 +150,48 @@ bool hasDiskMount(String path) {
   } on FileSystemException {
     return false;
   }
+}
+
+/// Whether this machine publishes a GPU utilization source, mirroring the
+/// bar's `GpuLoad.usage != null` render rule. AMD/Intel expose
+/// `gpu_busy_percent`; the NVIDIA driver is read over NVML regardless of what
+/// the DRM node publishes. A card with only dedicated-memory files is a VRAM
+/// source, not a usage source, so it must not mask a missing GPU pill.
+bool hasGpuUsageSource({
+  String drmRoot = '/sys/class/drm',
+  String nvidiaDriverPath = '/proc/driver/nvidia/version',
+}) {
+  if (File(nvidiaDriverPath).existsSync()) {
+    return true;
+  }
+  final root = Directory(drmRoot);
+  if (!root.existsSync()) {
+    return false;
+  }
+  try {
+    for (final entity in root.listSync(followLinks: true)) {
+      if (entity is! Directory) {
+        continue;
+      }
+      final name = entity.uri.pathSegments
+          .where((part) => part.isNotEmpty)
+          .last;
+      if (!RegExp(r'^card\d+$').hasMatch(name)) {
+        continue;
+      }
+      final device = '${entity.path}/device';
+      if (File('$device/gpu_busy_percent').existsSync()) {
+        return true;
+      }
+      final vendor = File('$device/vendor');
+      if (vendor.existsSync() && vendor.readAsStringSync().trim() == '0x10de') {
+        return true;
+      }
+    }
+  } on FileSystemException {
+    return false;
+  }
+  return false;
 }
 
 /// A hardware probe is advisory: a transient sysfs/read failure means "not

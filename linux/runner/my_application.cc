@@ -23,6 +23,10 @@ typedef struct {
   FlValue* blur_regions;
   gint thickness;
   gboolean horizontal;
+  // One-shot startup diagnosis: a strip whose view never presents a frame is
+  // mapped with no buffer and looks invisible. See trickster_surface_configure.
+  guint first_frame_source;
+  gboolean first_frame_seen;
 } TricksterSurface;
 
 typedef struct {
@@ -52,6 +56,7 @@ struct _MyApplication {
   FlView* bootstrap_view;
   gboolean blur_checked;
   gboolean blur_supported;
+  gboolean blur_capabilities_received;
   gboolean blur_rebinding;
   struct wl_registry* blur_registry;
   uint32_t blur_manager_global;
@@ -75,6 +80,10 @@ G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
 static void trickster_surface_free(gpointer data) {
   TricksterSurface* surface = (TricksterSurface*)data;
+  if (surface->first_frame_source != 0) {
+    g_source_remove(surface->first_frame_source);
+    surface->first_frame_source = 0;
+  }
   g_free(surface->connector);
   if (surface->blur_regions != nullptr) {
     fl_value_unref(surface->blur_regions);
@@ -334,6 +343,7 @@ static void trickster_drop_blur_manager(MyApplication* self) {
   }
   self->blur_manager_global = 0;
   self->blur_supported = FALSE;
+  self->blur_capabilities_received = FALSE;
 }
 
 static void blur_registry_global(void* data, struct wl_registry* registry,
@@ -352,6 +362,7 @@ static void blur_registry_global(void* data, struct wl_registry* registry,
           (struct ext_background_effect_manager_v1*)wl_registry_bind(
               registry, name, &ext_background_effect_manager_v1_interface, 1);
       self->blur_manager_global = name;
+      self->blur_capabilities_received = FALSE;
       static const struct ext_background_effect_manager_v1_listener listener = {
           blur_capabilities};
       ext_background_effect_manager_v1_add_listener(self->blur_manager,
@@ -377,6 +388,7 @@ static void blur_capabilities(void* data,
   MyApplication* self = MY_APPLICATION(data);
   const gboolean supported =
       (flags & EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR) != 0;
+  self->blur_capabilities_received = TRUE;
   self->blur_supported = supported;
   if (!supported) {
     trickster_clear_blur_effects(self, FALSE);
@@ -397,9 +409,11 @@ static void blur_registry_global_remove(void* data, struct wl_registry* registry
 }
 
 // The registry stays alive so a removed or newly advertised background-effect
-// manager can be rebound without a process restart. The one-shot roundtrip
-// populates the initial globals; later globals arrive through the same
-// listener.
+// manager can be rebound without a process restart. The bounded roundtrips
+// below populate the initial globals and dispatch the manager's capabilities
+// event, which the compositor sends in a later batch than the bind: a single
+// roundtrip returns before it and misreports blur as unsupported (`--check`).
+// Later globals arrive through the same listener.
 static gboolean trickster_probe_blur(MyApplication* self) {
   if (self->blur_checked) {
     return self->blur_supported;
@@ -421,7 +435,19 @@ static gboolean trickster_probe_blur(MyApplication* self) {
   static const struct wl_registry_listener listener = {
       blur_registry_global, blur_registry_global_remove};
   wl_registry_add_listener(registry, &listener, self);
-  wl_display_roundtrip(wl);
+  // Bound the wait. The first roundtrip dispatches the globals and the bind;
+  // the capabilities event lands in a later one. Eight is far beyond what a
+  // live compositor needs, and a compositor that never answers leaves the
+  // connection stalled on the first roundtrip regardless.
+  static const guint kMaxProbeRoundtrips = 8;
+  for (guint i = 0; i < kMaxProbeRoundtrips; i++) {
+    if (wl_display_roundtrip(wl) < 0) {
+      break;
+    }
+    if (self->blur_manager == nullptr || self->blur_capabilities_received) {
+      break;
+    }
+  }
   return self->blur_supported;
 }
 
@@ -975,6 +1001,24 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
       if (thickness <= 0 || thickness == surface->thickness) {
         break;
       }
+      // Flutter lays the strip out once before the layer surface receives its
+      // configured extent: on a horizontal strip the window is still the
+      // 1x<cross> size request, so every module reports the height of its
+      // 1-px-wide wrapped text and the layout asks for a bogus, much taller
+      // band (observed: 100 or 116 px). Applying it maps the strip at that
+      // size, forces an immediate shrink, and makes the engine wait for a
+      // frame at a transient surface size (see the 3840x200 subsurface
+      // timeout in `.llm/suggestions.md`). Drop the request until the
+      // compositor has configured the axis the layout measures; the next
+      // layout runs against the configured extent and asks for the real band.
+      if (gtk_layer_is_supported() &&
+          ((surface->horizontal &&
+            gtk_widget_get_allocated_width(GTK_WIDGET(surface->window)) <= 1) ||
+           (!surface->horizontal &&
+            gtk_widget_get_allocated_height(GTK_WIDGET(surface->window)) <=
+                1))) {
+        break;
+      }
       surface->thickness = (gint)thickness;
       gtk_layer_set_exclusive_zone(surface->window, (gint)thickness);
       if (surface->horizontal) {
@@ -1374,6 +1418,41 @@ static TricksterSurface* trickster_surface_new(MyApplication* self,
   return surface;
 }
 
+// A strip whose view never presents a frame stays mapped without a buffer, so
+// the compositor draws an empty layer surface and the bar is silently
+// invisible. Flutter 3.50's subsurface renderer can drop a first frame while
+// the window is being resized (upstream #196529); the only visible symptom is
+// the missing bar. Report it once, after a bounded wait, so the next
+// occurrence leaves a log line instead of a silent no-op.
+static const guint kFirstFrameTimeoutMs = 3000;
+
+static gboolean trickster_first_frame_watchdog(gpointer data) {
+  TricksterSurface* surface = (TricksterSurface*)data;
+  surface->first_frame_source = 0;
+  if (surface->first_frame_seen || surface->window == nullptr ||
+      surface->view == nullptr ||
+      !gtk_widget_get_mapped(GTK_WIDGET(surface->window))) {
+    return G_SOURCE_REMOVE;
+  }
+  g_warning(
+      "strip view %" G_GINT64_FORMAT
+      " has not presented a first frame %.1fs after map (%dx%d): the strip is "
+      "mapped with no buffer",
+      fl_view_get_id(surface->view), kFirstFrameTimeoutMs / 1000.0,
+      gtk_widget_get_allocated_width(GTK_WIDGET(surface->window)),
+      gtk_widget_get_allocated_height(GTK_WIDGET(surface->window)));
+  return G_SOURCE_REMOVE;
+}
+
+static void trickster_surface_first_frame(FlView* view, gpointer data) {
+  TricksterSurface* surface = (TricksterSurface*)data;
+  surface->first_frame_seen = TRUE;
+  if (surface->first_frame_source != 0) {
+    g_source_remove(surface->first_frame_source);
+    surface->first_frame_source = 0;
+  }
+}
+
 static void trickster_surface_configure(TricksterSurface* surface,
                                         FlView* view) {
   surface->view = view;
@@ -1383,8 +1462,14 @@ static void trickster_surface_configure(TricksterSurface* surface,
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(surface->window), GTK_WIDGET(view));
   gtk_widget_realize(GTK_WIDGET(view));
+  g_signal_connect(view, "first-frame",
+                   G_CALLBACK(trickster_surface_first_frame), surface);
   // The view can produce frames now; map the strip.
   gtk_widget_show(GTK_WIDGET(surface->window));
+  if (!surface->first_frame_seen && surface->first_frame_source == 0) {
+    surface->first_frame_source = g_timeout_add(
+        kFirstFrameTimeoutMs, trickster_first_frame_watchdog, surface);
+  }
 }
 
 static void monitor_added_cb(GdkDisplay* display, GdkMonitor* monitor,
@@ -1556,10 +1641,15 @@ static void trickster_settings_show(MyApplication* self,
   g_signal_connect(window, "delete-event",
                    G_CALLBACK(trickster_settings_delete_cb), self);
 
-  // Only a translucent toplevel is worth compositing a backdrop behind; with
-  // no manager the window stays opaque and the Dart fills match.
-  const gboolean blur = trickster_probe_blur(self);
-  if (blur) {
+  // Bind the background-effect manager (when the host has one) before the
+  // window is realized. The capability event can arrive after this probe
+  // returns, so the RGBA/draw/apply setup below must not be gated on its
+  // result: doing that left the settings toplevel permanently opaque and
+  // effect-less when the event landed late (Hyprland answers the bind with
+  // capabilities only after it is flushed).
+  trickster_probe_blur(self);
+  GdkDisplay* display = gdk_display_get_default();
+  if (display != nullptr && GDK_IS_WAYLAND_DISPLAY(display)) {
     gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
     GdkScreen* screen = gtk_window_get_screen(window);
     GdkVisual* visual = gdk_screen_get_rgba_visual(screen);

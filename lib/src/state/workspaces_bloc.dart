@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 
+import 'package:trickster/src/logging.dart';
 import 'package:trickster/src/services/workspaces.dart';
 
 sealed class WorkspacesEvent extends Equatable {
@@ -48,6 +48,7 @@ class WorkspacesBloc extends Bloc<WorkspacesEvent, WorkspacesState> {
     WorkspacesState initial = const WorkspacesState(),
     void Function(String message)? log,
   }) : _monitor = monitor ?? WorkspaceMonitor(),
+       _ownsMonitor = monitor == null,
        _log = log ?? _stderrLog,
        super(initial) {
     on<WorkspacesStarted>(_onStarted);
@@ -61,6 +62,10 @@ class WorkspacesBloc extends Bloc<WorkspacesEvent, WorkspacesState> {
   }
 
   final WorkspaceMonitor _monitor;
+
+  /// A monitor passed in by the caller (the shared one in `ModuleScope`) is
+  /// disposed by that owner, never here.
+  final bool _ownsMonitor;
   final void Function(String message) _log;
   StreamSubscription<List<Workspace>>? _subscription;
   var _stopped = false;
@@ -88,7 +93,9 @@ class WorkspacesBloc extends Bloc<WorkspacesEvent, WorkspacesState> {
     _stopped = true;
     await _subscription?.cancel();
     _subscription = null;
-    await _monitor.dispose();
+    if (_ownsMonitor) {
+      await _monitor.dispose();
+    }
   }
 
   Future<void> _onFocusRequested(
@@ -110,11 +117,11 @@ class WorkspacesBloc extends Bloc<WorkspacesEvent, WorkspacesState> {
     _stopped = true;
     await _subscription?.cancel();
     _subscription = null;
-    if (!wasStopped) {
+    if (!wasStopped && _ownsMonitor) {
       await _monitor.dispose();
     }
     return super.close();
   }
 }
 
-void _stderrLog(String message) => stderr.writeln(message);
+void _stderrLog(String message) => logError(message);

@@ -108,6 +108,7 @@ _Fixture _fixture({
   String? interface,
   NetworkMetadataSource? metadata,
   Duration interval = const Duration(seconds: 1),
+  DateTime Function()? wallClock,
 }) {
   final reader = _FakeReader();
   var now = 0;
@@ -118,6 +119,7 @@ _Fixture _fixture({
     metadata: metadata,
     nowMicros: () => now,
     log: (_) {},
+    wallClock: wallClock ?? () => DateTime.fromMillisecondsSinceEpoch(0),
   );
   final samples = <NetworkSample>[];
   final subscription = sampler.snapshots.listen(samples.add);
@@ -628,6 +630,46 @@ void main() {
     expect(cleared.status, NetworkStatus.unknown);
     expect(cleared.source, NetworkSource.kernel);
     expect(cleared.interface, 'wlan0');
+  });
+
+  testWidgets('the first periodic tick lands on the wall-clock boundary', (
+    tester,
+  ) async {
+    var wall = DateTime.fromMillisecondsSinceEpoch(300);
+    final f = _fixture(wallClock: () => wall);
+    f.reader.reading = _reading(
+      rx: {'enp42s0': 1000},
+      tx: {'enp42s0': 2000},
+      interfaces: {'enp42s0': _info('enp42s0')},
+    );
+
+    f.sampler.start();
+    f.sampler.start(); // A repeated start must not add a second timer.
+    await tester.pump();
+    expect(f.reader.reads, 1, reason: 'start still samples immediately');
+
+    await tester.pump(const Duration(milliseconds: 699));
+    expect(f.reader.reads, 1);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(f.reader.reads, 2, reason: 'first periodic tick at 700 ms');
+
+    await tester.pump(const Duration(milliseconds: 999));
+    expect(f.reader.reads, 2);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(f.reader.reads, 3, reason: 'later ticks keep the interval');
+
+    f.sampler.pause();
+    await tester.pump(const Duration(seconds: 2));
+    expect(f.reader.reads, 3, reason: 'pause cancels the aligned timer');
+
+    wall = DateTime.fromMillisecondsSinceEpoch(250);
+    f.sampler.resume();
+    await tester.pump();
+    expect(f.reader.reads, 4, reason: 'resume still samples immediately');
+    await tester.pump(const Duration(milliseconds: 749));
+    expect(f.reader.reads, 4);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(f.reader.reads, 5, reason: 'resume re-aligns to 750 ms');
   });
 
   test('sample json round-trips with snake_case keys', () {

@@ -1,12 +1,15 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:trickster/src/app.dart';
 import 'package:trickster/src/bootstrap.dart';
 import 'package:trickster/src/cli.dart';
 import 'package:trickster/src/config/store.dart';
+import 'package:trickster/src/logging.dart';
 import 'package:trickster/src/platform/layer_shell.dart';
 import 'package:trickster/src/settings/app.dart';
 import 'package:trickster/src/state/capabilities_bloc.dart';
@@ -17,7 +20,35 @@ import 'package:trickster/src/state/session_bloc.dart';
 import 'package:trickster/src/state/settings_bloc.dart';
 
 Future<void> main(List<String> args) async {
+  // First action: a logger exists before CLI parsing, binding, or config load,
+  // so a startup failure can never be lost with stderr.
+  final log = RuntimeLog.install(tag: runtimeLogTag(args));
+  installRuntimeErrorHandlers(log);
+
+  // Compile-time only: holds one glyph of each Lucide weight font so the icon
+  // tree shaker subsets all seven in a release build instead of bundling the
+  // unused stroke weights whole. No runtime work; must stay reachable so the
+  // references survive tree shaking.
+  LucideIcons.forceCompileTimeTreeShaking();
+
+  // The zone catches synchronous and unhandled asynchronous errors; framework
+  // errors arrive through FlutterError.onError and engine errors through
+  // PlatformDispatcher.onError. The three sinks are disjoint, so a handled
+  // error is not recorded twice.
+  await runZonedGuarded(
+    () async {
+      await _run(args, log);
+    },
+    (error, stack) {
+      log.error(error, stack: stack);
+    },
+  );
+}
+
+Future<void> _run(List<String> args, RuntimeLog log) async {
   final cli = Cli.parse(args);
+  // Correct the raw-argument tag once parsing has succeeded.
+  log.tag = cli.settings ? 'settings' : 'bar';
   if (cli.help) {
     stdout.write(Cli.usage);
     // The native GTK loop outlives main(), so CLI answers must exit the
@@ -32,6 +63,8 @@ Future<void> main(List<String> args) async {
     await _check(cli);
     return;
   }
+  // One line names the file (or stderr fallback) the human should read.
+  log.announce();
   WidgetsFlutterBinding.ensureInitialized();
   installObserver();
   if (cli.settings) {
@@ -64,9 +97,15 @@ Future<void> main(List<String> args) async {
     MultiBlocProvider(
       providers: [
         BlocProvider(
-          create: (_) => SettingsBloc(runtime.settings, (settings) async {
-            await persistMediaMode(settingsStore, settings.media.mode);
-          }),
+          create: (_) => SettingsBloc(
+            runtime.settings,
+            (settings) async {
+              await persistMediaMode(settingsStore, settings.media.mode);
+            },
+            (settings) async {
+              await persistAppsPins(settingsStore, settings.apps.pins);
+            },
+          ),
         ),
         BlocProvider(create: (_) => SessionBloc(runtime.session)),
         BlocProvider(create: (_) => OutputsBloc(runtime.outputs)),
@@ -104,7 +143,7 @@ Future<void> _check(Cli cli) async {
   void ok(String name, String detail) => stdout.writeln('ok    $name: $detail');
   void bad(String name, String detail) {
     failed = true;
-    stderr.writeln('fail  $name: $detail');
+    logError('fail  $name: $detail');
   }
 
   final display = Platform.environment['WAYLAND_DISPLAY'];

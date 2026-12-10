@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import 'package:trickster/src/services/sample_clock.dart';
+
 /// One system-memory reading as a 0-1 used fraction plus the byte totals the
 /// fraction came from. Swap rides the same reading: the RAM tooltip shows it
 /// when the kernel publishes a swap area.
@@ -168,11 +170,13 @@ class RamSample extends Equatable {
 class RamSampler {
   RamSampler({
     this.interval = const Duration(seconds: 1),
-    String meminfoPath = '/proc/meminfo',
-  }) : _meminfoPath = meminfoPath;
+    this._meminfoPath = '/proc/meminfo',
+    DateTime Function()? wallClock,
+  }) : _wallClock = wallClock ?? DateTime.now;
 
   final Duration interval;
   final String _meminfoPath;
+  final DateTime Function() _wallClock;
 
   /// `/proc/meminfo` is about 1.5 KB today; the buffer is reused for every
   /// read and leaves room for additional fields without reallocating.
@@ -232,10 +236,23 @@ class RamSampler {
     _schedule();
   }
 
+  /// Waits for the next wall-clock [interval] boundary, then samples and
+  /// continues at [interval].
   void _schedule() {
     if (_disposed) {
       return;
     }
+    _timer ??= Timer(nextSampleDelay(interval, now: _wallClock()), () {
+      _timer = null;
+      if (_paused || !_running || _disposed) {
+        return;
+      }
+      _sample();
+      _schedulePeriodic();
+    });
+  }
+
+  void _schedulePeriodic() {
     _timer ??= Timer.periodic(interval, (_) => _sample());
   }
 

@@ -643,4 +643,25 @@ void main() {
     expect(decoded.previewZone, isNull);
     expect(decoded.lastPointer, isNull);
   });
+
+  test('an unchanged availability probe keeps the same modules state', () {
+    List<ModuleAvailability> probe() => [
+      ModuleAvailability(
+        module: 'battery',
+        reason: ModuleUnavailableReason.noBattery,
+      ),
+      ModuleAvailability(
+        module: 'disk',
+        reason: ModuleUnavailableReason.noDisk,
+      ),
+    ];
+    final first = ModulesState(unavailable: probe());
+    final second = ModulesState(unavailable: probe());
+    expect(second, first);
+    expect(second.hashCode, first.hashCode);
+    expect(
+      ModulesAvailabilityLoaded(probe()),
+      ModulesAvailabilityLoaded(probe()),
+    );
+  });
 }

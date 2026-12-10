@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
+import 'package:trickster/src/bar/stable_width.dart';
 import 'package:trickster/src/locale.dart';
 import 'package:trickster/src/services/keyboard_layout.dart';
 import 'package:trickster/src/theme/accent.dart';
@@ -34,6 +35,12 @@ class KeyboardLayoutPill extends StatelessWidget {
       color: accent.captionColor(),
     );
     final valueStyle = ShellText.systemBarValue;
+    // Reserve the widest layout in the configured set, so switching the
+    // active layout changes the glyphs but not the pill's width.
+    final activeSamples = <String>{
+      active,
+      for (final name in state.names) name.toUpperCase(),
+    };
     final labels = Semantics(
       label: caption,
       value: active,
@@ -43,7 +50,12 @@ class KeyboardLayoutPill extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(caption, style: captionStyle),
-                  Text(active, style: valueStyle),
+                  StableWidthText(
+                    text: active,
+                    samples: activeSamples,
+                    style: valueStyle,
+                    alignment: Alignment.center,
+                  ),
                 ],
               )
             : Row(
@@ -51,7 +63,11 @@ class KeyboardLayoutPill extends StatelessWidget {
                 children: [
                   Text(caption, style: captionStyle),
                   const SizedBox(width: 5),
-                  Text(active, style: valueStyle),
+                  StableWidthText(
+                    text: active,
+                    samples: activeSamples,
+                    style: valueStyle,
+                  ),
                 ],
               ),
       ),

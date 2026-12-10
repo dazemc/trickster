@@ -20,6 +20,8 @@ import 'package:trickster/src/services/ram.dart';
 import 'package:trickster/src/services/status_notifier.dart';
 import 'package:trickster/src/services/temperature.dart';
 import 'package:trickster/src/services/workspaces.dart';
+import 'package:trickster/src/state/apps_bloc.dart';
+import 'package:trickster/src/state/apps_menu.dart';
 import 'package:trickster/src/state/bar_menu_bloc.dart';
 import 'package:trickster/src/state/battery_bloc.dart';
 import 'package:trickster/src/state/brightness_bloc.dart';
@@ -45,6 +47,7 @@ import 'package:trickster/src/state/tray_bloc.dart';
 import 'package:trickster/src/state/tray_menu.dart';
 import 'package:trickster/src/state/visualizer_bloc.dart';
 import 'package:trickster/src/state/wallpaper_accent.dart';
+import 'package:trickster/src/state/windows_bloc.dart';
 import 'package:trickster/src/state/workspaces_bloc.dart';
 
 import 'fake_bands.dart';
@@ -79,6 +82,20 @@ class SilentLayerShell extends LayerShell {
   Future<void> closeTooltipSurface({required int viewId}) async {}
 }
 
+/// A compositor backend that never connects, for the shared monitor's default
+/// in widget tests.
+class _IdleWorkspaceBackend extends WorkspaceBackend {
+  @override
+  Stream<List<Workspace>> get snapshots =>
+      const Stream<List<Workspace>>.empty();
+
+  @override
+  Future<void> start() async {}
+
+  @override
+  Future<void> dispose() async {}
+}
+
 /// The strip's production band: the layer surface is exactly one strip tall
 /// (or wide on a side bar), so pills lay out against the configured
 /// thickness rather than the test viewport.
@@ -105,11 +122,14 @@ Widget withOverlayBlocs(Widget child) {
     create: (_) => TrayMenuBloc(layerShell: shell),
     child: BlocProvider<BarMenuBloc>(
       create: (_) => BarMenuBloc(layerShell: shell),
-      child: BlocProvider<CalendarBloc>(
-        create: (_) => CalendarBloc(layerShell: shell),
-        child: BlocProvider<OverlayTooltipBloc>(
-          create: (_) => OverlayTooltipBloc(layerShell: shell),
-          child: child,
+      child: BlocProvider<AppsMenuBloc>(
+        create: (_) => AppsMenuBloc(layerShell: shell),
+        child: BlocProvider<CalendarBloc>(
+          create: (_) => CalendarBloc(layerShell: shell),
+          child: BlocProvider<OverlayTooltipBloc>(
+            create: (_) => OverlayTooltipBloc(layerShell: shell),
+            child: child,
+          ),
         ),
       ),
     ),
@@ -201,7 +221,10 @@ Future<void> pumpBarHarness(
   OpencodeSampler Function()? opencodeSamplerBuilder,
   TrayBloc Function()? trayBuilder,
   BatteryBloc Function()? batteryBuilder,
+  WorkspaceMonitor Function()? workspaceMonitorBuilder,
   WorkspacesBloc Function()? workspacesBuilder,
+  AppsBloc Function()? appsBuilder,
+  WindowsBloc Function(WorkspaceMonitor monitor)? windowsBuilder,
   MediaBloc Function()? mediaBuilder,
   MediaPlayerClient Function()? mediaServiceBuilder,
   VisualizerBloc Function()? visualizerBuilder,
@@ -323,11 +346,19 @@ Future<void> pumpBarHarness(
                       )
                     : null),
             batterySamplerBuilder: batterySamplerBuilder,
+            workspaceMonitorBuilder:
+                workspaceMonitorBuilder ??
+                () => WorkspaceMonitor(backend: _IdleWorkspaceBackend()),
             workspacesBuilder:
                 workspacesBuilder ??
                 () => WorkspacesBloc(
                   initial: const WorkspacesState(harnessWorkspaces),
                 ),
+            appsBuilder:
+                appsBuilder ?? () => AppsBloc(initial: const AppsState()),
+            windowsBuilder:
+                windowsBuilder ??
+                (monitor) => WindowsBloc(initial: const WindowsState()),
             mediaBuilder:
                 mediaBuilder ??
                 (mediaServiceBuilder == null

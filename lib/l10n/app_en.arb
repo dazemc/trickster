@@ -525,6 +525,10 @@
   "@settingsUnavailableNoBattery": {
     "description": "Reason shown when no battery is detected."
   },
+  "settingsUnavailableNoGpu": "No GPU usage source detected",
+  "@settingsUnavailableNoGpu": {
+    "description": "Reason shown when no GPU utilization source is detected."
+  },
   "settingsUnavailableNoVram": "No dedicated GPU memory detected",
   "@settingsUnavailableNoVram": {
     "description": "Reason shown when no dedicated GPU memory source is detected."
@@ -1173,5 +1177,149 @@
   "barMenuSettings": "Trickster Settings",
   "@barMenuSettings": {
     "description": "Entry in the empty-bar context menu that opens the settings application."
+  },
+  "moduleApps": "Apps",
+  "@moduleApps": {
+    "description": "Display name of the apps module."
+  },
+  "appsPinTooltipRunning": "{name} — running",
+  "@appsPinTooltipRunning": {
+    "description": "Tooltip for a pinned launcher with at least one open window.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Firefox"
+      }
+    }
+  },
+  "appsPinTooltipIdle": "{name} — not running",
+  "@appsPinTooltipIdle": {
+    "description": "Tooltip for a pinned launcher with no open window.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Firefox"
+      }
+    }
+  },
+  "appsWindowTooltip": "{title} — {workspace}",
+  "@appsWindowTooltip": {
+    "description": "Tooltip for a running window icon: its title and workspace.",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "Inbox"
+      },
+      "workspace": {
+        "type": "String",
+        "example": "2"
+      }
+    }
+  },
+  "appsMenuLaunch": "Launch",
+  "@appsMenuLaunch": {
+    "description": "Apps menu entry that starts a pinned application."
+  },
+  "appsMenuUnpin": "Unpin",
+  "@appsMenuUnpin": {
+    "description": "Apps menu entry that removes a pinned launcher."
+  },
+  "appsMenuClose": "Close",
+  "@appsMenuClose": {
+    "description": "Apps menu entry that closes a running window."
+  },
+  "appsMenuSendToWorkspace": "Send to workspace",
+  "@appsMenuSendToWorkspace": {
+    "description": "Apps menu submenu that moves a running window to another workspace."
+  },
+  "appsMenuPin": "Pin to bar",
+  "@appsMenuPin": {
+    "description": "Apps menu entry that pins a running window's desktop entry to the bar."
+  },
+  "settingsAppsPinned": "Pinned apps",
+  "@settingsAppsPinned": {
+    "description": "Heading above the ordered list of pinned launcher apps."
+  },
+  "settingsAppsPinnedEmpty": "No pinned apps yet. Pin one from a running window''s menu or add one below.",
+  "@settingsAppsPinnedEmpty": {
+    "description": "Caption shown while the Apps pin list is empty."
+  },
+  "settingsAppsAdd": "Add an application",
+  "@settingsAppsAdd": {
+    "description": "Heading above the installed-application search."
+  },
+  "settingsAppsSearch": "Search applications",
+  "@settingsAppsSearch": {
+    "description": "Accessible label for the installed-application search field."
+  },
+  "settingsAppsSearchHint": "Filter by name or desktop id",
+  "@settingsAppsSearchHint": {
+    "description": "Hint text inside the installed-application search field."
+  },
+  "settingsAppsLoading": "Loading installed applications…",
+  "@settingsAppsLoading": {
+    "description": "Caption shown while the installed-application catalog loads."
+  },
+  "settingsAppsNoApplications": "No installed applications found.",
+  "@settingsAppsNoApplications": {
+    "description": "Caption shown when the desktop-application catalog is empty."
+  },
+  "settingsAppsNoMatches": "No matching applications.",
+  "@settingsAppsNoMatches": {
+    "description": "Caption shown when the application search matches nothing."
+  },
+  "settingsAppsInstalled": "Installed applications",
+  "@settingsAppsInstalled": {
+    "description": "Heading above the filtered installed-application candidates."
+  },
+  "settingsAppsPin": "Pin {name} to the bar",
+  "@settingsAppsPin": {
+    "description": "Accessible label for an installed-application candidate row.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Firefox"
+      }
+    }
+  },
+  "settingsAppsPinRow": "Pinned: {name}",
+  "@settingsAppsPinRow": {
+    "description": "Accessible label for one pinned-application row.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Firefox"
+      }
+    }
+  },
+  "settingsAppsMoveUp": "Move {name} earlier",
+  "@settingsAppsMoveUp": {
+    "description": "Accessible label for a pin's move-earlier button.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Firefox"
+      }
+    }
+  },
+  "settingsAppsMoveDown": "Move {name} later",
+  "@settingsAppsMoveDown": {
+    "description": "Accessible label for a pin's move-later button.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Firefox"
+      }
+    }
+  },
+  "settingsAppsRemove": "Remove {name} from the bar",
+  "@settingsAppsRemove": {
+    "description": "Accessible label for a pin's remove button.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Firefox"
+      }
+    }
   }
 }

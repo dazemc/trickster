@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,6 +58,44 @@ void main() {
       isEmpty,
     );
     expect(runs, 0);
+  });
+
+  test('a hung capture times out and the next sample still runs', () async {
+    final hung = Completer<Uint8List?>();
+    var runs = 0;
+    final sampler = GrimSampler(
+      available: true,
+      timeout: const Duration(milliseconds: 30),
+      run: (_) {
+        runs += 1;
+        return runs == 1
+            ? hung.future
+            : Future<Uint8List?>.value(base64Decode(_redPng));
+      },
+      extract: (_) async => const <Color>[Color(0xffe03050)],
+    );
+
+    expect(
+      await sampler.sample(
+        output: _output,
+        side: SystemBarSide.top,
+        thickness: 32,
+      ),
+      isEmpty,
+    );
+    expect(runs, 1);
+
+    // The slot is free again: a later capture completes normally.
+    expect(
+      await sampler.sample(
+        output: _output,
+        side: SystemBarSide.top,
+        thickness: 32,
+      ),
+      const <Color>[Color(0xffe03050)],
+    );
+    expect(runs, 2);
+    hung.complete(null);
   });
 
   test('captures the band and extracts its candidates', () async {

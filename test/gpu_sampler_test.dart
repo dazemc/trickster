@@ -118,7 +118,10 @@ typedef _GpuFixture = ({
   Future<void> Function() dispose,
 });
 
-_GpuFixture _blockingFixture({Duration interval = const Duration(hours: 1)}) {
+_GpuFixture _blockingFixture({
+  Duration interval = const Duration(hours: 1),
+  DateTime Function()? wallClock,
+}) {
   final root = _createRoot(const {});
   final nvml = BlockingNvmlReader();
   final sampler = GpuSampler(
@@ -126,6 +129,7 @@ _GpuFixture _blockingFixture({Duration interval = const Duration(hours: 1)}) {
     drmRoot: root.path,
     nvml: nvml,
     nvidiaDriverPath: _driverPath(root),
+    wallClock: wallClock ?? () => DateTime.fromMillisecondsSinceEpoch(0),
   );
   final samples = <List<GpuLoad>>[];
   final subscription = sampler.snapshots.listen(samples.add);
@@ -675,9 +679,8 @@ void main() {
     final first = await sampler.sample();
     expect(first.single.name, isNull);
 
-    File(
-      '${root.path}/card0/device/power/runtime_status',
-    ).writeAsStringSync('active');
+    File('${root.path}/card0/device/power/runtime_status')
+        .writeAsStringSync('active');
     final second = await sampler.sample();
     expect(nvml.reads, 1);
     expect(second.single.name, 'RTX 4070 Ti');
@@ -887,6 +890,51 @@ void main() {
     expect(load.name, 'RTX');
     expect(load.history, [0.4, 0.6]);
     expect(load.usage, closeTo(0.6, 1e-9));
+  });
+
+  testWidgets('the first periodic tick lands on the wall-clock boundary', (
+    tester,
+  ) async {
+    final root = _createRoot(const {});
+    var wall = DateTime.fromMillisecondsSinceEpoch(300);
+    final nvml = FakeNvmlReader();
+    final sampler = GpuSampler(
+      interval: const Duration(seconds: 1),
+      drmRoot: root.path,
+      nvml: nvml,
+      nvidiaDriverPath: _driverPath(root),
+      wallClock: () => wall,
+    );
+    addTearDown(sampler.dispose);
+
+    sampler.start();
+    sampler.start(); // A repeated start must not add a second timer.
+    await tester.pump();
+    expect(nvml.reads, 1, reason: 'start still samples immediately');
+
+    await tester.pump(const Duration(milliseconds: 699));
+    expect(nvml.reads, 1);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(nvml.reads, 2, reason: 'first periodic tick at 700 ms');
+
+    await tester.pump(const Duration(milliseconds: 999));
+    expect(nvml.reads, 2);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(nvml.reads, 3, reason: 'later ticks keep the interval');
+
+    sampler.pause();
+    await tester.pump(const Duration(seconds: 2));
+    expect(nvml.reads, 3, reason: 'pause cancels the aligned timer');
+
+    wall = DateTime.fromMillisecondsSinceEpoch(250);
+    sampler.resume();
+    await tester.pump();
+    expect(nvml.reads, 4, reason: 'resume still samples immediately');
+    await tester.pump(const Duration(milliseconds: 749));
+    expect(nvml.reads, 4);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(nvml.reads, 5, reason: 'resume re-aligns to 750 ms');
+    expect(sampler.isRunning, isTrue);
   });
 
   test('gpu load json round-trips', () {

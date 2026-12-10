@@ -23,6 +23,7 @@ String moduleLabel(AppLocalizations l10n, String module) {
   return switch (module) {
     'workspaces' => l10n.moduleWorkspaces,
     'tray' => l10n.moduleTray,
+    'apps' => l10n.moduleApps,
     'media' => l10n.moduleMedia,
     'cpu' => l10n.moduleCpu,
     'gpu' => l10n.moduleGpu,
@@ -43,6 +44,7 @@ String moduleLabel(AppLocalizations l10n, String module) {
 String _reasonLabel(AppLocalizations l10n, ModuleUnavailableReason reason) {
   return switch (reason) {
     ModuleUnavailableReason.noBattery => l10n.settingsUnavailableNoBattery,
+    ModuleUnavailableReason.noGpu => l10n.settingsUnavailableNoGpu,
     ModuleUnavailableReason.noVram => l10n.settingsUnavailableNoVram,
     ModuleUnavailableReason.noTemperature =>
       l10n.settingsUnavailableNoTemperature,
@@ -66,11 +68,15 @@ String _zoneLabel(AppLocalizations l10n, ModuleZone zone) {
 /// ordered as the strip renders it. Dragging a row lifts it whole, opens a
 /// live gap where it would land, and commits on release.
 class ModulesPage extends StatefulWidget {
-  const ModulesPage({this.workspaceNames, super.key});
+  const ModulesPage({this.workspaceNames, this.appsCatalog, super.key});
 
   /// Source of live workspace names for the pip mapping editor; null asks
   /// the running bar over the control socket.
   final Future<List<String>> Function()? workspaceNames;
+
+  /// Loads the installed desktop applications for the Apps pin editor; null
+  /// scans the freedesktop application roots.
+  final AppsCatalogLoader? appsCatalog;
 
   @override
   State<ModulesPage> createState() => _ModulesPageState();
@@ -251,6 +257,7 @@ class _ModulesPageState extends State<ModulesPage> {
     return _ModuleOptionsOverlay(
       module: module,
       workspaceNames: widget.workspaceNames,
+      appsCatalog: widget.appsCatalog,
       onClose: _closeOptions,
     );
   }
@@ -1073,11 +1080,13 @@ class _ModuleOptionsOverlay extends StatefulWidget {
   const _ModuleOptionsOverlay({
     required this.module,
     required this.workspaceNames,
+    required this.appsCatalog,
     required this.onClose,
   });
 
   final String module;
   final Future<List<String>> Function()? workspaceNames;
+  final AppsCatalogLoader? appsCatalog;
   final VoidCallback onClose;
 
   @override
@@ -1238,6 +1247,7 @@ class _ModuleOptionsOverlayState extends State<_ModuleOptionsOverlay> {
                                           ),
                                           module: widget.module,
                                           workspaceNames: widget.workspaceNames,
+                                          appsCatalog: widget.appsCatalog,
                                         ),
                                       ),
                                     ),

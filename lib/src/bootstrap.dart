@@ -8,6 +8,7 @@ import 'package:trickster/src/config/session.dart';
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/config/store.dart';
 import 'package:trickster/src/layout/system_bar.dart';
+import 'package:trickster/src/logging.dart';
 
 class RuntimeConfig {
   const RuntimeConfig({
@@ -110,7 +111,7 @@ class Bootstrap {
     try {
       return SessionConfig.parse(file.readAsStringSync());
     } on Object {
-      stderr.writeln('trickster: ignoring invalid session.conf');
+      logWarn('trickster: ignoring invalid session.conf');
       return const SessionConfig();
     }
   }
@@ -137,7 +138,7 @@ class Bootstrap {
       try {
         liveDocument = file.readAsStringSync();
       } on Object catch (readError) {
-        stderr.writeln('trickster: $readError');
+        logError('trickster: $readError');
         liveError = '$readError';
       }
     }
@@ -168,7 +169,7 @@ class Bootstrap {
             OutputsConfig.parse(liveDocument);
             liveError = 'outputs.conf is not a valid document';
           } on Object catch (parseError) {
-            stderr.writeln('trickster: $parseError');
+            logError('trickster: $parseError');
             liveError = '$parseError';
           }
         }
@@ -226,7 +227,7 @@ class Bootstrap {
       } on Object catch (error) {
         // Decoders cast typed fields, so a wrong JSON scalar throws TypeError
         // rather than FormatException. Both mean "invalid document" here.
-        stderr.writeln('trickster: $error');
+        logError('trickster: $error');
         return (const BarSettings(), '$error');
       }
     }
@@ -238,7 +239,7 @@ class Bootstrap {
         null,
       );
     } on Object catch (error) {
-      stderr.writeln('trickster: $error');
+      logError('trickster: $error');
       return (const BarSettings(), '$error');
     }
   }
@@ -265,15 +266,18 @@ class Bootstrap {
     try {
       paths.directory.createSync(recursive: true);
     } on Object catch (error) {
-      stderr.writeln('trickster: cannot create config directory: $error');
+      logError('trickster: cannot create config directory: $error');
     }
     try {
       final outputs = File(paths.outputs);
       if (!outputs.existsSync() && !_hasValidPreviousOutputs(outputs)) {
+        // A custom outputs override may live below a parent that does not
+        // exist yet; create it so the seed is not silently lost.
+        outputs.parent.createSync(recursive: true);
         outputs.writeAsStringSync(_outputsTemplate(outputsTemplate));
       }
     } on Object catch (error) {
-      stderr.writeln('trickster: cannot seed outputs.conf: $error');
+      logError('trickster: cannot seed outputs.conf: $error');
     }
     try {
       final settings = File(paths.settings);
@@ -282,7 +286,7 @@ class Bootstrap {
         settings.writeAsStringSync(const BarSettings().encode());
       }
     } on Object catch (error) {
-      stderr.writeln('trickster: cannot seed settings.json: $error');
+      logError('trickster: cannot seed settings.json: $error');
     }
   }
 

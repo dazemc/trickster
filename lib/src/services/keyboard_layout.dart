@@ -511,7 +511,7 @@ KeyboardLayoutState? parseSwayInputs(Object? json) {
 /// events, request GET_INPUTS once, then re-query only when an input event
 /// arrives. There is no polling and no idle pause.
 class SwayKeyboardLayout implements KeyboardLayoutBackend {
-  SwayKeyboardLayout({String? socketPath}) : _socketPath = socketPath;
+  SwayKeyboardLayout({this._socketPath});
 
   static const _maxReplyBytes = 1 << 20;
   static const _reconnectDelayBase = Duration(milliseconds: 500);
@@ -699,7 +699,7 @@ class SwayKeyboardLayout implements KeyboardLayoutBackend {
 /// has one configured set rather than per-keyboard layouts. No polling and no
 /// idle pause.
 class NiriKeyboardLayout implements KeyboardLayoutBackend {
-  NiriKeyboardLayout({String? socketPath}) : _socketPath = socketPath;
+  NiriKeyboardLayout({this._socketPath});
 
   static const _maxReplyBytes = 1 << 20;
   static const _reconnectDelayBase = Duration(milliseconds: 500);

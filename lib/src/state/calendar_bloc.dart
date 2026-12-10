@@ -162,12 +162,8 @@ const _unset = Object();
 /// bar's output, hands the session to the calendar view, and destroys the
 /// surface on dismissal. The bar's own surface never changes size.
 class CalendarBloc extends Bloc<CalendarEvent, CalendarState> {
-  CalendarBloc({
-    required LayerShell layerShell,
-    OverlayCoordinator? coordinator,
-  }) : _layerShell = layerShell,
-       _coordinator = coordinator,
-       super(const CalendarState()) {
+  CalendarBloc({required this._layerShell, this._coordinator})
+    : super(const CalendarState()) {
     on<CalendarRequested>(_onRequested);
     on<CalendarDismissed>(_onDismissed);
     on<CalendarMonthShifted>((event, emit) {

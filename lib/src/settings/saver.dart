@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/scheduler.dart';
 
 import 'package:trickster/src/config/settings.dart';
@@ -40,18 +41,40 @@ class DebouncedSaver {
   Timer? _timer;
   BarSettings? _pending;
   BarSettings? _base;
-  final _changes = <BarSettings Function(BarSettings)>[];
+
+  /// Retained change closures in application order. An unkeyed change adds a
+  /// fresh entry; a keyed change replaces its previous entry so a long drag
+  /// keeps one closure per field instead of one per pointer event.
+  final _changes = <Object, BarSettings Function(BarSettings)>{};
   var _previewScheduled = false;
   var _leases = 0;
+
+  /// The number of retained change closures awaiting the next save. Tests use
+  /// this to prove a keyed drag stays bounded.
+  @visibleForTesting
+  int get pendingChangeCount => _changes.length;
 
   /// [change] receives the current settings and returns the next ones. A
   /// second independent change in the same frame composes onto the pending
   /// document; the same field still collapses to the latest value.
-  void apply(BarSettings Function(BarSettings) change) {
+  ///
+  /// A non-null [coalesceKey] names the field the change touches: a later
+  /// apply with the same key replaces the retained closure and moves it to the
+  /// end, so replaying the batch rewrites that field once at its latest value.
+  /// Keys must be stable per field (and per module where field names repeat),
+  /// never derived from the value. Unkeyed applies append as before.
+  void apply(BarSettings Function(BarSettings) change, {Object? coalesceKey}) {
     _base ??= bloc.settings;
     final next = change(_pending ?? bloc.settings);
     _pending = next;
-    _changes.add(change);
+    if (coalesceKey == null) {
+      _changes[_UnkeyedChange()] = change;
+    } else {
+      // Re-inserting keeps the batch in application order: the surviving
+      // closure for a key is always the latest one applied.
+      _changes.remove(coalesceKey);
+      _changes[coalesceKey] = change;
+    }
     _timer?.cancel();
     _timer = Timer(delay, () {
       _timer = null;
@@ -111,11 +134,7 @@ class DebouncedSaver {
     if (base == null || bloc.settings.revision <= base.revision) {
       return _pending;
     }
-    var next = bloc.settings;
-    for (final change in _changes) {
-      next = change(next);
-    }
-    return next;
+    return _replay(bloc.settings);
   }
 
   /// Re-applies the pending batch's change closures onto [latest], so a
@@ -125,12 +144,16 @@ class DebouncedSaver {
     if (_pending == null) {
       return;
     }
+    _pending = _replay(latest);
+    _base = latest;
+  }
+
+  BarSettings _replay(BarSettings latest) {
     var next = latest;
-    for (final change in _changes) {
+    for (final change in _changes.values) {
       next = change(next);
     }
-    _pending = next;
-    _base = latest;
+    return next;
   }
 
   /// Whether this document still has an unsaved edit or a live debounce.
@@ -171,3 +194,8 @@ class DebouncedSaver {
     }
   }
 }
+
+/// Identity for one unkeyed change, so the ordered batch can hold several of
+/// them without ever coalescing them together. Instances are deliberately not
+/// const: a canonicalized const would collapse every unkeyed change into one.
+class _UnkeyedChange {}

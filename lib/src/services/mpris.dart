@@ -178,7 +178,7 @@ class MediaPlayerService implements MediaPlayerClient {
     this.recoveryInterval = const Duration(minutes: 1),
     this.signalCoalesce = const Duration(milliseconds: 45),
     this.unavailableGrace = const Duration(seconds: 2),
-    List<Duration> recoveryBackoff = const <Duration>[
+    this._recoveryBackoff = const <Duration>[
       Duration(seconds: 1),
       Duration(seconds: 2),
       Duration(seconds: 5),
@@ -190,8 +190,7 @@ class MediaPlayerService implements MediaPlayerClient {
          'a fixed client needs a clientFactory for transport recovery',
        ),
        _client = client,
-       _clientFactory = clientFactory ?? DBusClient.session,
-       _recoveryBackoff = recoveryBackoff;
+       _clientFactory = clientFactory ?? DBusClient.session;
 
   static const String servicePrefix = 'org.mpris.MediaPlayer2.';
   static const String objectPath = '/org/mpris/MediaPlayer2';

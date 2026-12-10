@@ -5,7 +5,9 @@ import 'dart:typed_data';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import 'package:trickster/src/logging.dart';
 import 'package:trickster/src/services/nvidia.dart';
+import 'package:trickster/src/services/sample_clock.dart';
 
 class GpuLoad extends Equatable {
   const GpuLoad({
@@ -175,18 +177,16 @@ class GpuState extends Equatable {
 class GpuSampler {
   GpuSampler({
     this.interval = const Duration(seconds: 1),
-    bool includeUsage = true,
-    bool includeMemory = true,
-    String drmRoot = '/sys/class/drm',
+    this._includeUsage = true,
+    this._includeMemory = true,
+    this._drmRoot = '/sys/class/drm',
     NvmlReader? nvml,
-    String nvidiaDriverPath = '/proc/driver/nvidia/version',
+    this._nvidiaDriverPath = '/proc/driver/nvidia/version',
     void Function(String message)? log,
-  }) : _includeUsage = includeUsage,
-       _includeMemory = includeMemory,
-       _drmRoot = drmRoot,
-       _nvml = nvml ?? NvmlReader(),
-       _nvidiaDriverPath = nvidiaDriverPath,
-       _log = log ?? _stderrLog;
+    DateTime Function()? wallClock,
+  }) : _nvml = nvml ?? NvmlReader(),
+       _log = log ?? _stderrLog,
+       _wallClock = wallClock ?? DateTime.now;
 
   final Duration interval;
 
@@ -202,6 +202,7 @@ class GpuSampler {
   final NvmlReader _nvml;
   final String _nvidiaDriverPath;
   final void Function(String message) _log;
+  final DateTime Function() _wallClock;
   var _nvidiaFailureLogged = false;
   final Uint8List _buffer = Uint8List(256);
   List<_GpuDevice>? _devices;
@@ -291,6 +292,26 @@ class GpuSampler {
       return;
     }
     unawaited(_tick());
+    _schedule();
+  }
+
+  /// Waits for the next wall-clock [interval] boundary, then ticks and
+  /// continues at [interval].
+  void _schedule() {
+    if (_disposed) {
+      return;
+    }
+    _timer ??= Timer(nextSampleDelay(interval, now: _wallClock()), () {
+      _timer = null;
+      if (_disposed || !_running || _paused) {
+        return;
+      }
+      unawaited(_tick());
+      _schedulePeriodic();
+    });
+  }
+
+  void _schedulePeriodic() {
     _timer ??= Timer.periodic(interval, (_) => unawaited(_tick()));
   }
 
@@ -670,4 +691,4 @@ bool hasGpuMemorySource({
   return false;
 }
 
-void _stderrLog(String message) => stderr.writeln(message);
+void _stderrLog(String message) => logError(message);

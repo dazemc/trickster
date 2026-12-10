@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -189,6 +190,88 @@ void main() {
     await controller.stream.firstWhere((state) => !state.enabled);
     expect(controller.state.color, isNull);
     expect(controller.state.enabled, isFalse);
+  });
+
+  test('watcher retry backoff starts at 500 ms and caps at 30 s', () {
+    expect(
+      WallpaperAccentBloc.watchRetryDelayFor(0),
+      const Duration(milliseconds: 500),
+    );
+    expect(
+      WallpaperAccentBloc.watchRetryDelayFor(2),
+      const Duration(seconds: 2),
+    );
+    expect(
+      WallpaperAccentBloc.watchRetryDelayFor(99),
+      const Duration(seconds: 30),
+    );
+  });
+
+  test('a dead cache watcher resubscribes and receives events', () async {
+    final directory = await Directory.systemTemp.createTemp('trickster-watch');
+    addTearDown(() => directory.delete(recursive: true));
+    final streams = <StreamController<FileSystemEvent>>[];
+    var subscriptions = 0;
+    var grimRuns = 0;
+    final controller = WallpaperAccentBloc(
+      cache: WallpaperCache(root: directory),
+      outputs: () => const [
+        LayerOutput(name: 'HDMI-A-1', width: 1920, height: 1080),
+      ],
+      strip: () => (side: SystemBarSide.top, thickness: 32),
+      grim: GrimSampler(
+        available: true,
+        run: (_) async {
+          grimRuns += 1;
+          return base64Decode(_redPng);
+        },
+        extract: (_) async => const <Color>[Color(0xffe03040)],
+      ),
+      watchFactory: (_) {
+        subscriptions += 1;
+        final stream = StreamController<FileSystemEvent>();
+        streams.add(stream);
+        addTearDown(stream.close);
+        return stream.stream;
+      },
+    );
+    addTearDown(controller.close);
+
+    controller.add(const WallpaperAccentEnabled(enabled: true));
+    await _waitFor(() => controller.state.hasCandidates && subscriptions == 1);
+
+    streams.first.addError(StateError('watch died'));
+    await _waitFor(() => subscriptions == 2);
+
+    final before = grimRuns;
+    streams.last.add(
+      FileSystemCreateEvent('${directory.path}/HDMI-A-1', false),
+    );
+    await _waitFor(() => grimRuns > before);
+  });
+
+  test('a closed cache watcher resubscribes', () async {
+    final directory = await Directory.systemTemp.createTemp('trickster-watch');
+    addTearDown(() => directory.delete(recursive: true));
+    final streams = <StreamController<FileSystemEvent>>[];
+    var subscriptions = 0;
+    final controller = WallpaperAccentBloc(
+      cache: WallpaperCache(root: directory),
+      watchFactory: (_) {
+        subscriptions += 1;
+        final stream = StreamController<FileSystemEvent>();
+        streams.add(stream);
+        addTearDown(stream.close);
+        return stream.stream;
+      },
+    );
+    addTearDown(controller.close);
+
+    controller.add(const WallpaperAccentEnabled(enabled: true));
+    await _waitFor(() => subscriptions == 1);
+
+    await streams.first.close();
+    await _waitFor(() => subscriptions == 2);
   });
 
   test(
@@ -498,9 +581,8 @@ void main() {
     final directory = await Directory.systemTemp.createTemp('trickster-wall');
     addTearDown(() => directory.delete(recursive: true));
     final root = Directory('${directory.path}/awww')..createSync();
-    File(
-      '${root.path}/HDMI-A-1',
-    ).writeAsStringSync('${directory.path}/wall.png');
+    File('${root.path}/HDMI-A-1')
+        .writeAsStringSync('${directory.path}/wall.png');
     var remoteCalls = 0;
     var localSamples = 0;
     final controller = WallpaperAccentBloc(
@@ -620,9 +702,8 @@ void main() {
     final directory = await Directory.systemTemp.createTemp('trickster-wall');
     addTearDown(() => directory.delete(recursive: true));
     final root = Directory('${directory.path}/awww')..createSync();
-    File(
-      '${root.path}/HDMI-A-1',
-    ).writeAsStringSync('${directory.path}/wall.png');
+    File('${root.path}/HDMI-A-1')
+        .writeAsStringSync('${directory.path}/wall.png');
     var calls = 0;
     var active = 0;
     var maxActive = 0;
@@ -654,14 +735,54 @@ void main() {
     expect(calls, 2);
   });
 
+  test('a hung grim capture releases the local sampling slot', () async {
+    final directory = await Directory.systemTemp.createTemp('trickster-wall');
+    addTearDown(() => directory.delete(recursive: true));
+    final hung = Completer<Uint8List?>();
+    var grimRuns = 0;
+    final controller = WallpaperAccentBloc(
+      cache: WallpaperCache(root: directory),
+      outputs: () => const [
+        LayerOutput(name: 'HDMI-A-1', width: 1920, height: 1080),
+      ],
+      strip: () => (side: SystemBarSide.top, thickness: 32),
+      grim: GrimSampler(
+        available: true,
+        timeout: const Duration(milliseconds: 20),
+        run: (_) {
+          grimRuns += 1;
+          return grimRuns == 1
+              ? hung.future
+              : Future<Uint8List?>.value(base64Decode(_redPng));
+        },
+        extract: (_) async => const <Color>[Color(0xffe03040)],
+      ),
+      watch: false,
+    );
+    addTearDown(controller.close);
+
+    controller.add(const WallpaperAccentEnabled(enabled: true));
+    // The first pass times out and still publishes a state, which means the
+    // finally block cleared the slot.
+    await _waitFor(() => controller.state.candidates.containsKey('HDMI-A-1'));
+
+    controller.add(
+      const WallpaperAccentSampleRequested(wallpaperChanged: true),
+    );
+    await _waitFor(() => controller.state.candidatesFor('HDMI-A-1').isNotEmpty);
+    expect(grimRuns, 2);
+    expect(controller.state.candidatesFor('HDMI-A-1'), const <Color>[
+      Color(0xffe03040),
+    ]);
+  });
+
   test('disabling stops an in-flight multi-entry local sample', () async {
     final directory = await Directory.systemTemp.createTemp('trickster-wall');
     addTearDown(() => directory.delete(recursive: true));
     final root = Directory('${directory.path}/awww')..createSync();
     for (var index = 0; index < 3; index += 1) {
-      File(
-        '${root.path}/OUT-$index',
-      ).writeAsStringSync('${directory.path}/wall.png');
+      File('${root.path}/OUT-$index')
+          .writeAsStringSync('${directory.path}/wall.png');
     }
     File('${directory.path}/wall.png').writeAsBytesSync(<int>[1]);
     var samples = 0;

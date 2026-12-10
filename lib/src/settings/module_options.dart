@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart'
     show
         Color,
@@ -22,6 +24,8 @@ import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/locale.dart';
 import 'package:trickster/src/platform/layer_shell.dart';
+import 'package:trickster/src/services/app_launcher.dart';
+import 'package:trickster/src/services/pip_artwork.dart';
 import 'package:trickster/src/settings/bloc.dart';
 import 'package:trickster/src/settings/color_format.dart';
 import 'package:trickster/src/settings/color_wheel.dart';
@@ -34,6 +38,7 @@ import 'package:trickster/src/theme/tokens.dart';
 bool moduleHasOptions(String module) {
   return switch (module) {
     'workspaces' ||
+    'apps' ||
     'clock' ||
     'cpu' ||
     'ram' ||
@@ -49,6 +54,10 @@ bool moduleHasOptions(String module) {
   };
 }
 
+/// Loads the installed desktop applications for the Apps pin editor; the
+/// settings page injects a fake in tests and the real catalog otherwise.
+typedef AppsCatalogLoader = Future<List<DesktopApp>> Function();
+
 /// The typed options for one module, revealed by its row's gear. The page
 /// used to split these into a separate tab; they live under their module
 /// now.
@@ -56,12 +65,17 @@ class ModuleOptionsPanel extends StatefulWidget {
   const ModuleOptionsPanel({
     required this.module,
     this.workspaceNames,
+    this.appsCatalog,
     super.key,
   });
 
   /// Source of live workspace names for the pip mapping editor; null asks
   /// the running bar over the control socket.
   final Future<List<String>> Function()? workspaceNames;
+
+  /// Loads the installed desktop applications for the Apps pin editor; null
+  /// scans the freedesktop application roots.
+  final AppsCatalogLoader? appsCatalog;
 
   final String module;
 
@@ -80,9 +94,10 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
 
   void _apply(
     SettingsAppBloc controller,
-    BarSettings Function(BarSettings) change,
-  ) {
-    (_saver ??= DebouncedSaver(controller)).apply(change);
+    BarSettings Function(BarSettings) change, {
+    Object? key,
+  }) {
+    (_saver ??= DebouncedSaver(controller)).apply(change, coalesceKey: key);
   }
 
   @override
@@ -147,6 +162,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
               (settings) => settings.copyWith(
                 media: settings.media.copyWith(bars: value.round()),
               ),
+              key: 'media-bars',
             ),
             onReset: () => _apply(
               controller,
@@ -173,6 +189,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
               (settings) => settings.copyWith(
                 media: settings.media.copyWith(volumeStep: value.round()),
               ),
+              key: 'media-volume-step',
             ),
             onReset: () => _apply(
               controller,
@@ -496,7 +513,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                 return settings.copyWith(
                   cpu: settings.cpu.copyWith(warn: warn, critical: critical),
                 );
-              });
+              }, key: 'cpu-warn');
             },
             onReset: () => _apply(controller, (settings) {
               final warn = math
@@ -516,6 +533,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
               (settings) => settings.copyWith(
                 cpu: settings.cpu.copyWith(warnColor: color),
               ),
+              key: 'cpu-warn-color',
             ),
             onReset: () => _apply(
               controller,
@@ -547,7 +565,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                 return settings.copyWith(
                   cpu: settings.cpu.copyWith(warn: warn, critical: critical),
                 );
-              });
+              }, key: 'cpu-critical');
             },
             onReset: () => _apply(controller, (settings) {
               final critical = math
@@ -572,6 +590,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
               (settings) => settings.copyWith(
                 cpu: settings.cpu.copyWith(criticalColor: color),
               ),
+              key: 'cpu-critical-color',
             ),
             onReset: () => _apply(
               controller,
@@ -647,7 +666,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                 return settings.copyWith(
                   ram: settings.ram.copyWith(warn: warn, critical: critical),
                 );
-              });
+              }, key: 'ram-warn');
             },
             onReset: () => _apply(controller, (settings) {
               final warn = math
@@ -667,6 +686,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
               (settings) => settings.copyWith(
                 ram: settings.ram.copyWith(warnColor: color),
               ),
+              key: 'ram-warn-color',
             ),
             onReset: () => _apply(
               controller,
@@ -698,7 +718,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                 return settings.copyWith(
                   ram: settings.ram.copyWith(warn: warn, critical: critical),
                 );
-              });
+              }, key: 'ram-critical');
             },
             onReset: () => _apply(controller, (settings) {
               final critical = math
@@ -723,6 +743,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
               (settings) => settings.copyWith(
                 ram: settings.ram.copyWith(criticalColor: color),
               ),
+              key: 'ram-critical-color',
             ),
             onReset: () => _apply(
               controller,
@@ -787,7 +808,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                     critical: critical,
                   ),
                 );
-              });
+              }, key: 'temperature-warn');
             },
             onReset: () => _apply(controller, (settings) {
               final warn = math
@@ -813,6 +834,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
               (settings) => settings.copyWith(
                 temperature: settings.temperature.copyWith(warnColor: color),
               ),
+              key: 'temperature-warn-color',
             ),
             onReset: () => _apply(
               controller,
@@ -851,7 +873,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                     critical: critical,
                   ),
                 );
-              });
+              }, key: 'temperature-critical');
             },
             onReset: () => _apply(controller, (settings) {
               final critical = math
@@ -886,6 +908,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                   criticalColor: color,
                 ),
               ),
+              key: 'temperature-critical-color',
             ),
             onReset: () => _apply(
               controller,
@@ -938,6 +961,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                 controller,
                 (settings) =>
                     settings.copyWith(disk: settings.disk.copyWith(path: path)),
+                key: 'disk-path',
               );
             },
             resetKey: const ValueKey<String>('reset-disk-path'),
@@ -973,7 +997,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                 return settings.copyWith(
                   disk: settings.disk.copyWith(warn: warn, critical: critical),
                 );
-              });
+              }, key: 'disk-warn');
             },
             onReset: () => _apply(controller, (settings) {
               final warn = math
@@ -995,6 +1019,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
               (settings) => settings.copyWith(
                 disk: settings.disk.copyWith(warnColor: color),
               ),
+              key: 'disk-warn-color',
             ),
             onReset: () => _apply(
               controller,
@@ -1027,7 +1052,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                 return settings.copyWith(
                   disk: settings.disk.copyWith(warn: warn, critical: critical),
                 );
-              });
+              }, key: 'disk-critical');
             },
             onReset: () => _apply(controller, (settings) {
               final critical = math
@@ -1052,6 +1077,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
               (settings) => settings.copyWith(
                 disk: settings.disk.copyWith(criticalColor: color),
               ),
+              key: 'disk-critical-color',
             ),
             onReset: () => _apply(
               controller,
@@ -1109,6 +1135,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                     interface: name.isEmpty ? null : name,
                   ),
                 ),
+                key: 'network-interface',
               );
             },
             resetKey: const ValueKey<String>('reset-network-interface'),
@@ -1170,7 +1197,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                 return settings.copyWith(
                   battery: BatteryOptions(warn: warn, critical: critical),
                 );
-              });
+              }, key: 'battery-warn');
             },
             onReset: () => _apply(controller, (settings) {
               final warn = math
@@ -1209,7 +1236,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                 return settings.copyWith(
                   battery: BatteryOptions(warn: warn, critical: critical),
                 );
-              });
+              }, key: 'battery-critical');
             },
             onReset: () => _apply(controller, (settings) {
               final critical = math
@@ -1253,7 +1280,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                 return settings.copyWith(
                   gpu: settings.gpu.copyWith(warn: warn, critical: critical),
                 );
-              });
+              }, key: 'gpu-warn');
             },
             onReset: () => _apply(controller, (settings) {
               final warn = math
@@ -1273,6 +1300,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
               (settings) => settings.copyWith(
                 gpu: settings.gpu.copyWith(warnColor: color),
               ),
+              key: 'gpu-warn-color',
             ),
             onReset: () => _apply(
               controller,
@@ -1304,7 +1332,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                 return settings.copyWith(
                   gpu: settings.gpu.copyWith(warn: warn, critical: critical),
                 );
-              });
+              }, key: 'gpu-critical');
             },
             onReset: () => _apply(controller, (settings) {
               final critical = math
@@ -1329,6 +1357,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
               (settings) => settings.copyWith(
                 gpu: settings.gpu.copyWith(criticalColor: color),
               ),
+              key: 'gpu-critical-color',
             ),
             onReset: () => _apply(
               controller,
@@ -1383,7 +1412,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                 return settings.copyWith(
                   vram: settings.vram.copyWith(warn: warn, critical: critical),
                 );
-              });
+              }, key: 'vram-warn');
             },
             onReset: () => _apply(controller, (settings) {
               final warn = math
@@ -1405,6 +1434,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
               (settings) => settings.copyWith(
                 vram: settings.vram.copyWith(warnColor: color),
               ),
+              key: 'vram-warn-color',
             ),
             onReset: () => _apply(
               controller,
@@ -1437,7 +1467,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
                 return settings.copyWith(
                   vram: settings.vram.copyWith(warn: warn, critical: critical),
                 );
-              });
+              }, key: 'vram-critical');
             },
             onReset: () => _apply(controller, (settings) {
               final critical = math
@@ -1462,6 +1492,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
               (settings) => settings.copyWith(
                 vram: settings.vram.copyWith(criticalColor: color),
               ),
+              key: 'vram-critical-color',
             ),
             onReset: () => _apply(
               controller,
@@ -1491,6 +1522,14 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
             ),
           ),
         ],
+      ),
+      'apps' => _AppsOptionsPanel(
+        pins: settings.apps.pins,
+        catalog: widget.appsCatalog,
+        onChanged: (pins) => _apply(
+          controller,
+          (settings) => settings.copyWith(apps: AppsOptions(pins: pins)),
+        ),
       ),
       'opencode' => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1613,6 +1652,7 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
           onChanged: (value) => _apply(
             controller,
             (settings) => onCaptionPrefix(settings, value),
+            key: '$prefix-meter-prefix',
           ),
         ),
       ],
@@ -1632,6 +1672,480 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
         ),
       ],
     ];
+  }
+}
+
+/// The Apps module's pin editor: the ordered pin list with per-row icon and
+/// move/remove controls, plus an installed-application search that appends a
+/// pin. The catalog is loaded once when the panel opens; filtering is in
+/// memory.
+class _AppsOptionsPanel extends StatefulWidget {
+  const _AppsOptionsPanel({
+    required this.pins,
+    required this.onChanged,
+    this.catalog,
+  });
+
+  final List<AppPin> pins;
+  final AppsCatalogLoader? catalog;
+  final ValueChanged<List<AppPin>> onChanged;
+
+  @override
+  State<_AppsOptionsPanel> createState() => _AppsOptionsPanelState();
+}
+
+class _AppsOptionsPanelState extends State<_AppsOptionsPanel> {
+  static const int _visibleLimit = 50;
+  static const double _candidateHeight = 220;
+
+  final TextEditingController _search = TextEditingController();
+  final AppIconResolver _icons = AppIconResolver();
+  List<DesktopApp> _apps = const <DesktopApp>[];
+  var _loading = true;
+  var _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    List<DesktopApp> apps;
+    try {
+      apps = await (widget.catalog?.call() ?? AppCatalog(icons: _icons).load());
+    } on Object {
+      apps = const <DesktopApp>[];
+    }
+    if (!mounted) {
+      return;
+    }
+    final sorted = List<DesktopApp>.of(apps)
+      ..sort(
+        (left, right) =>
+            left.name.toLowerCase().compareTo(right.name.toLowerCase()),
+      );
+    setState(() {
+      _apps = List<DesktopApp>.unmodifiable(sorted);
+      _loading = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _add(DesktopApp app) {
+    if (widget.pins.any((pin) => pin.desktopId == app.desktopId)) {
+      return;
+    }
+    widget.onChanged(<AppPin>[
+      ...widget.pins,
+      AppPin(
+        desktopId: app.desktopId,
+        name: app.name,
+        icon: app.icon ?? '',
+        wmClass: app.wmClass ?? '',
+      ),
+    ]);
+    _search.clear();
+    if (_query.isNotEmpty) {
+      setState(() => _query = '');
+    }
+  }
+
+  void _remove(AppPin pin) {
+    widget.onChanged(<AppPin>[
+      for (final candidate in widget.pins)
+        if (candidate.desktopId != pin.desktopId) candidate,
+    ]);
+  }
+
+  void _move(AppPin pin, int delta) {
+    final pins = List<AppPin>.of(widget.pins);
+    final index = pins.indexWhere(
+      (candidate) => candidate.desktopId == pin.desktopId,
+    );
+    final target = index + delta;
+    if (index < 0 || target < 0 || target >= pins.length) {
+      return;
+    }
+    final moved = pins.removeAt(index);
+    pins.insert(target, moved);
+    widget.onChanged(pins);
+  }
+
+  List<DesktopApp> _candidates() {
+    final pinned = <String>{for (final pin in widget.pins) pin.desktopId};
+    final query = _query.trim().toLowerCase();
+    final candidates = <DesktopApp>[];
+    for (final app in _apps) {
+      if (pinned.contains(app.desktopId)) {
+        continue;
+      }
+      if (query.isNotEmpty &&
+          !app.name.toLowerCase().contains(query) &&
+          !app.desktopId.toLowerCase().contains(query)) {
+        continue;
+      }
+      candidates.add(app);
+      if (candidates.length >= _visibleLimit) {
+        break;
+      }
+    }
+    return candidates;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final caption = ShellText.systemBarCaption.copyWith(
+      color: ShellMediaColors.lightForegroundSecondary,
+    );
+    final muted = ShellText.systemBarCaption.copyWith(
+      color: ShellMediaColors.lightForegroundSecondary.withValues(alpha: 0.7),
+    );
+    final candidates = _candidates();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(l10n.settingsAppsPinned, style: caption),
+        const SizedBox(height: 8),
+        if (widget.pins.isEmpty)
+          Text(l10n.settingsAppsPinnedEmpty, style: muted)
+        else
+          for (var index = 0; index < widget.pins.length; index++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: _pinRow(l10n, index),
+            ),
+        const SizedBox(height: 18),
+        Text(l10n.settingsAppsAdd, style: caption),
+        const SizedBox(height: 8),
+        _searchField(l10n),
+        const SizedBox(height: 10),
+        if (_loading)
+          Text(l10n.settingsAppsLoading, style: muted)
+        else if (_apps.isEmpty)
+          Text(l10n.settingsAppsNoApplications, style: muted)
+        else if (candidates.isEmpty)
+          Text(l10n.settingsAppsNoMatches, style: muted)
+        else ...[
+          Text(l10n.settingsAppsInstalled, style: caption),
+          const SizedBox(height: 6),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: _candidateHeight),
+            child: ListView.builder(
+              primary: false,
+              shrinkWrap: true,
+              itemCount: candidates.length,
+              itemBuilder: (context, index) =>
+                  _candidateRow(l10n, candidates[index]),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _pinRow(AppLocalizations l10n, int index) {
+    final pin = widget.pins[index];
+    return Semantics(
+      key: ValueKey<String>('apps-pin-${pin.desktopId}'),
+      container: true,
+      explicitChildNodes: true,
+      label: l10n.settingsAppsPinRow(pin.name),
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 22,
+            child: _AppsIcon(
+              token: pin.icon,
+              resolve: () => _icons.resolve(pin.icon),
+              cache: PipArtworkCache.shared,
+              dimension: 22,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              pin.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: ShellText.systemBarValue,
+            ),
+          ),
+          _AppsPinButton(
+            key: ValueKey<String>('apps-pin-up-${pin.desktopId}'),
+            icon: LucideIcons.arrowUp,
+            label: l10n.settingsAppsMoveUp(pin.name),
+            enabled: index > 0,
+            onPressed: () => _move(pin, -1),
+          ),
+          const SizedBox(width: 4),
+          _AppsPinButton(
+            key: ValueKey<String>('apps-pin-down-${pin.desktopId}'),
+            icon: LucideIcons.arrowDown,
+            label: l10n.settingsAppsMoveDown(pin.name),
+            enabled: index < widget.pins.length - 1,
+            onPressed: () => _move(pin, 1),
+          ),
+          const SizedBox(width: 4),
+          _AppsPinButton(
+            key: ValueKey<String>('apps-pin-remove-${pin.desktopId}'),
+            icon: LucideIcons.x,
+            label: l10n.settingsAppsRemove(pin.name),
+            enabled: true,
+            onPressed: () => _remove(pin),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _candidateRow(AppLocalizations l10n, DesktopApp app) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Semantics(
+        button: true,
+        label: l10n.settingsAppsPin(app.name),
+        onTap: () => _add(app),
+        child: ExcludeSemantics(
+          child: SettingsButton(
+            key: ValueKey<String>('apps-candidate-${app.desktopId}'),
+            label: app.name,
+            onPressed: () => _add(app),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _searchField(AppLocalizations l10n) {
+    return Semantics(
+      textField: true,
+      label: l10n.settingsAppsSearch,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: SettingsGlass.control(context, SettingsColors.surfaceHigh),
+          borderRadius: const BorderRadius.all(Radius.circular(10)),
+          border: Border.all(color: SettingsColors.outline),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Material(
+            type: MaterialType.transparency,
+            child: TextField(
+              key: const ValueKey<String>('apps-search'),
+              controller: _search,
+              style: ShellText.systemBarValue,
+              cursorColor: ShellMediaColors.lightForeground,
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                hintText: l10n.settingsAppsSearchHint,
+                hintStyle: ShellText.systemBarCaption.copyWith(
+                  color: ShellMediaColors.lightForegroundSecondary.withValues(
+                    alpha: 0.5,
+                  ),
+                ),
+              ),
+              onChanged: (value) => setState(() => _query = value),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A compact icon button for one pin action. [enabled] false paints it inert
+/// and removes its tap action, so the first row's up and the last row's down
+/// are honestly disabled.
+class _AppsPinButton extends StatefulWidget {
+  const _AppsPinButton({
+    required this.icon,
+    required this.label,
+    required this.enabled,
+    required this.onPressed,
+    super.key,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool enabled;
+  final VoidCallback onPressed;
+
+  @override
+  State<_AppsPinButton> createState() => _AppsPinButtonState();
+}
+
+class _AppsPinButtonState extends State<_AppsPinButton> {
+  final FocusNode _focus = FocusNode(debugLabel: 'apps-pin-action');
+  var _focused = false;
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _activate() {
+    if (widget.enabled) {
+      widget.onPressed();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.enabled
+        ? ShellMediaColors.lightForegroundSecondary
+        : ShellMediaColors.lightForegroundSecondary.withValues(alpha: 0.3);
+    return Semantics(
+      button: true,
+      enabled: widget.enabled,
+      label: widget.label,
+      onTap: widget.enabled ? widget.onPressed : null,
+      child: ExcludeSemantics(
+        child: FocusableActionDetector(
+          focusNode: _focus,
+          enabled: widget.enabled,
+          onShowFocusHighlight: (value) => setState(() => _focused = value),
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                _activate();
+                return null;
+              },
+            ),
+          },
+          child: MouseRegion(
+            cursor: widget.enabled
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.basic,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.enabled ? widget.onPressed : null,
+              child: SizedBox.square(
+                dimension: 24,
+                child: Center(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: _focused
+                          ? Border.all(
+                              color: ShellBrandColors.defaultAccent,
+                              width: 1.5,
+                            )
+                          : null,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(widget.icon, size: 14, color: color),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Loads a pinned app's artwork through [PipArtworkCache], resolving its
+/// desktop icon on demand. The fallback glyph paints until the file lands and
+/// whenever it fails.
+class _AppsIcon extends StatefulWidget {
+  const _AppsIcon({
+    required this.token,
+    required this.resolve,
+    required this.cache,
+    required this.dimension,
+  });
+
+  final Future<String?> Function() resolve;
+
+  /// Identity for re-resolution: a pin's icon changes, a rebuild with the
+  /// same token reuses the loaded image.
+  final String token;
+  final PipArtworkCache cache;
+  final double dimension;
+
+  @override
+  State<_AppsIcon> createState() => _AppsIconState();
+}
+
+class _AppsIconState extends State<_AppsIcon> {
+  PipArtwork? _artwork;
+  var _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(covariant _AppsIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.token != widget.token) {
+      _artwork = null;
+      unawaited(_load());
+    }
+  }
+
+  Future<void> _load() async {
+    final generation = ++_generation;
+    String? path;
+    try {
+      path = await widget.resolve();
+    } on Object {
+      path = null;
+    }
+    if (!mounted || generation != _generation) {
+      return;
+    }
+    if (path == null) {
+      return;
+    }
+    final artwork = await widget.cache.load(path);
+    if (!mounted || generation != _generation) {
+      return;
+    }
+    setState(() => _artwork = artwork);
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final artwork = _artwork;
+    if (artwork == null) {
+      return Icon(
+        LucideIcons.appWindow,
+        size: widget.dimension,
+        color: ShellMediaColors.lightForegroundSecondary,
+      );
+    }
+    return RawImage(
+      image: artwork.image,
+      width: widget.dimension,
+      height: widget.dimension,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium,
+    );
   }
 }
 

@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trickster/src/bar/workspaces.dart';
@@ -84,6 +85,30 @@ Alignment _alignment(WidgetTester tester) =>
     tester.widget<AnimatedAlign>(find.byKey(WorkspacesPill.lensKey)).alignment
         as Alignment;
 
+/// Three pips with the given occupied set; the focused one may be empty.
+List<Workspace> _rail({
+  required String focused,
+  Set<String> occupied = const {'1', '2', '3'},
+}) => [
+  for (final workspace in _three)
+    Workspace(
+      id: workspace.id,
+      name: workspace.name,
+      focused: workspace.id == focused,
+      occupied: occupied.contains(workspace.id),
+    ),
+];
+
+/// One wheel notch (mouse or touchpad) over the rail's center.
+Future<void> _scroll(WidgetTester tester, Offset delta) async {
+  final pointer = TestPointer(1, PointerDeviceKind.mouse);
+  await tester.sendEventToBinding(pointer.hover(tester.getCenter(_pill)));
+  await tester.sendEventToBinding(pointer.scroll(delta));
+  await tester.pump();
+}
+
+Finder get _pill => find.byType(WorkspacesPill);
+
 void main() {
   testWidgets('rail prints one label per workspace', (tester) async {
     await _pump(tester, _focused('2'));
@@ -136,6 +161,188 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('workspace-pip-3')));
     await tester.pump();
     expect(pressed, [_three[0], _three[2]]);
+  });
+
+  testWidgets('wheel down selects the next occupied workspace', (tester) async {
+    final pressed = <String>[];
+    await _pump(
+      tester,
+      _rail(focused: '1'),
+      onPressed: (workspace) => pressed.add(workspace.id),
+    );
+    await _scroll(tester, const Offset(0, 20));
+    expect(pressed, ['2']);
+  });
+
+  testWidgets('wheel up selects the previous occupied workspace', (
+    tester,
+  ) async {
+    final pressed = <String>[];
+    await _pump(
+      tester,
+      _rail(focused: '3'),
+      onPressed: (workspace) => pressed.add(workspace.id),
+    );
+    await _scroll(tester, const Offset(0, -20));
+    expect(pressed, ['2']);
+  });
+
+  testWidgets('wheel wraps past both ends', (tester) async {
+    final pressed = <String>[];
+    await _pump(
+      tester,
+      _rail(focused: '3'),
+      onPressed: (workspace) => pressed.add(workspace.id),
+    );
+    await _scroll(tester, const Offset(0, 20));
+    expect(pressed, ['1']);
+
+    pressed.clear();
+    await _pump(
+      tester,
+      _rail(focused: '1'),
+      onPressed: (workspace) => pressed.add(workspace.id),
+    );
+    await _scroll(tester, const Offset(0, -20));
+    expect(pressed, ['3']);
+  });
+
+  testWidgets('wheel skips empty pips in rail order', (tester) async {
+    final pressed = <String>[];
+    await _pump(
+      tester,
+      _rail(focused: '1', occupied: {'1', '3'}),
+      onPressed: (workspace) => pressed.add(workspace.id),
+    );
+    await _scroll(tester, const Offset(0, 20));
+    expect(pressed, ['3']);
+
+    pressed.clear();
+    await _pump(
+      tester,
+      _rail(focused: '3', occupied: {'1', '3'}),
+      onPressed: (workspace) => pressed.add(workspace.id),
+    );
+    await _scroll(tester, const Offset(0, -20));
+    expect(pressed, ['1']);
+  });
+
+  testWidgets('an empty focused workspace anchors both scroll directions', (
+    tester,
+  ) async {
+    final pressed = <String>[];
+    await _pump(
+      tester,
+      _rail(focused: '2', occupied: {'1', '3'}),
+      onPressed: (workspace) => pressed.add(workspace.id),
+    );
+    await _scroll(tester, const Offset(0, 20));
+    await _scroll(tester, const Offset(0, -20));
+    expect(pressed, ['3', '1']);
+
+    pressed.clear();
+    await _pump(
+      tester,
+      _rail(focused: '3', occupied: {'1', '2'}),
+      onPressed: (workspace) => pressed.add(workspace.id),
+    );
+    await _scroll(tester, const Offset(0, 20));
+    await _scroll(tester, const Offset(0, -20));
+    expect(pressed, ['1', '2']);
+  });
+
+  testWidgets('a rail with fewer than two occupied workspaces consumes the '
+      'scroll', (tester) async {
+    final pressed = <String>[];
+    await _pump(
+      tester,
+      _rail(focused: '1', occupied: {'1'}),
+      onPressed: (workspace) => pressed.add(workspace.id),
+    );
+    await _scroll(tester, const Offset(0, 20));
+    await _scroll(tester, const Offset(0, -20));
+    expect(pressed, isEmpty);
+
+    await _pump(
+      tester,
+      _rail(focused: '1', occupied: const {}),
+      onPressed: (workspace) => pressed.add(workspace.id),
+    );
+    await _scroll(tester, const Offset(0, 20));
+    expect(pressed, isEmpty);
+  });
+
+  testWidgets('horizontal-only scroll is ignored', (tester) async {
+    final pressed = <String>[];
+    await _pump(
+      tester,
+      _rail(focused: '1'),
+      onPressed: (workspace) => pressed.add(workspace.id),
+    );
+    await _scroll(tester, const Offset(40, 0));
+    expect(pressed, isEmpty);
+  });
+
+  testWidgets('the vertical rail scrolls the same way', (tester) async {
+    final pressed = <String>[];
+    await _pump(
+      tester,
+      _rail(focused: '1'),
+      horizontal: false,
+      onPressed: (workspace) => pressed.add(workspace.id),
+    );
+    await _scroll(tester, const Offset(0, 20));
+    expect(pressed, ['2']);
+  });
+
+  testWidgets('scroll fires once and leaves clicks intact', (tester) async {
+    final pressed = <String>[];
+    await _pump(
+      tester,
+      _rail(focused: '1'),
+      onPressed: (workspace) => pressed.add(workspace.id),
+    );
+    await _scroll(tester, const Offset(0, 20));
+    expect(pressed, ['2']);
+
+    await tester.tap(find.byKey(const ValueKey<String>('workspace-pip-3')));
+    await tester.pump();
+    expect(pressed, ['2', '3']);
+  });
+
+  testWidgets('the rail claims the scroll from a parent handler', (
+    tester,
+  ) async {
+    final parentHandled = <PointerScrollEvent>[];
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(),
+        child: withOverlayBlocs(
+          TricksterLocalizationScope(
+            child: Center(
+              child: Listener(
+                onPointerSignal: (event) {
+                  if (event is PointerScrollEvent) {
+                    GestureBinding.instance.pointerSignalResolver.register(
+                      event,
+                      (_) => parentHandled.add(event),
+                    );
+                  }
+                },
+                child: WorkspacesPill(
+                  accent: _accent,
+                  workspaces: _rail(focused: '1'),
+                  horizontal: true,
+                  onPressed: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _scroll(tester, const Offset(0, 20));
+    expect(parentHandled, isEmpty);
   });
 
   testWidgets('pip semantics announce name, state, and selection', (

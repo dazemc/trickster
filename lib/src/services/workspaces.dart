@@ -79,6 +79,135 @@ class WorkspacesState extends Equatable {
   );
 }
 
+/// One open toplevel window, normalised across compositors.
+///
+/// [id] is the compositor-stable handle used by the actions: the Hyprland
+/// client address, the Sway container id, or the niri window id.
+class WindowInfo extends Equatable {
+  const WindowInfo({
+    required this.id,
+    this.title = '',
+    this.appId = '',
+    this.workspaceId = '',
+    this.workspaceName = '',
+    this.output = '',
+    this.pid,
+    this.focused = false,
+  });
+
+  final String id;
+  final String title;
+
+  /// Wayland `app_id`, X11 class, or niri `app_id`; empty when unknown.
+  final String appId;
+
+  /// Numeric workspace id as a string, or the workspace name when the
+  /// compositor has no number for it.
+  final String workspaceId;
+  final String workspaceName;
+
+  /// The connector the window lives on, or empty when unknown.
+  final String output;
+  final int? pid;
+  final bool focused;
+
+  @override
+  List<Object?> get props => [
+    id,
+    title,
+    appId,
+    workspaceId,
+    workspaceName,
+    output,
+    pid,
+    focused,
+  ];
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'title': title,
+    'appId': appId,
+    'workspaceId': workspaceId,
+    'workspaceName': workspaceName,
+    'output': output,
+    'pid': pid,
+    'focused': focused,
+  };
+
+  static WindowInfo fromJson(Map<String, dynamic> json) {
+    final pid = json['pid'];
+    return WindowInfo(
+      id: '${json['id']}',
+      title: '${json['title'] ?? ''}',
+      appId: '${json['appId'] ?? ''}',
+      workspaceId: '${json['workspaceId'] ?? ''}',
+      workspaceName: '${json['workspaceName'] ?? ''}',
+      output: '${json['output'] ?? ''}',
+      pid: pid is num ? pid.toInt() : null,
+      focused: (json['focused'] as bool?) ?? false,
+    );
+  }
+}
+
+List<Map<String, Object?>> windowsToJson(List<WindowInfo> windows) =>
+    windows.map((window) => window.toJson()).toList(growable: false);
+
+List<WindowInfo> windowsFromJson(List<dynamic> json) => json
+    .whereType<Map<String, dynamic>>()
+    .map(WindowInfo.fromJson)
+    .toList(growable: false);
+
+/// Bloc state for the window list, mirroring [WorkspacesState]: deep equality
+/// over the list and a JSON shape for `tricksterctl status`.
+class WindowsState extends Equatable {
+  const WindowsState([this.windows = const []]);
+
+  final List<WindowInfo> windows;
+
+  @override
+  List<Object?> get props => [...windows];
+
+  Map<String, Object?> toJson() => {'windows': windowsToJson(windows)};
+
+  static WindowsState fromJson(Map<String, dynamic> json) =>
+      WindowsState(windowsFromJson((json['windows'] as List?) ?? const []));
+}
+
+/// Orders windows deterministically: numeric workspace ids first in numeric
+/// order, then named workspaces lexicographically, then app id, then title.
+/// The compositor's own order is not stable across refreshes.
+int compareWindows(WindowInfo left, WindowInfo right) {
+  final leftNumber = int.tryParse(left.workspaceId);
+  final rightNumber = int.tryParse(right.workspaceId);
+  if (leftNumber != null && rightNumber != null) {
+    final byWorkspace = leftNumber.compareTo(rightNumber);
+    if (byWorkspace != 0) {
+      return byWorkspace;
+    }
+  } else if (leftNumber != null) {
+    return -1;
+  } else if (rightNumber != null) {
+    return 1;
+  } else {
+    final byWorkspace = left.workspaceId.compareTo(right.workspaceId);
+    if (byWorkspace != 0) {
+      return byWorkspace;
+    }
+  }
+  final byApp = left.appId.compareTo(right.appId);
+  if (byApp != 0) {
+    return byApp;
+  }
+  final byTitle = left.title.compareTo(right.title);
+  if (byTitle != 0) {
+    return byTitle;
+  }
+  return left.id.compareTo(right.id);
+}
+
+List<WindowInfo> sortedWindows(List<WindowInfo> windows) =>
+    [...windows]..sort(compareWindows);
+
 /// Orders workspaces for the rail: numeric ids first in numeric order, then
 /// named ids lexicographically. Compositor replies are not ordered — Hyprland
 /// iterates an unordered workspace map — so the rail must not trust them.
@@ -108,6 +237,21 @@ abstract class WorkspaceBackend {
   /// Focuses [workspace] through the compositor. Backends override this when
   /// their compositor can switch workspaces; the default cannot.
   Future<bool> focusWorkspace(Workspace workspace) async => false;
+
+  /// Open windows, refreshed by the same event connection as [snapshots].
+  /// Backends without a window model leave this empty.
+  Stream<List<WindowInfo>> get windows => const Stream.empty();
+
+  /// Switches to the workspace that hosts [window], or focuses the window
+  /// itself when the compositor exposes a window selector.
+  Future<bool> focusWindowWorkspace(WindowInfo window) async => false;
+
+  Future<bool> closeWindow(WindowInfo window) async => false;
+
+  Future<bool> moveWindowToWorkspace(
+    WindowInfo window,
+    Workspace workspace,
+  ) async => false;
 }
 
 class WorkspaceMonitor {
@@ -120,20 +264,48 @@ class WorkspaceMonitor {
   // the initial refresh (and every later one) unheard.
   WorkspaceBackend? _backend;
 
+  /// Guards against a second backend start when the rail and the apps module
+  /// share this monitor. The first caller owns the event connection; later
+  /// callers only subscribe to the already-live streams.
+  var _started = false;
+
   Stream<List<Workspace>> get snapshots =>
       _backend?.snapshots ?? const Stream.empty();
 
+  Stream<List<WindowInfo>> get windows =>
+      _backend?.windows ?? const Stream.empty();
+
   Future<void> start() async {
+    if (_started) {
+      return;
+    }
+    _started = true;
     await _backend?.start();
   }
 
   Future<void> dispose() async {
+    _started = false;
     await _backend?.dispose();
     _backend = null;
   }
 
   Future<bool> focusWorkspace(Workspace workspace) async {
     return await _backend?.focusWorkspace(workspace) ?? false;
+  }
+
+  Future<bool> focusWindowWorkspace(WindowInfo window) async {
+    return await _backend?.focusWindowWorkspace(window) ?? false;
+  }
+
+  Future<bool> closeWindow(WindowInfo window) async {
+    return await _backend?.closeWindow(window) ?? false;
+  }
+
+  Future<bool> moveWindowToWorkspace(
+    WindowInfo window,
+    Workspace workspace,
+  ) async {
+    return await _backend?.moveWindowToWorkspace(window, workspace) ?? false;
   }
 
   static WorkspaceBackend? _detect() {
@@ -191,9 +363,27 @@ class HyprlandWorkspaces extends WorkspaceBackend {
   var _refreshAgain = false;
   List<Workspace>? _lastEmission;
   final _controller = StreamController<List<Workspace>>.broadcast();
+  List<WindowInfo>? _lastWindowEmission;
+  final _windowsController = StreamController<List<WindowInfo>>.broadcast();
 
   @override
   Stream<List<Workspace>> get snapshots => _controller.stream;
+
+  @override
+  Stream<List<WindowInfo>> get windows => _windowsController.stream;
+
+  /// Event names that can change the window list. `activewindow` and the
+  /// title/class lines carry no workspace token, so they need their own
+  /// match; the workspace/focusedmon events are already covered below.
+  static const _windowEventPrefixes = [
+    'openwindow',
+    'closewindow',
+    'movewindow',
+    'activewindow',
+    'windowtitle',
+    'windowclass',
+    'changefloatingmode',
+  ];
 
   @override
   Future<void> start() async {
@@ -270,7 +460,9 @@ class HyprlandWorkspaces extends WorkspaceBackend {
   }
 
   void _handleEvent(String line) {
-    if (line.contains('workspace') ||
+    final affectsWindows = _windowEventPrefixes.any(line.startsWith);
+    if (affectsWindows ||
+        line.contains('workspace') ||
         line.contains('focusedmon') ||
         line.startsWith('urgent')) {
       _refreshDebounce?.cancel();
@@ -320,12 +512,17 @@ class HyprlandWorkspaces extends WorkspaceBackend {
       // way: no per-workspace urgency exists in the workspace JSON.
       final monitorsJson = replies[1];
       final activeByOutput = <String, String>{};
+      final monitorNames = <int, String>{};
       if (monitorsJson is List) {
         for (final monitor in monitorsJson) {
           if (monitor is! Map) {
             continue;
           }
           final name = monitor['name'];
+          final id = monitor['id'];
+          if (name is String && id is int) {
+            monitorNames[id] = name;
+          }
           final active = monitor['activeWorkspace'];
           if (name is String && active is Map && active['id'] != null) {
             activeByOutput[name] = '${active['id']}';
@@ -334,14 +531,38 @@ class HyprlandWorkspaces extends WorkspaceBackend {
       }
       final clientsJson = replies[2];
       final urgentIds = <String>{};
+      final windows = <WindowInfo>[];
       if (clientsJson is List) {
         for (final client in clientsJson) {
-          if (client is Map && client['urgent'] == true) {
-            final workspace = client['workspace'];
-            if (workspace is Map && workspace['id'] != null) {
-              urgentIds.add('${workspace['id']}');
-            }
+          if (client is! Map) {
+            continue;
           }
+          final workspace = client['workspace'];
+          final workspaceId = workspace is Map && workspace['id'] != null
+              ? '${workspace['id']}'
+              : workspace is Map && workspace['name'] != null
+              ? '${workspace['name']}'
+              : '';
+          if (client['urgent'] == true && workspaceId.isNotEmpty) {
+            urgentIds.add(workspaceId);
+          }
+          final monitorId = client['monitor'];
+          final appId = client['class'];
+          final pid = client['pid'];
+          windows.add(
+            WindowInfo(
+              id: '${client['address'] ?? ''}',
+              title: '${client['title'] ?? ''}',
+              appId: appId is String ? appId : '',
+              workspaceId: workspaceId,
+              workspaceName: workspace is Map
+                  ? '${workspace['name'] ?? workspaceId}'
+                  : '',
+              output: monitorId is int ? monitorNames[monitorId] ?? '' : '',
+              pid: pid is int ? pid : null,
+              focused: client['focusHistoryID'] == 0,
+            ),
+          );
         }
       }
       final workspaces = <Workspace>[];
@@ -364,6 +585,11 @@ class HyprlandWorkspaces extends WorkspaceBackend {
             occupied: windows is num && windows > 0,
           ),
         );
+      }
+      final previousWindows = _lastWindowEmission;
+      if (previousWindows == null || !listEquals(previousWindows, windows)) {
+        _lastWindowEmission = windows;
+        _windowsController.add(windows);
       }
       final previous = _lastEmission;
       if (previous != null && listEquals(previous, workspaces)) {
@@ -482,6 +708,78 @@ class HyprlandWorkspaces extends WorkspaceBackend {
     }
   }
 
+  /// Switches to the window's workspace through the workspace focus path, so
+  /// the classic/Lua dispatch fallback stays in one place.
+  @override
+  Future<bool> focusWindowWorkspace(WindowInfo window) {
+    if (window.workspaceId.isEmpty && window.workspaceName.isEmpty) {
+      return Future.value(false);
+    }
+    return focusWorkspace(
+      Workspace(
+        id: window.workspaceId,
+        name: window.workspaceName.isEmpty
+            ? window.workspaceId
+            : window.workspaceName,
+      ),
+    );
+  }
+
+  @override
+  Future<bool> closeWindow(WindowInfo window) async {
+    final dir = _socketDir;
+    if (dir == null || window.id.isEmpty) {
+      return false;
+    }
+    try {
+      return await Isolate.run(
+        () async =>
+            await _sendCommand(
+              'dispatch closewindow address:${window.id}',
+              dir,
+            ) ==
+            'ok',
+      );
+    } on Object {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> moveWindowToWorkspace(
+    WindowInfo window,
+    Workspace workspace,
+  ) async {
+    final dir = _socketDir;
+    if (dir == null ||
+        window.id.isEmpty ||
+        (workspace.id.isEmpty && workspace.name.isEmpty)) {
+      return false;
+    }
+    final target = workspace.name.isEmpty ? workspace.id : workspace.name;
+    final number = int.tryParse(workspace.id);
+    final luaSelector = number != null && number > 0
+        ? '$number'
+        : '"${_escapeLua(target)}"';
+    try {
+      return await Isolate.run(() async {
+        // Same fallback shape as focusWorkspace: classic dispatcher first,
+        // Lua only when Hyprland reports the classic form as an error.
+        final classic =
+            'dispatch movetoworkspacesilent $target,address:${window.id}';
+        if (await _sendCommand(classic, dir) == 'ok') {
+          return true;
+        }
+        final lua =
+            'dispatch hl.window.move({ workspace = $luaSelector, '
+            'window = "address:${window.id}", follow = false })';
+        return await _sendCommand(lua, dir) == 'ok';
+      });
+    } on Object {
+      return false;
+    }
+  }
+
   static String _escapeLua(String value) =>
       value.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
 
@@ -528,11 +826,25 @@ class HyprlandWorkspaces extends WorkspaceBackend {
     await _events?.close();
     _events = null;
     await _controller.close();
+    await _windowsController.close();
   }
 }
 
 class SwayWorkspaces extends WorkspaceBackend {
-  SwayWorkspaces({String? socketPath}) : _socketPath = socketPath;
+  SwayWorkspaces({this._socketPath}) {
+    // `get_tree` costs a full tree reply, so it is requested only while
+    // something actually watches windows — a bar without the apps module
+    // sends exactly the workspace requests it always did.
+    _windowsController.onListen = () {
+      _windowsListened = true;
+      _request(4);
+    };
+    _windowsController.onCancel = () {
+      if (!_windowsController.hasListener) {
+        _windowsListened = false;
+      }
+    };
+  }
 
   /// Cap on a single command reply; the cap only bounds a runaway socket,
   /// never real data.
@@ -540,8 +852,10 @@ class SwayWorkspaces extends WorkspaceBackend {
 
   static const _replyTimeout = Duration(seconds: 5);
 
-  /// Sway sets bit 31 on event types; workspace events carry type 3.
+  /// Sway sets bit 31 on event types; workspace events carry type 3 and
+  /// window events type 4.
   static const _workspaceEventType = 0x80000003;
+  static const _windowEventType = 0x80000004;
 
   static const _reconnectDelayBase = Duration(milliseconds: 500);
 
@@ -557,9 +871,15 @@ class SwayWorkspaces extends WorkspaceBackend {
   final Map<String, String> _activeByOutput = <String, String>{};
   var _workspaces = const <Workspace>[];
   List<Workspace>? _lastEmission;
+  final _windowsController = StreamController<List<WindowInfo>>.broadcast();
+  List<WindowInfo>? _lastWindowEmission;
+  var _windowsListened = false;
 
   @override
   Stream<List<Workspace>> get snapshots => _controller.stream;
+
+  @override
+  Stream<List<WindowInfo>> get windows => _windowsController.stream;
 
   String? get _path => _socketPath ?? Platform.environment['SWAYSOCK'];
 
@@ -598,6 +918,9 @@ class SwayWorkspaces extends WorkspaceBackend {
     _subscribe();
     _request(1);
     _request(3);
+    if (_windowsListened) {
+      _request(4);
+    }
   }
 
   /// Re-dials after a drop or a refused connection, with a capped backoff so
@@ -627,6 +950,43 @@ class SwayWorkspaces extends WorkspaceBackend {
   /// connection dedicated to its subscription.
   @override
   Future<bool> focusWorkspace(Workspace workspace) async {
+    // Numbered selectors match the workspace number even when its name is
+    // decorated (`1:web`), so the count rail can press numbers that exist
+    // under a different display name.
+    final number = int.tryParse(workspace.id);
+    final selector = number != null && number >= 0
+        ? 'number ${workspace.id}'
+        : workspace.name;
+    final command = workspace.output.isEmpty
+        ? 'workspace $selector'
+        : 'workspace $selector output ${workspace.output}';
+    return _command(command);
+  }
+
+  /// Focusing the window itself both switches to its workspace and gives it
+  /// focus, which is what a taskbar click expects.
+  @override
+  Future<bool> focusWindowWorkspace(WindowInfo window) =>
+      _command('[con_id=${window.id}] focus');
+
+  @override
+  Future<bool> closeWindow(WindowInfo window) =>
+      _command('[con_id=${window.id}] kill');
+
+  @override
+  Future<bool> moveWindowToWorkspace(WindowInfo window, Workspace workspace) {
+    final number = int.tryParse(workspace.id);
+    final selector = number != null && number >= 0
+        ? 'number ${workspace.id}'
+        : (workspace.name.isEmpty ? workspace.id : workspace.name);
+    return _command(
+      '[con_id=${window.id}] move container to workspace $selector',
+    );
+  }
+
+  /// One i3-ipc command on a one-shot connection, the same pattern `swaymsg`
+  /// uses, keeping the event connection dedicated to its subscription.
+  Future<bool> _command(String command) async {
     final path = _path;
     if (path == null) {
       return false;
@@ -637,16 +997,6 @@ class SwayWorkspaces extends WorkspaceBackend {
         InternetAddress(path, type: InternetAddressType.unix),
         0,
       );
-      // Numbered selectors match the workspace number even when its name is
-      // decorated (`1:web`), so the count rail can press numbers that exist
-      // under a different display name.
-      final number = int.tryParse(workspace.id);
-      final selector = number != null && number >= 0
-          ? 'number ${workspace.id}'
-          : workspace.name;
-      final command = workspace.output.isEmpty
-          ? 'workspace $selector'
-          : 'workspace $selector output ${workspace.output}';
       socket.add(_frame(0, utf8.encode(command)));
       final buffer = BytesBuilder();
       await for (final chunk in socket.timeout(_replyTimeout)) {
@@ -681,7 +1031,7 @@ class SwayWorkspaces extends WorkspaceBackend {
   }
 
   void _subscribe() {
-    _socket?.add(_frame(2, utf8.encode('["workspace"]')));
+    _socket?.add(_frame(2, utf8.encode('["window","workspace"]')));
   }
 
   void _request(int type) {
@@ -729,9 +1079,16 @@ class SwayWorkspaces extends WorkspaceBackend {
       _emitWorkspaces();
       return;
     }
-    if (type == _workspaceEventType) {
+    if (type == 4) {
+      _storeTree(payload);
+      return;
+    }
+    if (type == _workspaceEventType || type == _windowEventType) {
       _request(1);
       _request(3);
+      if (_windowsListened) {
+        _request(4);
+      }
     }
   }
 
@@ -816,6 +1173,97 @@ class SwayWorkspaces extends WorkspaceBackend {
     _controller.add(next);
   }
 
+  /// Walks the `get_tree` document once, carrying the enclosing output and
+  /// workspace down to each leaf. Only real clients (a `con` with a window or
+  /// app id) become [WindowInfo]; split containers and workspace nodes are
+  /// traversal state.
+  void _storeTree(List<int> payload) {
+    try {
+      final decoded = jsonDecode(utf8.decode(payload));
+      if (decoded is! Map<String, dynamic>) {
+        return;
+      }
+      final windows = <WindowInfo>[];
+      _walkTree(decoded, '', '', '', windows);
+      final previous = _lastWindowEmission;
+      if (previous != null && listEquals(previous, windows)) {
+        return;
+      }
+      _lastWindowEmission = windows;
+      _windowsController.add(windows);
+    } on Object {
+      return;
+    }
+  }
+
+  void _walkTree(
+    Map<String, dynamic> node,
+    String output,
+    String workspaceId,
+    String workspaceName,
+    List<WindowInfo> windows,
+  ) {
+    final type = node['type'];
+    final name = node['name'];
+    var nextOutput = output;
+    if (type == 'output' && name is String && name.isNotEmpty) {
+      nextOutput = name;
+    }
+    var nextId = workspaceId;
+    var nextName = workspaceName;
+    if (type == 'workspace') {
+      final number = node['num'];
+      nextId = number is int && number >= 0 ? '$number' : '${name ?? ''}';
+      nextName = '${name ?? nextId}';
+    }
+    if (type == 'con' && _isWindowNode(node)) {
+      final pid = node['pid'];
+      windows.add(
+        WindowInfo(
+          id: '${node['id'] ?? ''}',
+          title: '${name ?? ''}',
+          appId: _swayAppId(node),
+          workspaceId: nextId,
+          workspaceName: nextName,
+          output: nextOutput,
+          pid: pid is int ? pid : null,
+          focused: node['focused'] == true,
+        ),
+      );
+    }
+    for (final key in const ['nodes', 'floating_nodes']) {
+      final children = node[key];
+      if (children is! List) {
+        continue;
+      }
+      for (final child in children) {
+        if (child is Map<String, dynamic>) {
+          _walkTree(child, nextOutput, nextId, nextName, windows);
+        }
+      }
+    }
+  }
+
+  static bool _isWindowNode(Map<String, dynamic> node) =>
+      node['window'] != null ||
+      node['app_id'] is String ||
+      node['window_properties'] is Map;
+
+  static String _swayAppId(Map<String, dynamic> node) {
+    final appId = node['app_id'];
+    if (appId is String && appId.isNotEmpty) {
+      return appId;
+    }
+    final properties = node['window_properties'];
+    if (properties is Map) {
+      final klass = properties['class'];
+      if (klass is String) {
+        return klass;
+      }
+    }
+    return '';
+  }
+
   static bool _hasMagic(List<int> bytes, int offset) {
     const magic = 'i3-ipc';
     for (var i = 0; i < magic.length; i++) {
@@ -850,11 +1298,12 @@ class SwayWorkspaces extends WorkspaceBackend {
     _socket = null;
     _buffer.clear();
     await _controller.close();
+    await _windowsController.close();
   }
 }
 
 class NiriWorkspaces extends WorkspaceBackend {
-  NiriWorkspaces({String? socketPath}) : _socketPath = socketPath;
+  NiriWorkspaces({this._socketPath});
 
   /// Cap on a single action reply; the cap only bounds a runaway socket,
   /// never real data.
@@ -874,8 +1323,27 @@ class NiriWorkspaces extends WorkspaceBackend {
   List<Workspace>? _lastEmission;
   final _controller = StreamController<List<Workspace>>.broadcast();
 
+  /// Raw window objects keyed by id, kept so a later `WorkspacesChanged`
+  /// can re-join names and outputs without asking the compositor again.
+  final Map<String, Map<String, dynamic>> _windowsById =
+      <String, Map<String, dynamic>>{};
+
+  /// id -> (name, output) from the latest full workspace snapshot.
+  final Map<String, ({String name, String output})> _workspaceById =
+      <String, ({String name, String output})>{};
+  List<WindowInfo>? _lastWindowEmission;
+
+  /// The event stream carries no window list until `WindowsChanged` or an
+  /// individual window event; a workspace event that lands first must not
+  /// emit an empty list as if the desktop had no windows.
+  var _windowsKnown = false;
+  final _windowsController = StreamController<List<WindowInfo>>.broadcast();
+
   @override
   Stream<List<Workspace>> get snapshots => _controller.stream;
+
+  @override
+  Stream<List<WindowInfo>> get windows => _windowsController.stream;
 
   String? get _path => _socketPath ?? Platform.environment['NIRI_SOCKET'];
 
@@ -955,16 +1423,66 @@ class NiriWorkspaces extends WorkspaceBackend {
   /// pattern `niri msg` uses — keeping the event stream connection dedicated
   /// to its subscription.
   @override
-  Future<bool> focusWorkspace(Workspace workspace) async {
+  Future<bool> focusWorkspace(Workspace workspace) {
+    final number = int.tryParse(workspace.id);
+    final reference = number != null
+        ? {'Id': number}
+        : {'Name': workspace.name};
+    return _action({
+      'FocusWorkspace': {'reference': reference},
+    });
+  }
+
+  @override
+  Future<bool> focusWindowWorkspace(WindowInfo window) {
+    final id = int.tryParse(window.id);
+    if (id == null) {
+      return Future.value(false);
+    }
+    return _action({
+      'FocusWindow': {'id': id},
+    });
+  }
+
+  @override
+  Future<bool> closeWindow(WindowInfo window) {
+    final id = int.tryParse(window.id);
+    if (id == null) {
+      return Future.value(false);
+    }
+    return _action({
+      'CloseWindow': {'id': id},
+    });
+  }
+
+  @override
+  Future<bool> moveWindowToWorkspace(WindowInfo window, Workspace workspace) {
+    final id = int.tryParse(window.id);
+    if (id == null) {
+      return Future.value(false);
+    }
+    final number = int.tryParse(workspace.id);
+    final reference = number != null
+        ? {'Id': number}
+        : {'Name': workspace.name.isEmpty ? workspace.id : workspace.name};
+    return _action({
+      'MoveWindowToWorkspace': {
+        'window_id': id,
+        'reference': reference,
+        'focus': false,
+      },
+    });
+  }
+
+  /// Sends one action over a one-shot connection — the same pattern
+  /// `niri msg` uses — keeping the event stream connection dedicated to its
+  /// subscription.
+  Future<bool> _action(Map<String, Object?> action) async {
     final path = _path;
     if (path == null) {
       return false;
     }
-    final number = int.tryParse(workspace.id);
-    final reference = number != null
-        ? '{"Id":$number}'
-        : '{"Name":${jsonEncode(workspace.name)}}';
-    final request = '{"Action":{"FocusWorkspace":{"reference":$reference}}}\n';
+    final request = '${jsonEncode({'Action': action})}\n';
     Socket? socket;
     try {
       socket = await Socket.connect(
@@ -1002,42 +1520,133 @@ class NiriWorkspaces extends WorkspaceBackend {
       if (decoded is! Map) {
         return;
       }
-      final event = decoded['WorkspacesChanged'] ?? decoded['Workspaces'];
-      if (event is! Map) {
+      final workspaceEvent =
+          decoded['WorkspacesChanged'] ?? decoded['Workspaces'];
+      if (workspaceEvent is Map<String, dynamic>) {
+        _handleWorkspaces(workspaceEvent);
+        _emitWindows();
         return;
       }
-      final list = event['workspaces'];
-      if (list is! List) {
-        return;
-      }
-      final workspaces = <Workspace>[];
-      for (final entry in list) {
-        if (entry is! Map) {
-          continue;
+      final windowsChanged = decoded['WindowsChanged'];
+      if (windowsChanged is Map<String, dynamic>) {
+        final list = windowsChanged['windows'];
+        if (list is! List) {
+          return;
         }
-        workspaces.add(
-          Workspace(
-            id: '${entry['id'] ?? entry['idx']}',
-            name: '${entry['name'] ?? entry['idx'] ?? entry['id']}',
-            output: '${entry['output'] ?? ''}',
-            focused:
-                entry['is_active'] == true ||
-                entry['is_focused'] == true ||
-                entry['focused'] == true,
-            urgent: entry['is_urgent'] == true,
-            occupied: entry['active_window_id'] != null,
-          ),
-        );
-      }
-      final previous = _lastEmission;
-      if (previous != null && listEquals(previous, workspaces)) {
+        _windowsById.clear();
+        for (final entry in list) {
+          if (entry is Map<String, dynamic> && entry['id'] != null) {
+            _windowsById['${entry['id']}'] = entry;
+          }
+        }
+        _windowsKnown = true;
+        _emitWindows();
         return;
       }
-      _lastEmission = workspaces;
-      _controller.add(workspaces);
+      final opened = decoded['WindowOpenedOrChanged'];
+      if (opened is Map<String, dynamic>) {
+        final window = opened['window'];
+        if (window is Map<String, dynamic> && window['id'] != null) {
+          _windowsById['${window['id']}'] = window;
+          _windowsKnown = true;
+          _emitWindows();
+        }
+        return;
+      }
+      final closed = decoded['WindowClosed'];
+      if (closed is Map<String, dynamic>) {
+        final id = closed['id'];
+        if (id != null && _windowsById.remove('$id') != null) {
+          _windowsKnown = true;
+          _emitWindows();
+        }
+        return;
+      }
+      final focusChanged = decoded['WindowFocusChanged'];
+      if (focusChanged is Map<String, dynamic>) {
+        final focusedId = focusChanged['id'];
+        for (final window in _windowsById.values) {
+          window['is_focused'] =
+              focusedId != null && '${window['id']}' == '$focusedId';
+        }
+        _windowsKnown = true;
+        _emitWindows();
+      }
     } on Object {
       return;
     }
+  }
+
+  void _handleWorkspaces(Map<String, dynamic> event) {
+    final list = event['workspaces'];
+    if (list is! List) {
+      return;
+    }
+    final workspaces = <Workspace>[];
+    _workspaceById.clear();
+    for (final entry in list) {
+      if (entry is! Map<String, dynamic>) {
+        continue;
+      }
+      final id = '${entry['id'] ?? entry['idx']}';
+      final name = '${entry['name'] ?? entry['idx'] ?? entry['id']}';
+      final output = '${entry['output'] ?? ''}';
+      _workspaceById[id] = (name: name, output: output);
+      workspaces.add(
+        Workspace(
+          id: id,
+          name: name,
+          output: output,
+          focused:
+              entry['is_active'] == true ||
+              entry['is_focused'] == true ||
+              entry['focused'] == true,
+          urgent: entry['is_urgent'] == true,
+          occupied: entry['active_window_id'] != null,
+        ),
+      );
+    }
+    final previous = _lastEmission;
+    if (previous != null && listEquals(previous, workspaces)) {
+      return;
+    }
+    _lastEmission = workspaces;
+    _controller.add(workspaces);
+  }
+
+  /// Rebuilds the joined window list from the raw window objects and the
+  /// latest workspace snapshot, then dedups before emitting.
+  void _emitWindows() {
+    if (!_windowsKnown) {
+      return;
+    }
+    final windows = <WindowInfo>[];
+    for (final entry in _windowsById.values) {
+      final workspaceId = entry['workspace_id'] != null
+          ? '${entry['workspace_id']}'
+          : '';
+      final workspace = _workspaceById[workspaceId];
+      final appId = entry['app_id'];
+      final pid = entry['pid'];
+      windows.add(
+        WindowInfo(
+          id: '${entry['id'] ?? ''}',
+          title: '${entry['title'] ?? ''}',
+          appId: appId is String ? appId : '',
+          workspaceId: workspaceId,
+          workspaceName: workspace?.name ?? '',
+          output: workspace?.output ?? '',
+          pid: pid is int ? pid : null,
+          focused: entry['is_focused'] == true,
+        ),
+      );
+    }
+    final previous = _lastWindowEmission;
+    if (previous != null && listEquals(previous, windows)) {
+      return;
+    }
+    _lastWindowEmission = windows;
+    _windowsController.add(windows);
   }
 
   @override
@@ -1047,6 +1656,9 @@ class NiriWorkspaces extends WorkspaceBackend {
     _reconnect = null;
     await _socket?.close();
     _socket = null;
+    _windowsById.clear();
+    _workspaceById.clear();
     await _controller.close();
+    await _windowsController.close();
   }
 }

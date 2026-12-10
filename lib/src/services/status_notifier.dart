@@ -50,9 +50,9 @@ class StatusNotifierService implements StatusNotifierClient {
   StatusNotifierService({
     DBusClient? client,
     DBusClient Function()? clientFactory,
-    Future<SystemTrayIconPixmap?> Function(String path)? iconFileDecoder,
-    Duration heartbeatInterval = const Duration(seconds: 60),
-    List<Duration> recoveryBackoff = const <Duration>[
+    this._iconFileDecoder,
+    this._heartbeatInterval = const Duration(seconds: 60),
+    this._recoveryBackoff = const <Duration>[
       Duration(seconds: 1),
       Duration(seconds: 2),
       Duration(seconds: 5),
@@ -64,10 +64,7 @@ class StatusNotifierService implements StatusNotifierClient {
          'a fixed client needs a clientFactory for transport recovery',
        ),
        _client = client,
-       _clientFactory = clientFactory ?? DBusClient.session,
-       _iconFileDecoder = iconFileDecoder,
-       _heartbeatInterval = heartbeatInterval,
-       _recoveryBackoff = recoveryBackoff;
+       _clientFactory = clientFactory ?? DBusClient.session;
 
   static const String watcherName = 'org.kde.StatusNotifierWatcher';
   static const String watcherPath = '/StatusNotifierWatcher';

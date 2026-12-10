@@ -5,6 +5,7 @@ import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 
+import 'package:trickster/src/logging.dart';
 import 'package:trickster/src/services/bands.dart';
 
 /// The media visualizer's live state: the band levels the pill paints and
@@ -197,7 +198,7 @@ class VisualizerBloc extends Bloc<VisualizerEvent, VisualizerState> {
     try {
       started = await _analyzer.start();
     } on Object catch (error) {
-      stderr.writeln('trickster: band analyzer unavailable: $error');
+      logError('trickster: band analyzer unavailable: $error');
       if (generation == _generation) {
         _active = false;
         emit(state.copyWith(active: false, levels: const <double>[]));

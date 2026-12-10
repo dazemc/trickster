@@ -34,10 +34,15 @@ typedef _Fixture = ({
 _Fixture _fixture({
   Duration interval = const Duration(hours: 1),
   String contents = _meminfo,
+  DateTime Function()? wallClock,
 }) {
   final root = Directory.systemTemp.createTempSync('trickster-ram');
   final meminfo = File('${root.path}/meminfo')..writeAsStringSync(contents);
-  final sampler = RamSampler(interval: interval, meminfoPath: meminfo.path);
+  final sampler = RamSampler(
+    interval: interval,
+    meminfoPath: meminfo.path,
+    wallClock: wallClock ?? () => DateTime.fromMillisecondsSinceEpoch(0),
+  );
   final samples = <RamSample>[];
   final subscription = sampler.snapshots.listen(samples.add);
   return (
@@ -288,5 +293,44 @@ void main() {
     sampler.start();
     expect(sampler.isRunning, isTrue);
     expect(samples, isEmpty);
+  });
+
+  testWidgets('the first periodic tick lands on the wall-clock boundary', (
+    tester,
+  ) async {
+    var wall = DateTime.fromMillisecondsSinceEpoch(300);
+    final f = _fixture(
+      interval: const Duration(seconds: 1),
+      wallClock: () => wall,
+    );
+    addTearDown(f.dispose);
+
+    f.sampler.start();
+    f.sampler.start(); // A repeated start must not add a second timer.
+    await tester.pump();
+    expect(f.samples, hasLength(1), reason: 'start still samples immediately');
+
+    await tester.pump(const Duration(milliseconds: 699));
+    expect(f.samples, hasLength(1));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(f.samples, hasLength(2), reason: 'first periodic tick at 700 ms');
+
+    await tester.pump(const Duration(milliseconds: 999));
+    expect(f.samples, hasLength(2));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(f.samples, hasLength(3), reason: 'later ticks keep the interval');
+
+    f.sampler.pause();
+    await tester.pump(const Duration(seconds: 2));
+    expect(f.samples, hasLength(3), reason: 'pause cancels the aligned timer');
+
+    wall = DateTime.fromMillisecondsSinceEpoch(250);
+    f.sampler.resume();
+    await tester.pump();
+    expect(f.samples, hasLength(4), reason: 'resume still samples immediately');
+    await tester.pump(const Duration(milliseconds: 749));
+    expect(f.samples, hasLength(4));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(f.samples, hasLength(5), reason: 'resume re-aligns to 750 ms');
   });
 }

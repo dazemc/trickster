@@ -271,12 +271,7 @@ class FallbackOutputsTransport implements OutputsDocumentTransport {
 
 /// Talks to the bar's control socket instead of the file.
 class SocketOutputsTransport implements OutputsDocumentTransport {
-  SocketOutputsTransport({
-    String? socketPath,
-    Future<Map<String, Object?>> Function(Map<String, Object?> request)?
-    request,
-  }) : _socketPath = socketPath,
-       _request = request;
+  SocketOutputsTransport({this._socketPath, this._request});
 
   final String? _socketPath;
   final Future<Map<String, Object?>> Function(Map<String, Object?> request)?

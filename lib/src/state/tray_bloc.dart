@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui' show Offset;
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 
+import 'package:trickster/src/logging.dart';
 import 'package:trickster/src/services/status_notifier.dart';
 import 'package:trickster/src/services/status_notifier_worker_proxy.dart';
 
@@ -116,4 +116,4 @@ class TrayBloc extends Bloc<TrayEvent, TrayState> {
   }
 }
 
-void _stderrLog(String message) => stderr.writeln(message);
+void _stderrLog(String message) => logError(message);

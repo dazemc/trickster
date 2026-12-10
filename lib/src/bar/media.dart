@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
+import 'package:trickster/src/bar/stable_width.dart';
 import 'package:trickster/src/config/settings.dart'
     show MediaMode, MediaOptions;
 import 'package:trickster/src/layout/system_bar.dart';
@@ -34,6 +35,15 @@ class MediaPill extends StatefulWidget {
 
   static const double maxTitleWidth = 190;
   static const double maxSecondaryWidth = 130;
+
+  /// Gap between title and secondary text.
+  static const double _textGap = 6;
+
+  /// The block the title and secondary text always occupy in full mode.
+  /// Keeping it constant means a new track, a missing artist, or a longer
+  /// album never moves the equalizer or the transport keys.
+  static const double maxTextWidth =
+      maxTitleWidth + _textGap + maxSecondaryWidth;
 
   /// The equalizer mark painted in full and semi modes.
   static const Key equalizerKey = ValueKey<String>('media-equalizer');
@@ -202,6 +212,18 @@ class _MediaPillState extends State<MediaPill> {
     final volumeColor = volume.muted
         ? widget.accent.color
         : widget.accent.captionColor();
+    final volumeCaptionStyle = withTabularFigures(
+      ShellText.systemBarCaption.copyWith(color: volumeColor),
+    );
+    // `0%`..`100%` share one box so a volume step never widens the pill.
+    final volumeLabelWidth = volumeLabel == null
+        ? 0.0
+        : reservedTextWidth(context, const <String>[
+            '0%',
+            '9%',
+            '99%',
+            '100%',
+          ], volumeCaptionStyle);
     // The equalizer is the horizontal strip's playing mark; compact keeps
     // the keys alone and vertical strips are keys-only too.
     final showEqualizer = !widget.vertical && _mode != MediaMode.compact;
@@ -212,6 +234,8 @@ class _MediaPillState extends State<MediaPill> {
         ? media.album
         : media.identity;
     final title = media.title.isNotEmpty ? media.title : secondary;
+    final showSecondaryText =
+        showSecondary && secondary.isNotEmpty && secondary != title;
     final bloc = context.read<MediaBloc>();
     final l10n = context.l10n;
     final label = l10n.mediaControls;
@@ -326,28 +350,30 @@ class _MediaPillState extends State<MediaPill> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              maxWidth: MediaPill.maxTitleWidth,
-                            ),
+                          // The text block keeps one total width: the title
+                          // takes the secondary's slot when there is no
+                          // separate artist/album, so the controls after it
+                          // never shift.
+                          SizedBox(
+                            width: showSecondaryText
+                                ? MediaPill.maxTitleWidth
+                                : MediaPill.maxTextWidth,
                             child: Text(
                               title,
                               maxLines: 1,
+                              softWrap: false,
                               overflow: TextOverflow.ellipsis,
                               style: ShellText.systemBarValue,
                             ),
                           ),
-                          if (showSecondary &&
-                              secondary.isNotEmpty &&
-                              secondary != title) ...[
-                            const SizedBox(width: 6),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(
-                                maxWidth: MediaPill.maxSecondaryWidth,
-                              ),
+                          if (showSecondaryText) ...[
+                            const SizedBox(width: MediaPill._textGap),
+                            SizedBox(
+                              width: MediaPill.maxSecondaryWidth,
                               child: Text(
                                 secondary,
                                 maxLines: 1,
+                                softWrap: false,
                                 overflow: TextOverflow.ellipsis,
                                 style: ShellText.systemBarCaption.copyWith(
                                   color:
@@ -408,12 +434,17 @@ class _MediaPillState extends State<MediaPill> {
                                   ),
                                   const SizedBox(width: 3),
                                 ],
-                                Text(
-                                  volumeLabel,
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  style: ShellText.systemBarCaption.copyWith(
-                                    color: volumeColor,
+                                SizedBox(
+                                  width: volumeLabelWidth,
+                                  child: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: Text(
+                                      volumeLabel,
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: volumeCaptionStyle,
+                                    ),
                                   ),
                                 ),
                               ],

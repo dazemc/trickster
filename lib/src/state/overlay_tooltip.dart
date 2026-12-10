@@ -173,12 +173,8 @@ const _unset = Object();
 /// it when the pointer leaves. The strip surface never changes size.
 class OverlayTooltipBloc
     extends Bloc<OverlayTooltipEvent, OverlayTooltipState> {
-  OverlayTooltipBloc({
-    required LayerShell layerShell,
-    OverlayCoordinator? coordinator,
-  }) : _layerShell = layerShell,
-       _coordinator = coordinator,
-       super(const OverlayTooltipState()) {
+  OverlayTooltipBloc({required this._layerShell, this._coordinator})
+    : super(const OverlayTooltipState()) {
     on<OverlayTooltipRequested>(_onRequested);
     on<OverlayTooltipDismissed>(_onDismissed);
     on<OverlayTooltipViewsRetained>((event, emit) {

@@ -1233,7 +1233,8 @@ cpu MHz\t\t: 3400.000
       } finally {
         await bloc.close();
       }
-      expect(monitor.disposed, isTrue);
+      // The caller injected the monitor, so it keeps ownership.
+      expect(monitor.disposed, isFalse);
     });
 
     test('stopped is terminal and close does not dispose twice', () async {
@@ -1247,8 +1248,8 @@ cpu MHz\t\t: 3400.000
       bloc.add(const WorkspacesStopped());
       await pumpEventQueue();
 
-      expect(monitor.disposes, 1);
-      expect(monitor.controller.isClosed, isTrue);
+      expect(monitor.disposes, 0);
+      expect(monitor.controller.isClosed, isFalse);
 
       bloc.add(const WorkspacesSampled(<Workspace>[first]));
       bloc.add(const WorkspacesStarted());
@@ -1258,10 +1259,10 @@ cpu MHz\t\t: 3400.000
       expect(seen, isEmpty);
       expect(monitor.starts, 1);
       expect(monitor.focused, isEmpty);
-      expect(monitor.disposes, 1);
+      expect(monitor.disposes, 0);
 
       await bloc.close();
-      expect(monitor.disposes, 1);
+      expect(monitor.disposes, 0);
       await subscription.cancel();
     });
 
@@ -1724,5 +1725,54 @@ cpu MHz\t\t: 3400.000
       );
       expect(state.media.mode, MediaMode.compact);
     });
+
+    test('a pin change emits and persists the next document', () async {
+      const pin = AppPin(
+        desktopId: 'firefox.desktop',
+        name: 'Firefox',
+        icon: 'firefox',
+        wmClass: '',
+      );
+      final saved = <BarSettings>[];
+      final bloc = SettingsBloc(
+        const BarSettings(),
+        (next) async => saved.add(next),
+      );
+      addTearDown(bloc.close);
+
+      bloc.add(const SettingsAppsPinsChanged([pin]));
+
+      final state = await bloc.stream.firstWhere(
+        (state) => state.apps.pins.isNotEmpty,
+      );
+      expect(state.apps.pins, [pin]);
+      expect(saved.single.apps.pins, [pin]);
+    });
+
+    test(
+      'a pin change uses the pins persist callback, not the media one',
+      () async {
+        const pin = AppPin(
+          desktopId: 'firefox.desktop',
+          name: 'Firefox',
+          icon: 'firefox',
+          wmClass: '',
+        );
+        final mediaSaved = <BarSettings>[];
+        final pinSaved = <BarSettings>[];
+        final bloc = SettingsBloc(
+          const BarSettings(),
+          (next) async => mediaSaved.add(next),
+          (next) async => pinSaved.add(next),
+        );
+        addTearDown(bloc.close);
+
+        bloc.add(const SettingsAppsPinsChanged([pin]));
+
+        await bloc.stream.firstWhere((state) => state.apps.pins.isNotEmpty);
+        expect(mediaSaved, isEmpty);
+        expect(pinSaved.single.apps.pins, [pin]);
+      },
+    );
   });
 }

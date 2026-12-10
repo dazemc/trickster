@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io' show stderr;
 import 'dart:ui';
 
 import 'package:bloc/bloc.dart';
@@ -7,6 +6,7 @@ import 'package:equatable/equatable.dart';
 
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/config/store.dart';
+import 'package:trickster/src/logging.dart';
 
 sealed class SettingsEvent extends Equatable {
   const SettingsEvent();
@@ -53,6 +53,17 @@ class SettingsMediaModeChanged extends SettingsEvent {
   List<Object?> get props => [mode];
 }
 
+/// A bar-side edit to the pinned launcher list. The settings application's
+/// revision watcher sees the write exactly like a media-mode change.
+class SettingsAppsPinsChanged extends SettingsEvent {
+  const SettingsAppsPinsChanged(this.pins);
+
+  final List<AppPin> pins;
+
+  @override
+  List<Object?> get props => [...pins];
+}
+
 /// Persists the bar's one whole-document edit without replacing fields the
 /// settings application wrote after the bar last loaded. The fresh read also
 /// adopts the external revision into [store].
@@ -63,11 +74,26 @@ Future<void> persistMediaMode(NativeSettingsStore store, MediaMode mode) async {
   );
 }
 
+/// Persists only the pinned launcher list onto the document currently on
+/// disk, preserving every other field the settings application wrote since the
+/// bar loaded.
+Future<void> persistAppsPins(
+  NativeSettingsStore store,
+  List<AppPin> pins,
+) async {
+  final current = await store.read();
+  await store.write(
+    current.copyWith(apps: AppsOptions(pins: List<AppPin>.unmodifiable(pins))),
+  );
+}
+
 class SettingsBloc extends Bloc<SettingsEvent, BarSettings> {
   SettingsBloc([
     super.initialState = const BarSettings(),
     Future<void> Function(BarSettings settings)? onPersist,
-  ]) : _onPersist = onPersist {
+    Future<void> Function(BarSettings settings)? onPersistAppsPins,
+  ]) : _onPersist = onPersist,
+       _onPersistAppsPins = onPersistAppsPins {
     on<SettingsLoaded>((event, emit) => emit(event.settings));
     on<SettingsModulesChanged>(
       (event, emit) => emit(state.copyWith(modules: event.modules)),
@@ -80,23 +106,36 @@ class SettingsBloc extends Bloc<SettingsEvent, BarSettings> {
         media: state.media.copyWith(mode: event.mode),
       );
       emit(next);
-      unawaited(_persist(next));
+      unawaited(_persist(next, 'the media mode'));
+    });
+    on<SettingsAppsPinsChanged>((event, emit) {
+      final next = state.copyWith(
+        apps: AppsOptions(pins: List<AppPin>.unmodifiable(event.pins)),
+      );
+      emit(next);
+      unawaited(_persist(next, 'the pinned apps', apps: true));
     });
   }
 
   /// Writes the document after a bar-side edit; null in tests and in
-  /// processes that only read settings.
+  /// processes that only read settings. The pins callback is separate so each
+  /// editor merges only its own fields onto the current document.
   final Future<void> Function(BarSettings settings)? _onPersist;
+  final Future<void> Function(BarSettings settings)? _onPersistAppsPins;
 
-  Future<void> _persist(BarSettings settings) async {
-    final persist = _onPersist;
+  Future<void> _persist(
+    BarSettings settings,
+    String what, {
+    bool apps = false,
+  }) async {
+    final persist = apps ? (_onPersistAppsPins ?? _onPersist) : _onPersist;
     if (persist == null) {
       return;
     }
     try {
       await persist(settings);
     } on Object catch (error) {
-      stderr.writeln('trickster: could not save the media mode: $error');
+      logError('trickster: could not save $what: $error');
     }
   }
 }

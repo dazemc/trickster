@@ -3,7 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:intl/intl.dart' as intl;
 
 import 'app_localizations_en.dart';
@@ -79,8 +79,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -88,9 +87,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -620,6 +617,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No battery detected'**
   String get settingsUnavailableNoBattery;
+
+  /// Reason shown when no GPU utilization source is detected.
+  ///
+  /// In en, this message translates to:
+  /// **'No GPU usage source detected'**
+  String get settingsUnavailableNoGpu;
 
   /// Reason shown when no dedicated GPU memory source is detected.
   ///
@@ -1502,6 +1505,144 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Trickster Settings'**
   String get barMenuSettings;
+
+  /// Display name of the apps module.
+  ///
+  /// In en, this message translates to:
+  /// **'Apps'**
+  String get moduleApps;
+
+  /// Tooltip for a pinned launcher with at least one open window.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} — running'**
+  String appsPinTooltipRunning(String name);
+
+  /// Tooltip for a pinned launcher with no open window.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} — not running'**
+  String appsPinTooltipIdle(String name);
+
+  /// Tooltip for a running window icon: its title and workspace.
+  ///
+  /// In en, this message translates to:
+  /// **'{title} — {workspace}'**
+  String appsWindowTooltip(String title, String workspace);
+
+  /// Apps menu entry that starts a pinned application.
+  ///
+  /// In en, this message translates to:
+  /// **'Launch'**
+  String get appsMenuLaunch;
+
+  /// Apps menu entry that removes a pinned launcher.
+  ///
+  /// In en, this message translates to:
+  /// **'Unpin'**
+  String get appsMenuUnpin;
+
+  /// Apps menu entry that closes a running window.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get appsMenuClose;
+
+  /// Apps menu submenu that moves a running window to another workspace.
+  ///
+  /// In en, this message translates to:
+  /// **'Send to workspace'**
+  String get appsMenuSendToWorkspace;
+
+  /// Apps menu entry that pins a running window's desktop entry to the bar.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin to bar'**
+  String get appsMenuPin;
+
+  /// Heading above the ordered list of pinned launcher apps.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned apps'**
+  String get settingsAppsPinned;
+
+  /// Caption shown while the Apps pin list is empty.
+  ///
+  /// In en, this message translates to:
+  /// **'No pinned apps yet. Pin one from a running window\'\'s menu or add one below.'**
+  String get settingsAppsPinnedEmpty;
+
+  /// Heading above the installed-application search.
+  ///
+  /// In en, this message translates to:
+  /// **'Add an application'**
+  String get settingsAppsAdd;
+
+  /// Accessible label for the installed-application search field.
+  ///
+  /// In en, this message translates to:
+  /// **'Search applications'**
+  String get settingsAppsSearch;
+
+  /// Hint text inside the installed-application search field.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter by name or desktop id'**
+  String get settingsAppsSearchHint;
+
+  /// Caption shown while the installed-application catalog loads.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading installed applications…'**
+  String get settingsAppsLoading;
+
+  /// Caption shown when the desktop-application catalog is empty.
+  ///
+  /// In en, this message translates to:
+  /// **'No installed applications found.'**
+  String get settingsAppsNoApplications;
+
+  /// Caption shown when the application search matches nothing.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching applications.'**
+  String get settingsAppsNoMatches;
+
+  /// Heading above the filtered installed-application candidates.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed applications'**
+  String get settingsAppsInstalled;
+
+  /// Accessible label for an installed-application candidate row.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin {name} to the bar'**
+  String settingsAppsPin(String name);
+
+  /// Accessible label for one pinned-application row.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned: {name}'**
+  String settingsAppsPinRow(String name);
+
+  /// Accessible label for a pin's move-earlier button.
+  ///
+  /// In en, this message translates to:
+  /// **'Move {name} earlier'**
+  String settingsAppsMoveUp(String name);
+
+  /// Accessible label for a pin's move-later button.
+  ///
+  /// In en, this message translates to:
+  /// **'Move {name} later'**
+  String settingsAppsMoveDown(String name);
+
+  /// Accessible label for a pin's remove button.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name} from the bar'**
+  String settingsAppsRemove(String name);
 }
 
 class _AppLocalizationsDelegate

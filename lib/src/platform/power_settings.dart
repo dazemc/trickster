@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:trickster/src/logging.dart';
+
 /// Denial opens its own settings application's power page. A guest bar has no
 /// settings application, so the honest replacement is the host desktop's power
 /// settings. First candidate that starts wins.
@@ -25,9 +27,9 @@ Future<void> openPowerSettings() async {
     } on ProcessException {
       continue;
     } on Object catch (error) {
-      stderr.writeln('trickster: power settings: $error');
+      logError('trickster: power settings: $error');
       return;
     }
   }
-  stderr.writeln('trickster: no power settings application found');
+  logWarn('trickster: no power settings application found');
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show Color, Rect;
 
@@ -15,11 +16,13 @@ class GrimSampler {
   GrimSampler({
     Future<Uint8List?> Function(List<String> args)? run,
     Future<List<Color>> Function(Uint8List encoded)? extract,
-    bool? available,
-  }) : _run = run ?? _runGrim,
-       _extract = extract ?? extractWallpaperAccents,
-       _available = available;
+    this._available,
+    Duration timeout = const Duration(seconds: 5),
+  }) : _timeout = timeout,
+       _run = run ?? ((args) => _runGrim(args, timeout)),
+       _extract = extract ?? extractWallpaperAccents;
 
+  final Duration _timeout;
   final Future<Uint8List?> Function(List<String> args) _run;
   final Future<List<Color>> Function(Uint8List encoded) _extract;
   bool? _available;
@@ -33,7 +36,7 @@ class GrimSampler {
     try {
       // `-h` prints usage. An argument-less grim captures the whole screen to
       // a timestamped file in the working directory, so it is not a probe.
-      await Process.run('grim', const <String>['-h']);
+      await _startGrim('grim', const <String>['-h'], _timeout);
       _available = true;
     } on Object {
       _available = false;
@@ -65,7 +68,7 @@ class GrimSampler {
         '-t',
         'png',
         '-',
-      ]);
+      ]).timeout(_timeout);
     } on Object {
       return const <Color>[];
     }
@@ -105,14 +108,36 @@ Rect? stripBand(LayerOutput output, SystemBarSide side, double thickness) {
   return clipped;
 }
 
-Future<Uint8List?> _runGrim(List<String> args) async {
-  final result = await Process.run('grim', args);
-  if (result.exitCode != 0) {
+Future<Uint8List?> _runGrim(List<String> args, Duration timeout) async {
+  try {
+    final result = await _startGrim('grim', args, timeout);
+    return result.exitCode == 0 ? result.stdout : null;
+  } on Object {
     return null;
   }
-  final stdout = result.stdout;
-  if (stdout is! List<int>) {
-    return null;
+}
+
+/// Runs [executable] with [args] under a hard [timeout]. On timeout the child
+/// is killed so a hung capture can never outlive the deadline, and the pipes
+/// are drained to keep the child from blocking on a full buffer.
+Future<({int exitCode, Uint8List stdout})> _startGrim(
+  String executable,
+  List<String> args,
+  Duration timeout,
+) async {
+  final process = await Process.start(executable, args);
+  final bytes = <int>[];
+  final stdoutDone = process.stdout.forEach(bytes.addAll);
+  final stderrDone = process.stderr.drain<void>();
+  try {
+    final exitCode = await process.exitCode.timeout(timeout);
+    await stdoutDone.timeout(timeout);
+    await stderrDone.timeout(timeout);
+    return (exitCode: exitCode, stdout: Uint8List.fromList(bytes));
+  } on TimeoutException {
+    process.kill(ProcessSignal.sigkill);
+    unawaited(stdoutDone.catchError((Object _) {}));
+    unawaited(stderrDone.catchError((Object _) {}));
+    rethrow;
   }
-  return Uint8List.fromList(stdout);
 }

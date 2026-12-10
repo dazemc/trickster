@@ -50,6 +50,37 @@ const _initialOutputs =
     '[{"name":"eDP-1","current_workspace":"1"},'
     '{"name":"HDMI-A-1","current_workspace":"1"}]';
 
+const _initialTree = '''
+{"id":1,"type":"root","name":"root","nodes":[
+  {"id":2,"type":"output","name":"eDP-1","nodes":[
+    {"id":3,"type":"workspace","name":"1:web","num":1,"nodes":[
+      {"id":41,"type":"con","name":"Docs","app_id":"firefox","pid":101,
+       "focused":false,"window":null,"nodes":[],"floating_nodes":[]},
+      {"id":42,"type":"con","name":"Editor","app_id":"code","pid":102,
+       "focused":true,"window":null,"nodes":[],"floating_nodes":[]}
+    ],"floating_nodes":[]},
+    {"id":4,"type":"workspace","name":"2","num":2,"nodes":[],
+     "floating_nodes":[]}
+  ],"floating_nodes":[]},
+  {"id":5,"type":"output","name":"HDMI-A-1","nodes":[
+    {"id":6,"type":"workspace","name":"1:web","num":1,"nodes":[
+      {"id":43,"type":"con","name":"Terminal","pid":103,"focused":false,
+       "window":12345,"window_properties":{"class":"Alacritty"},
+       "nodes":[],"floating_nodes":[]}
+    ],"floating_nodes":[]}
+  ],"floating_nodes":[]}
+]}''';
+
+const _updatedTree = '''
+{"id":1,"type":"root","name":"root","nodes":[
+  {"id":2,"type":"output","name":"eDP-1","nodes":[
+    {"id":3,"type":"workspace","name":"1:web","num":1,"nodes":[
+      {"id":42,"type":"con","name":"Editor","app_id":"code","pid":102,
+       "focused":true,"window":null,"nodes":[],"floating_nodes":[]}
+    ],"floating_nodes":[]}
+  ],"floating_nodes":[]}
+]}''';
+
 const _updatedOutputs =
     '[{"name":"eDP-1","current_workspace":"web"},'
     '{"name":"HDMI-A-1","current_workspace":"1"}]';
@@ -65,6 +96,7 @@ class _FakeSwayServer {
   final _connections = <Socket>[];
   var workspacesReply = _initialWorkspaces;
   var outputsReply = _initialOutputs;
+  var treeReply = _initialTree;
   var splitFrames = false;
 
   int get refreshCount => requests.where((request) => request.type == 1).length;
@@ -135,12 +167,24 @@ class _FakeSwayServer {
     if (type == 3) {
       socket.add(_frame(3, outputsReply));
       await socket.flush();
+      return;
+    }
+    if (type == 4) {
+      socket.add(_frame(4, treeReply));
+      await socket.flush();
     }
   }
 
   Future<void> fireWorkspaceEvent() async {
     for (final socket in _connections.toList()) {
       socket.add(_frame(0x80000003, '{"change":"focus"}'));
+      await socket.flush();
+    }
+  }
+
+  Future<void> fireWindowEvent() async {
+    for (final socket in _connections.toList()) {
+      socket.add(_frame(0x80000004, '{"change":"new"}'));
       await socket.flush();
     }
   }
@@ -357,5 +401,119 @@ void main() {
       await backend.focusWorkspace(const Workspace(id: '2', name: 'web')),
       isFalse,
     );
+  });
+
+  test('get_tree maps real cons into windows', () async {
+    final dir = await _temporaryDir();
+    final server = await _FakeSwayServer.bind('${dir.path}/ipc');
+    addTearDown(server.dispose);
+
+    final backend = SwayWorkspaces(socketPath: '${dir.path}/ipc');
+    final windows = <List<WindowInfo>>[];
+    final sub = backend.windows.listen(windows.add);
+    await backend.start();
+    await _waitFor(() => windows.isNotEmpty);
+
+    expect(windows.single, hasLength(3));
+    expect(windows.single[0].id, '41');
+    expect(windows.single[0].title, 'Docs');
+    expect(windows.single[0].appId, 'firefox');
+    expect(windows.single[0].workspaceId, '1');
+    expect(windows.single[0].workspaceName, '1:web');
+    expect(windows.single[0].output, 'eDP-1');
+    expect(windows.single[0].pid, 101);
+    expect(windows.single[1].appId, 'code');
+    expect(windows.single[1].focused, isTrue);
+    expect(windows.single[2].id, '43');
+    expect(windows.single[2].appId, 'Alacritty');
+    expect(windows.single[2].output, 'HDMI-A-1');
+    expect(server.requests.map((request) => request.type), [2, 1, 3, 4]);
+
+    await sub.cancel();
+    await backend.dispose();
+  });
+
+  test('window events refresh the tree', () async {
+    final dir = await _temporaryDir();
+    final server = await _FakeSwayServer.bind('${dir.path}/ipc');
+    addTearDown(server.dispose);
+
+    final backend = SwayWorkspaces(socketPath: '${dir.path}/ipc');
+    final windows = <List<WindowInfo>>[];
+    final sub = backend.windows.listen(windows.add);
+    await backend.start();
+    await _waitFor(() => windows.length == 1);
+
+    server.treeReply = _updatedTree;
+    await server.fireWindowEvent();
+    await _waitFor(() => windows.length == 2);
+    expect(windows[1], hasLength(1));
+    expect(windows[1].single.id, '42');
+    expect(windows[1].single.focused, isTrue);
+
+    await sub.cancel();
+    await backend.dispose();
+  });
+
+  test('focus and close send con_id commands', () async {
+    final dir = await _temporaryDir();
+    final commands = <String>[];
+    final server = await _bindCommandServer(
+      '${dir.path}/ipc',
+      (_) => {'success': true},
+      commands,
+    );
+    addTearDown(server.close);
+
+    final backend = SwayWorkspaces(socketPath: '${dir.path}/ipc');
+    expect(
+      await backend.focusWindowWorkspace(const WindowInfo(id: '42')),
+      isTrue,
+    );
+    expect(await backend.closeWindow(const WindowInfo(id: '42')), isTrue);
+    expect(commands, ['[con_id=42] focus', '[con_id=42] kill']);
+  });
+
+  test('move sends con_id with numbered and named workspaces', () async {
+    final dir = await _temporaryDir();
+    final commands = <String>[];
+    final server = await _bindCommandServer(
+      '${dir.path}/ipc',
+      (_) => {'success': true},
+      commands,
+    );
+    addTearDown(server.close);
+
+    final backend = SwayWorkspaces(socketPath: '${dir.path}/ipc');
+    expect(
+      await backend.moveWindowToWorkspace(
+        const WindowInfo(id: '42'),
+        const Workspace(id: '2', name: '2:web'),
+      ),
+      isTrue,
+    );
+    expect(
+      await backend.moveWindowToWorkspace(
+        const WindowInfo(id: '42'),
+        const Workspace(id: 'web', name: 'web'),
+      ),
+      isTrue,
+    );
+    expect(commands, [
+      '[con_id=42] move container to workspace number 2',
+      '[con_id=42] move container to workspace web',
+    ]);
+  });
+
+  test('window requests are lazy: no tree query without a listener', () async {
+    final dir = await _temporaryDir();
+    final server = await _FakeSwayServer.bind('${dir.path}/ipc');
+    addTearDown(server.dispose);
+
+    final backend = SwayWorkspaces(socketPath: '${dir.path}/ipc');
+    await backend.start();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(server.requests.map((request) => request.type), [2, 1, 3]);
+    await backend.dispose();
   });
 }

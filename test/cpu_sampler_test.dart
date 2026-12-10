@@ -20,6 +20,7 @@ _Fixture _fixture({
   Duration resumePrime = const Duration(milliseconds: 10),
   String? loadavgContents = _loadavg,
   String? onlineContents = _online,
+  DateTime Function()? wallClock,
 }) {
   final root = Directory.systemTemp.createTempSync('trickster-cpu');
   final cpuInfo = File('${root.path}/cpuinfo')
@@ -40,6 +41,7 @@ _Fixture _fixture({
     statPath: stat.path,
     loadavgPath: loadavg.path,
     onlineCpusPath: online.path,
+    wallClock: wallClock ?? () => DateTime.fromMillisecondsSinceEpoch(0),
   );
   final samples = <CpuSample>[];
   final subscription = sampler.snapshots.listen(samples.add);
@@ -250,5 +252,53 @@ void main() {
     await tester.pump(const Duration(milliseconds: 11));
     expect(tester.takeException(), isNull);
     expect(f.samples, isEmpty);
+  });
+
+  testWidgets('the first periodic tick lands on the wall-clock boundary', (
+    tester,
+  ) async {
+    var wall = DateTime.fromMillisecondsSinceEpoch(300);
+    final f = _fixture(
+      interval: const Duration(seconds: 1),
+      wallClock: () => wall,
+    );
+    addTearDown(f.dispose);
+
+    f.sampler.start();
+    await tester.pump();
+    expect(f.samples, isEmpty, reason: 'start only takes the baseline');
+
+    f.stat.writeAsStringSync(_busyStat);
+    await tester.pump(const Duration(milliseconds: 699));
+    expect(f.samples, isEmpty, reason: 'nothing before the boundary');
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(f.samples, hasLength(1), reason: 'first periodic tick at 700 ms');
+
+    f.stat.writeAsStringSync('cpu  200 0 200 1000 0 0 0 0 0 0\n');
+    await tester.pump(const Duration(milliseconds: 999));
+    expect(f.samples, hasLength(1), reason: 'later ticks keep the interval');
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(f.samples, hasLength(2));
+
+    f.sampler.pause();
+    expect(f.sampler.isRunning, isFalse);
+    f.stat.writeAsStringSync('cpu  250 0 250 1100 0 0 0 0 0 0\n');
+    await tester.pump(const Duration(seconds: 2));
+    expect(f.samples, hasLength(2), reason: 'pause cancels the aligned timer');
+
+    wall = DateTime.fromMillisecondsSinceEpoch(250);
+    f.sampler.resume();
+    await tester.pump();
+    expect(f.sampler.isRunning, isTrue);
+
+    f.stat.writeAsStringSync('cpu  300 0 300 1200 0 0 0 0 0 0\n');
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(f.samples, hasLength(3), reason: 'resume prime still runs first');
+
+    f.stat.writeAsStringSync('cpu  350 0 350 1300 0 0 0 0 0 0\n');
+    await tester.pump(const Duration(milliseconds: 749));
+    expect(f.samples, hasLength(3), reason: 'resume re-aligns to 750 ms');
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(f.samples, hasLength(4));
   });
 }

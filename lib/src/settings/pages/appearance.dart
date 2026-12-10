@@ -52,10 +52,19 @@ class _AppearancePageState extends State<AppearancePage> {
   DebouncedSaver _saverFor(SettingsAppBloc controller) =>
       _saver ??= DebouncedSaver(controller);
 
-  void _apply(SettingsAppBloc controller, Color? accent) {
+  void _apply(
+    SettingsAppBloc controller,
+    Color? accent, {
+    bool coalesce = false,
+  }) {
     final target = _target;
+    final key = coalesce
+        ? (target == null ? 'appearance-accent' : 'display-accent-$target')
+        : null;
     if (target == null) {
-      _saverFor(controller).apply((settings) => settings.withAccent(accent));
+      _saverFor(
+        controller,
+      ).apply((settings) => settings.withAccent(accent), coalesceKey: key);
       return;
     }
     _applyAppearance(
@@ -65,6 +74,7 @@ class _AppearancePageState extends State<AppearancePage> {
         accentSource: current.accentSource,
         accentWallpaperPick: current.accentWallpaperPick,
       ),
+      coalesceKey: key,
     );
   }
 
@@ -127,8 +137,9 @@ class _AppearancePageState extends State<AppearancePage> {
 
   void _applyAppearance(
     SettingsAppBloc controller,
-    DisplayAppearance Function(DisplayAppearance current) change,
-  ) {
+    DisplayAppearance Function(DisplayAppearance current) change, {
+    Object? coalesceKey,
+  }) {
     final target = _target!;
     _saverFor(controller).apply((settings) {
       final overrides = Map<String, DisplayAppearance>.of(
@@ -141,7 +152,7 @@ class _AppearancePageState extends State<AppearancePage> {
         overrides[target] = next;
       }
       return settings.copyWith(displayAppearance: overrides);
-    });
+    }, coalesceKey: coalesceKey);
   }
 
   @override
@@ -362,7 +373,8 @@ class _AppearancePageState extends State<AppearancePage> {
                       dimension: 176,
                       child: HsvColorWheel(
                         color: accent,
-                        onChanged: (color) => _apply(controller, color),
+                        onChanged: (color) =>
+                            _apply(controller, color, coalesce: true),
                       ),
                     ),
                     const SizedBox(width: 28),

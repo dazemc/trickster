@@ -59,6 +59,25 @@ class _FakeNiriServer {
     {'id': 2, 'idx': 2, 'output': 'HDMI-A-1', 'is_active': true},
   ];
 
+  var windows = const [
+    {
+      'id': 10,
+      'title': 'Docs',
+      'app_id': 'firefox',
+      'pid': 101,
+      'workspace_id': 1,
+      'is_focused': true,
+    },
+    {
+      'id': 11,
+      'title': 'Shell',
+      'app_id': 'kitty',
+      'pid': 102,
+      'workspace_id': 2,
+      'is_focused': false,
+    },
+  ];
+
   static Future<_FakeNiriServer> bind(String path) async {
     final server = await ServerSocket.bind(
       InternetAddress(path, type: InternetAddressType.unix),
@@ -86,9 +105,20 @@ class _FakeNiriServer {
       utf8.encode(
         '${jsonEncode({
           'WorkspacesChanged': {'workspaces': workspaces},
+        })}\n'
+        '${jsonEncode({
+          'WindowsChanged': {'windows': windows},
         })}\n',
       ),
     );
+  }
+
+  /// Sends one event line to every connected stream.
+  Future<void> sendEvent(Map<String, Object?> event) async {
+    for (final socket in _streams) {
+      socket.add(utf8.encode('${jsonEncode(event)}\n'));
+      await socket.flush();
+    }
   }
 
   /// Sends the current snapshot [copies] times in one write.
@@ -278,6 +308,153 @@ void main() {
 
     await sub.cancel();
     await backend.dispose();
+  });
+
+  test('WindowsChanged joins workspace names, outputs, and pids', () async {
+    final dir = await _temporaryDir();
+    final server = await _FakeNiriServer.bind('${dir.path}/ipc');
+    addTearDown(server.dispose);
+
+    final backend = NiriWorkspaces(socketPath: '${dir.path}/ipc');
+    final windows = <List<WindowInfo>>[];
+    final sub = backend.windows.listen(windows.add);
+    await backend.start();
+    await _waitFor(() => windows.isNotEmpty);
+
+    expect(windows.single, hasLength(2));
+    expect(windows.single[0].id, '10');
+    expect(windows.single[0].title, 'Docs');
+    expect(windows.single[0].appId, 'firefox');
+    expect(windows.single[0].workspaceId, '1');
+    expect(windows.single[0].workspaceName, '1');
+    expect(windows.single[0].output, 'eDP-1');
+    expect(windows.single[0].pid, 101);
+    expect(windows.single[0].focused, isTrue);
+    expect(windows.single[1].workspaceId, '2');
+    expect(windows.single[1].output, 'HDMI-A-1');
+
+    await sub.cancel();
+    await backend.dispose();
+  });
+
+  test('window open, focus, and close events update the list', () async {
+    final dir = await _temporaryDir();
+    final server = await _FakeNiriServer.bind('${dir.path}/ipc');
+    addTearDown(server.dispose);
+
+    final backend = NiriWorkspaces(socketPath: '${dir.path}/ipc');
+    final windows = <List<WindowInfo>>[];
+    final sub = backend.windows.listen(windows.add);
+    await backend.start();
+    await _waitFor(() => windows.length == 1);
+
+    await server.sendEvent({
+      'WindowOpenedOrChanged': {
+        'window': {
+          'id': 12,
+          'title': 'Editor',
+          'app_id': 'code',
+          'pid': 103,
+          'workspace_id': 2,
+          'is_focused': false,
+        },
+      },
+    });
+    await _waitFor(() => windows.length == 2);
+    expect(windows[1], hasLength(3));
+    expect(windows[1][2].id, '12');
+    expect(windows[1][2].workspaceName, '2');
+
+    await server.sendEvent({
+      'WindowFocusChanged': {'id': 12},
+    });
+    await _waitFor(() => windows.length == 3);
+    expect(windows[2].where((window) => window.focused).single.id, '12');
+
+    await server.sendEvent({
+      'WindowClosed': {'id': 10},
+    });
+    await _waitFor(() => windows.length == 4);
+    expect(windows[3], hasLength(2));
+    expect(windows[3].map((window) => window.id), ['11', '12']);
+
+    await sub.cancel();
+    await backend.dispose();
+  });
+
+  test('window actions send the niri action payloads', () async {
+    final dir = await _temporaryDir();
+    final requests = <String>[];
+    final server = await _bindActionServer(
+      '${dir.path}/ipc',
+      '{"Ok":"Handled"}',
+      requests,
+    );
+    addTearDown(server.close);
+
+    final backend = NiriWorkspaces(socketPath: '${dir.path}/ipc');
+    expect(
+      await backend.focusWindowWorkspace(const WindowInfo(id: '10')),
+      isTrue,
+    );
+    expect(await backend.closeWindow(const WindowInfo(id: '10')), isTrue);
+    expect(
+      await backend.moveWindowToWorkspace(
+        const WindowInfo(id: '10'),
+        const Workspace(id: '2', name: '2'),
+      ),
+      isTrue,
+    );
+    expect(
+      await backend.moveWindowToWorkspace(
+        const WindowInfo(id: '10'),
+        const Workspace(id: 'web', name: 'web'),
+      ),
+      isTrue,
+    );
+
+    expect(jsonDecode(requests[0]), {
+      'Action': {
+        'FocusWindow': {'id': 10},
+      },
+    });
+    expect(jsonDecode(requests[1]), {
+      'Action': {
+        'CloseWindow': {'id': 10},
+      },
+    });
+    expect(jsonDecode(requests[2]), {
+      'Action': {
+        'MoveWindowToWorkspace': {
+          'window_id': 10,
+          'reference': {'Id': 2},
+          'focus': false,
+        },
+      },
+    });
+    expect(jsonDecode(requests[3]), {
+      'Action': {
+        'MoveWindowToWorkspace': {
+          'window_id': 10,
+          'reference': {'Name': 'web'},
+          'focus': false,
+        },
+      },
+    });
+  });
+
+  test('a failed window action reports failure', () async {
+    final dir = await _temporaryDir();
+    final requests = <String>[];
+    final server = await _bindActionServer(
+      '${dir.path}/ipc',
+      '{"Err":"Window not found"}',
+      requests,
+    );
+    addTearDown(server.close);
+
+    final backend = NiriWorkspaces(socketPath: '${dir.path}/ipc');
+    expect(await backend.closeWindow(const WindowInfo(id: '999')), isFalse);
   });
 
   test('reconnects the event stream and replays workspace state', () async {

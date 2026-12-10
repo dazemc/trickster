@@ -36,8 +36,13 @@ typedef _Fixture = ({
 _Fixture _fixture(
   Directory root, {
   Duration interval = const Duration(hours: 1),
+  DateTime Function()? wallClock,
 }) {
-  final sampler = TemperatureSampler(interval: interval, hwmonRoot: root.path);
+  final sampler = TemperatureSampler(
+    interval: interval,
+    hwmonRoot: root.path,
+    wallClock: wallClock ?? () => DateTime.fromMillisecondsSinceEpoch(0),
+  );
   final samples = <TemperatureSample>[];
   final subscription = sampler.snapshots.listen(samples.add);
   return (
@@ -247,6 +252,48 @@ void main() {
     await tester.pump(const Duration(milliseconds: 11));
     expect(f.samples, hasLength(2));
     expect(f.samples.last.celsius, isNull);
+  });
+
+  testWidgets('the first periodic tick lands on the wall-clock boundary', (
+    tester,
+  ) async {
+    final root = _createRoot();
+    _sensor(root, 0, name: 'k10temp', inputs: {'temp1_input': 50000});
+    var wall = DateTime.fromMillisecondsSinceEpoch(300);
+    final f = _fixture(
+      root,
+      interval: const Duration(seconds: 1),
+      wallClock: () => wall,
+    );
+    addTearDown(f.dispose);
+
+    f.sampler.start();
+    f.sampler.start(); // A repeated start must not add a second timer.
+    await tester.pump();
+    expect(f.samples, hasLength(1), reason: 'start still samples immediately');
+
+    await tester.pump(const Duration(milliseconds: 699));
+    expect(f.samples, hasLength(1));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(f.samples, hasLength(2), reason: 'first periodic tick at 700 ms');
+
+    await tester.pump(const Duration(milliseconds: 999));
+    expect(f.samples, hasLength(2));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(f.samples, hasLength(3), reason: 'later ticks keep the interval');
+
+    f.sampler.pause();
+    await tester.pump(const Duration(seconds: 2));
+    expect(f.samples, hasLength(3), reason: 'pause cancels the aligned timer');
+
+    wall = DateTime.fromMillisecondsSinceEpoch(250);
+    f.sampler.resume();
+    await tester.pump();
+    expect(f.samples, hasLength(4), reason: 'resume still samples immediately');
+    await tester.pump(const Duration(milliseconds: 749));
+    expect(f.samples, hasLength(4));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(f.samples, hasLength(5), reason: 'resume re-aligns to 750 ms');
   });
 
   test('the series keeps the Celsius cap and appends newest last', () {

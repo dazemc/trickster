@@ -34,6 +34,21 @@ void main() {
     expect(settings.modules, const BarSettings().modules);
   });
 
+  test('first launch creates a missing custom outputs parent', () {
+    final paths = ConfigPaths(
+      configHome: '${home.path}/config',
+      outputOverride: '${home.path}/nested/deeper/outputs.conf',
+    );
+
+    Bootstrap.seedUserConfig(paths, outputsTemplate: null);
+
+    expect(File(paths.outputs).existsSync(), isTrue);
+    expect(
+      File(paths.outputs).readAsStringSync(),
+      '# Trickster output configuration\n# system_bar=top,32\n',
+    );
+  });
+
   test('existing per-user config is never overwritten', () {
     final paths = ConfigPaths(configHome: '${home.path}/config')
       ..directory.createSync(recursive: true);
@@ -54,9 +69,8 @@ void main() {
     () {
       final paths = ConfigPaths(configHome: home.path);
       Directory(paths.root).createSync(recursive: true);
-      File(
-        paths.settings,
-      ).writeAsStringSync('{"revision":1,"clock":{"show_date":"yes"}}');
+      File(paths.settings)
+          .writeAsStringSync('{"revision":1,"clock":{"show_date":"yes"}}');
 
       final runtime = Bootstrap.load(paths: paths);
       expect(runtime.settings, const BarSettings());
@@ -71,9 +85,8 @@ void main() {
     final paths = ConfigPaths(configHome: home.path);
     Directory(paths.root).createSync(recursive: true);
     File(paths.settings).writeAsStringSync('{"revision":9,"modules":');
-    File(
-      '${paths.settings}.prev',
-    ).writeAsStringSync(const BarSettings(revision: 4).encode());
+    File('${paths.settings}.prev')
+        .writeAsStringSync(const BarSettings(revision: 4).encode());
 
     final runtime = Bootstrap.load(paths: paths);
     expect(runtime.settings.revision, 4);
@@ -129,9 +142,8 @@ void main() {
     final paths = ConfigPaths(configHome: home.path);
     Directory(paths.root).createSync(recursive: true);
     File(paths.outputs).writeAsStringSync('system_bar=nonsense,40\n');
-    File(
-      '${paths.outputs}.prev',
-    ).writeAsStringSync('system_bar=bottom,40,eDP-1\n');
+    File('${paths.outputs}.prev')
+        .writeAsStringSync('system_bar=bottom,40,eDP-1\n');
 
     final runtime = Bootstrap.load(paths: paths);
     expect(runtime.outputs.side, SystemBarSide.bottom);

@@ -1,5 +1,12 @@
 /// The transient surfaces the bar can show at once.
-enum OverlayKind { trayMenu, barMenu, calendar, volumeSlider, tooltip }
+enum OverlayKind {
+  trayMenu,
+  barMenu,
+  appsMenu,
+  calendar,
+  volumeSlider,
+  tooltip,
+}
 
 /// App-owned mutual exclusion for the bar's overlay blocs.
 ///

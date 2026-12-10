@@ -5,6 +5,7 @@ import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 
+import 'package:trickster/src/logging.dart';
 import 'package:trickster/src/services/volume.dart';
 
 /// The default sink's level as the media module sees it.
@@ -121,7 +122,7 @@ class SinkVolumeBloc extends Bloc<SinkVolumeEvent, SinkVolumeState> {
     try {
       started = await _volume.start();
     } on Object catch (error) {
-      stderr.writeln('trickster: sink volume unavailable: $error');
+      logError('trickster: sink volume unavailable: $error');
       await _dropSubscription();
       emit(state.copyWith(active: false));
       return;

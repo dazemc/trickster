@@ -2068,6 +2068,10 @@ void main() {
           reason: ModuleUnavailableReason.noBattery,
         ),
         ModuleAvailability(
+          module: 'gpu',
+          reason: ModuleUnavailableReason.noGpu,
+        ),
+        ModuleAvailability(
           module: 'vram',
           reason: ModuleUnavailableReason.noVram,
         ),
@@ -2089,6 +2093,11 @@ void main() {
     );
     expect(battery, findsOneWidget);
     expect(find.text('No battery detected'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('module-unavailable-gpu')),
+      findsOneWidget,
+    );
+    expect(find.text('No GPU usage source detected'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('module-unavailable-vram')),
       findsOneWidget,
@@ -4512,9 +4521,8 @@ void main() {
   testWidgets('clock date and seconds are disabled on vertical bars', (
     tester,
   ) async {
-    File(
-      '${directory.path}/outputs.conf',
-    ).writeAsStringSync('system_bar=left,72\n');
+    File('${directory.path}/outputs.conf')
+        .writeAsStringSync('system_bar=left,72\n');
     final bloc = await _bloc(file);
     addTearDown(bloc.close);
     final semantics = tester.ensureSemantics();

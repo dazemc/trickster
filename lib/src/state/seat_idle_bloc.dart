@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:io' show stderr;
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 
+import 'package:trickster/src/logging.dart';
 import 'package:trickster/src/platform/layer_shell.dart';
 
 /// The seat's idle state as reported by `ext-idle-notify-v1`.
@@ -57,7 +57,7 @@ class SeatIdleBloc extends Bloc<SeatIdleEvent, SeatIdleState> {
     SeatIdleState? initial,
     void Function(String message)? log,
   }) : _probe = probe ?? _nativeProbe,
-       _log = log ?? stderr.writeln,
+       _log = log ?? _infoLog,
        super(initial ?? const SeatIdleState()) {
     on<SeatIdleProbeRequested>(_onProbeRequested);
     on<SeatIdleChanged>(_onChanged);
@@ -111,3 +111,5 @@ class SeatIdleBloc extends Bloc<SeatIdleEvent, SeatIdleState> {
     return super.close();
   }
 }
+
+void _infoLog(String message) => logInfo(message);

@@ -2,6 +2,7 @@
 
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -316,6 +317,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsUnavailableNoBattery => 'No battery detected';
+
+  @override
+  String get settingsUnavailableNoGpu => 'No GPU usage source detected';
 
   @override
   String get settingsUnavailableNoVram => 'No dedicated GPU memory detected';
@@ -785,4 +789,90 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get barMenuSettings => 'Trickster Settings';
+
+  @override
+  String get moduleApps => 'Apps';
+
+  @override
+  String appsPinTooltipRunning(String name) {
+    return '$name — running';
+  }
+
+  @override
+  String appsPinTooltipIdle(String name) {
+    return '$name — not running';
+  }
+
+  @override
+  String appsWindowTooltip(String title, String workspace) {
+    return '$title — $workspace';
+  }
+
+  @override
+  String get appsMenuLaunch => 'Launch';
+
+  @override
+  String get appsMenuUnpin => 'Unpin';
+
+  @override
+  String get appsMenuClose => 'Close';
+
+  @override
+  String get appsMenuSendToWorkspace => 'Send to workspace';
+
+  @override
+  String get appsMenuPin => 'Pin to bar';
+
+  @override
+  String get settingsAppsPinned => 'Pinned apps';
+
+  @override
+  String get settingsAppsPinnedEmpty =>
+      'No pinned apps yet. Pin one from a running window\'s menu or add one below.';
+
+  @override
+  String get settingsAppsAdd => 'Add an application';
+
+  @override
+  String get settingsAppsSearch => 'Search applications';
+
+  @override
+  String get settingsAppsSearchHint => 'Filter by name or desktop id';
+
+  @override
+  String get settingsAppsLoading => 'Loading installed applications…';
+
+  @override
+  String get settingsAppsNoApplications => 'No installed applications found.';
+
+  @override
+  String get settingsAppsNoMatches => 'No matching applications.';
+
+  @override
+  String get settingsAppsInstalled => 'Installed applications';
+
+  @override
+  String settingsAppsPin(String name) {
+    return 'Pin $name to the bar';
+  }
+
+  @override
+  String settingsAppsPinRow(String name) {
+    return 'Pinned: $name';
+  }
+
+  @override
+  String settingsAppsMoveUp(String name) {
+    return 'Move $name earlier';
+  }
+
+  @override
+  String settingsAppsMoveDown(String name) {
+    return 'Move $name later';
+  }
+
+  @override
+  String settingsAppsRemove(String name) {
+    return 'Remove $name from the bar';
+  }
 }

@@ -50,9 +50,8 @@ class NvmlReader {
   NvmlReader({
     BackgroundWorker? worker,
     Duration requestTimeout = const Duration(seconds: 2),
-    Duration cooldown = const Duration(seconds: 60),
+    this._cooldown = const Duration(seconds: 60),
   }) : _requestTimeout = requestTimeout,
-       _cooldown = cooldown,
        _worker =
            worker ??
            BackgroundWorker(

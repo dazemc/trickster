@@ -13,12 +13,18 @@ const _workspacesReply = '''
  {"id":2,"name":"2","monitor":"HDMI-A-1","windows":0}]''';
 
 const _monitorsReply = '''
-[{"name":"HDMI-A-1","activeWorkspace":{"id":2,"name":"2"}},
- {"name":"HDMI-A-2","activeWorkspace":{"id":1,"name":"1"}}]''';
+[{"id":0,"name":"HDMI-A-1","activeWorkspace":{"id":2,"name":"2"}},
+ {"id":1,"name":"HDMI-A-2","activeWorkspace":{"id":1,"name":"1"}}]''';
 
 const _clientsReply = '''
-[{"address":"0x1","urgent":false,"workspace":{"id":1,"name":"1"}},
- {"address":"0x2","urgent":false,"workspace":{"id":2,"name":"2"}}]''';
+[{"address":"0x1","urgent":false,"workspace":{"id":1,"name":"1"},
+  "monitor":0,"class":"firefox","title":"Docs","pid":101,"focusHistoryID":1},
+ {"address":"0x2","urgent":false,"workspace":{"id":2,"name":"2"},
+  "monitor":1,"class":"kitty","title":"Shell","pid":202,"focusHistoryID":0}]''';
+
+const _clientsAfterCloseReply = '''
+[{"address":"0x2","urgent":false,"workspace":{"id":2,"name":"2"},
+  "monitor":1,"class":"kitty","title":"Shell","pid":202,"focusHistoryID":0}]''';
 
 const _clientsUrgentReply = '''
 [{"address":"0x1","urgent":true,"workspace":{"id":1,"name":"1"}},
@@ -361,7 +367,10 @@ void main() {
       final sub = backend.snapshots.listen(seen.add);
       await backend.start().timeout(const Duration(seconds: 5));
       await _waitUntil(() => seen.isNotEmpty);
-      final baseline = await _settleCommands(server, quiet: const Duration(milliseconds: 600));
+      final baseline = await _settleCommands(
+        server,
+        quiet: const Duration(milliseconds: 600),
+      );
 
       // Each event clears the 32ms debounce and fires a separate timer, all
       // while the first (slow) refresh is still running. They must coalesce
@@ -563,6 +572,151 @@ void main() {
       expect(focused, isFalse);
     } finally {
       await dir.delete(recursive: true);
+    }
+  });
+
+  test('j/clients maps into windows with monitor and focus', () async {
+    final server = await _FakeHyprlandServer.bind(keepOpen: false);
+    try {
+      final backend = HyprlandWorkspaces(socketDir: server.dir);
+      final expectation = expectLater(
+        backend.windows,
+        emits(const [
+          WindowInfo(
+            id: '0x1',
+            title: 'Docs',
+            appId: 'firefox',
+            workspaceId: '1',
+            workspaceName: '1',
+            output: 'HDMI-A-1',
+            pid: 101,
+          ),
+          WindowInfo(
+            id: '0x2',
+            title: 'Shell',
+            appId: 'kitty',
+            workspaceId: '2',
+            workspaceName: '2',
+            output: 'HDMI-A-2',
+            pid: 202,
+            focused: true,
+          ),
+        ]),
+      );
+      await backend.start().timeout(const Duration(seconds: 5));
+      await expectation.timeout(const Duration(seconds: 5));
+      await backend.dispose();
+    } finally {
+      await server.dispose();
+    }
+  });
+
+  test('a window event refreshes the window list', () async {
+    final server = await _FakeHyprlandServer.bind(
+      keepOpen: false,
+      withEvents: true,
+    );
+    try {
+      final backend = HyprlandWorkspaces(socketDir: server.dir);
+      final seen = <List<WindowInfo>>[];
+      final sub = backend.windows.listen((windows) {
+        seen.add(windows);
+        if (seen.length == 1) {
+          server.replies['j/clients'] = utf8.encode(_clientsAfterCloseReply);
+          unawaited(server.fireEvent('closewindow>>0x1\n'));
+        }
+      });
+      await backend.start().timeout(const Duration(seconds: 5));
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while (seen.length < 2) {
+        if (DateTime.now().isAfter(deadline)) {
+          fail('timed out waiting for the window refresh');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await sub.cancel();
+      await backend.dispose();
+      expect(seen[1], hasLength(1));
+      expect(seen[1].single.id, '0x2');
+    } finally {
+      await server.dispose();
+    }
+  });
+
+  test('closeWindow dispatches closewindow by address', () async {
+    final server = await _FakeHyprlandServer.bind(keepOpen: false);
+    server.replies['dispatch closewindow address:0x1'] = utf8.encode('ok');
+    try {
+      final backend = HyprlandWorkspaces(socketDir: server.dir);
+      final closed = await backend.closeWindow(
+        const WindowInfo(id: '0x1', title: 'Docs'),
+      );
+      expect(closed, isTrue);
+      expect(server.commands, ['dispatch closewindow address:0x1']);
+    } finally {
+      await server.dispose();
+    }
+  });
+
+  test('moveWindowToWorkspace dispatches the silent move', () async {
+    final server = await _FakeHyprlandServer.bind(keepOpen: false);
+    server.replies['dispatch movetoworkspacesilent 2,address:0x1'] = utf8
+        .encode('ok');
+    try {
+      final backend = HyprlandWorkspaces(socketDir: server.dir);
+      final moved = await backend.moveWindowToWorkspace(
+        const WindowInfo(id: '0x1', title: 'Docs'),
+        const Workspace(id: '2', name: '2'),
+      );
+      expect(moved, isTrue);
+      expect(server.commands, ['dispatch movetoworkspacesilent 2,address:0x1']);
+    } finally {
+      await server.dispose();
+    }
+  });
+
+  test('moveWindowToWorkspace falls back to the Lua dispatcher', () async {
+    final server = await _FakeHyprlandServer.bind(keepOpen: false);
+    server.replies['dispatch movetoworkspacesilent web,address:0x1'] = utf8
+        .encode('error: [string "return hl.dispatch()"]:1');
+    server.replies['dispatch hl.window.move({ workspace = 2, '
+        'window = "address:0x1", follow = false })'] = utf8.encode(
+      'ok',
+    );
+    try {
+      final backend = HyprlandWorkspaces(socketDir: server.dir);
+      final moved = await backend.moveWindowToWorkspace(
+        const WindowInfo(id: '0x1', title: 'Docs'),
+        const Workspace(id: '2', name: 'web'),
+      );
+      expect(moved, isTrue);
+      expect(server.commands, [
+        'dispatch movetoworkspacesilent web,address:0x1',
+        'dispatch hl.window.move({ workspace = 2, '
+            'window = "address:0x1", follow = false })',
+      ]);
+    } finally {
+      await server.dispose();
+    }
+  });
+
+  test('focusWindowWorkspace reuses the workspace focus dispatch', () async {
+    final server = await _FakeHyprlandServer.bind(keepOpen: false);
+    server.replies['dispatch workspace web'] = utf8.encode('ok');
+    try {
+      final backend = HyprlandWorkspaces(socketDir: server.dir);
+      final focused = await backend.focusWindowWorkspace(
+        const WindowInfo(
+          id: '0x1',
+          title: 'Docs',
+          workspaceId: '2',
+          workspaceName: 'web',
+        ),
+      );
+      expect(focused, isTrue);
+      expect(server.commands, ['dispatch workspace web']);
+    } finally {
+      await server.dispose();
     }
   });
 }

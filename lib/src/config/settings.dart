@@ -112,6 +112,7 @@ ModuleZone defaultModuleZone(String module) {
   return switch (module) {
     'tray' => ModuleZone.leading,
     'workspaces' => ModuleZone.center,
+    'apps' => ModuleZone.trailing,
     _ => ModuleZone.trailing,
   };
 }
@@ -1043,6 +1044,12 @@ class MediaOptions extends Equatable {
     }
     final bars = json['bars'];
     final volumeStep = json['volume_step'];
+    if (bars != null && bars is! num) {
+      throw const FormatException('settings.media.bars must be a number');
+    }
+    if (volumeStep != null && volumeStep is! num) {
+      throw const FormatException('settings.media.volume_step must be a number');
+    }
     return MediaOptions(
       mode: MediaMode.parse(json['mode']),
       bars: bars is num
@@ -1118,9 +1125,12 @@ class OpencodeOptions extends Equatable {
       throw const FormatException('settings.opencode must be an object');
     }
     final showCost = json['show_cost'];
+    if (showCost != null && showCost is! bool) {
+      throw const FormatException('settings.opencode.show_cost must be a bool');
+    }
     return OpencodeOptions(
       meter: OpencodeMeter.parse(json['meter']),
-      showCost: showCost is bool ? showCost : true,
+      showCost: showCost as bool? ?? true,
     );
   }
 }
@@ -1396,6 +1406,114 @@ String? _pipSource(Object? value) {
   return value.isEmpty ? null : value;
 }
 
+/// One pinned launcher: the desktop-file id plus the cached identity that
+/// keeps the pin readable when the desktop file disappears.
+class AppPin extends Equatable {
+  const AppPin({
+    required this.desktopId,
+    required this.name,
+    required this.icon,
+    required this.wmClass,
+  });
+
+  final String desktopId;
+  final String name;
+
+  /// The `Icon` key (theme name or absolute path); empty when none.
+  final String icon;
+
+  /// The cached `StartupWMClass`; empty when the entry has none.
+  final String wmClass;
+
+  @override
+  List<Object?> get props => [desktopId, name, icon, wmClass];
+
+  Map<String, Object?> toJson() => {
+    'desktop_id': desktopId,
+    'name': name,
+    'icon': icon,
+    'wm_class': wmClass,
+  };
+
+  static AppPin fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) {
+      throw const FormatException('settings.apps.pins entries must be objects');
+    }
+    final desktopId = json['desktop_id'];
+    final name = json['name'];
+    final icon = json['icon'];
+    final wmClass = json['wm_class'];
+    if (desktopId is! String || desktopId.isEmpty) {
+      throw const FormatException(
+        'settings.apps.pins[].desktop_id must be a non-empty string',
+      );
+    }
+    if (name is! String || name.isEmpty) {
+      throw const FormatException(
+        'settings.apps.pins[].name must be a non-empty string',
+      );
+    }
+    if (icon is! String) {
+      throw const FormatException('settings.apps.pins[].icon must be a string');
+    }
+    if (wmClass is! String) {
+      throw const FormatException(
+        'settings.apps.pins[].wm_class must be a string',
+      );
+    }
+    return AppPin(
+      desktopId: desktopId,
+      name: name,
+      icon: icon,
+      wmClass: wmClass,
+    );
+  }
+}
+
+/// Typed options for the Apps module: the pinned launcher list, in strip
+/// order.
+class AppsOptions extends Equatable {
+  const AppsOptions({this.pins = const <AppPin>[]});
+
+  final List<AppPin> pins;
+
+  bool get isEmpty => pins.isEmpty;
+
+  @override
+  List<Object?> get props => [...pins];
+
+  Map<String, Object?> toJson() => {
+    'pins': [for (final pin in pins) pin.toJson()],
+  };
+
+  /// Absent or null means no pins. Duplicate desktop ids keep their first
+  /// occurrence so a hand-edited list cannot render duplicate widget keys.
+  static AppsOptions fromJson(Object? json) {
+    if (json == null) {
+      return const AppsOptions();
+    }
+    if (json is! Map<String, dynamic>) {
+      throw const FormatException('settings.apps must be an object');
+    }
+    final value = json['pins'];
+    if (value == null) {
+      return const AppsOptions();
+    }
+    if (value is! List) {
+      throw const FormatException('settings.apps.pins must be a list');
+    }
+    final seen = <String>{};
+    final pins = <AppPin>[];
+    for (final entry in value) {
+      final pin = AppPin.fromJson(entry);
+      if (seen.add(pin.desktopId)) {
+        pins.add(pin);
+      }
+    }
+    return AppsOptions(pins: List<AppPin>.unmodifiable(pins));
+  }
+}
+
 /// The versioned settings document. The retired `workspaces` counts,
 /// per-output overrides, and display order are ignored on decode: workspace
 /// placement belongs to the compositor.
@@ -1404,6 +1522,7 @@ class BarSettings extends Equatable {
   static const List<String> knownModules = [
     'workspaces',
     'tray',
+    'apps',
     'media',
     'cpu',
     'gpu',
@@ -1432,6 +1551,7 @@ class BarSettings extends Equatable {
     this.displayAppearance = const {},
     this.appearance = const AppearanceOptions(),
     this.workspaces = const WorkspaceOptions(),
+    this.apps = const AppsOptions(),
     this.cpu = const CpuOptions(),
     this.ram = const RamOptions(),
     this.temperature = const TemperatureOptions(),
@@ -1470,6 +1590,9 @@ class BarSettings extends Equatable {
 
   /// Look of the workspace rail's pips.
   final WorkspaceOptions workspaces;
+
+  /// Pinned launchers for the Apps module.
+  final AppsOptions apps;
   final CpuOptions cpu;
   final RamOptions ram;
   final TemperatureOptions temperature;
@@ -1499,6 +1622,7 @@ class BarSettings extends Equatable {
     ),
     appearance,
     workspaces,
+    apps,
     ...modules,
     cpu,
     ram,
@@ -1571,6 +1695,7 @@ class BarSettings extends Equatable {
     'opencode': opencode.toJson(),
     'appearance': appearance.toJson(),
     'workspaces': workspaces.toJson(),
+    'apps': apps.toJson(),
   };
 
   String encode() =>
@@ -1588,6 +1713,7 @@ class BarSettings extends Equatable {
       displayAppearance: displayAppearance,
       appearance: appearance,
       workspaces: workspaces,
+      apps: apps,
       modules: modules,
       modulePlacement: modulePlacement,
       cpu: cpu,
@@ -1616,6 +1742,7 @@ class BarSettings extends Equatable {
       displayAppearance: displayAppearance,
       appearance: appearance,
       workspaces: workspaces,
+      apps: apps,
       modules: modules,
       modulePlacement: modulePlacement,
       cpu: cpu,
@@ -1644,6 +1771,7 @@ class BarSettings extends Equatable {
       displayAppearance: displayAppearance,
       appearance: appearance,
       workspaces: workspaces,
+      apps: apps,
       modules: modules,
       modulePlacement: modulePlacement,
       cpu: cpu,
@@ -1682,6 +1810,7 @@ class BarSettings extends Equatable {
     Map<String, DisplayAppearance>? displayAppearance,
     AppearanceOptions? appearance,
     WorkspaceOptions? workspaces,
+    AppsOptions? apps,
   }) {
     return BarSettings(
       revision: revision ?? this.revision,
@@ -1693,6 +1822,7 @@ class BarSettings extends Equatable {
       displayAppearance: displayAppearance ?? this.displayAppearance,
       appearance: appearance ?? this.appearance,
       workspaces: workspaces ?? this.workspaces,
+      apps: apps ?? this.apps,
       modules: modules ?? this.modules,
       modulePlacement: modulePlacement ?? this.modulePlacement,
       cpu: cpu ?? this.cpu,
@@ -1745,6 +1875,7 @@ class BarSettings extends Equatable {
       displayAppearance: _displayAppearance(decoded['display_appearance']),
       appearance: AppearanceOptions.fromJson(decoded['appearance']),
       workspaces: WorkspaceOptions.fromJson(decoded['workspaces']),
+      apps: AppsOptions.fromJson(decoded['apps']),
       cpu: CpuOptions.fromJson(decoded['cpu'], legacy: legacyMeter),
       ram: RamOptions.fromJson(decoded['ram']),
       temperature: TemperatureOptions.fromJson(decoded['temperature']),

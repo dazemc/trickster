@@ -251,15 +251,16 @@ class WallpaperAccentBloc
     Future<List<Color>> Function(String path)? sampleCandidates,
     WallpaperThumbnailer? thumbnailer,
     GrimSampler? grim,
-    List<LayerOutput> Function()? outputs,
-    ({SystemBarSide side, double thickness}) Function()? strip,
-    WallpaperAccentRemoteLoader? remote,
-    WallpaperAccentRemoteProbe? remoteProbe,
-    List<Duration> remoteSettleDelays = const <Duration>[
+    this._outputs,
+    this._strip,
+    this._remote,
+    this._remoteProbe,
+    this._remoteSettleDelays = const <Duration>[
       Duration(milliseconds: 100),
       Duration(milliseconds: 250),
       Duration(milliseconds: 500),
     ],
+    this._watchFactory,
     bool watch = true,
     WallpaperAccentState initial = const WallpaperAccentState(),
   }) : _cache = cache ?? WallpaperCache(),
@@ -267,11 +268,6 @@ class WallpaperAccentBloc
        _samplePathOverride = sampleCandidates,
        _thumbnailer = thumbnailer ?? ProcessWallpaperThumbnailer(),
        _grim = grim ?? GrimSampler(),
-       _outputs = outputs,
-       _strip = strip,
-       _remote = remote,
-       _remoteProbe = remoteProbe,
-       _remoteSettleDelays = remoteSettleDelays,
        _watchEnabled = watch,
        super(initial) {
     on<WallpaperAccentEnabled>(_onEnabled);
@@ -283,6 +279,28 @@ class WallpaperAccentBloc
   static const int _maxThumbnailBytes = 8 * 1024 * 1024;
   static const Duration _debounce = Duration(milliseconds: 300);
 
+  /// Bounded backoff for a cache watcher that errors or closes. The last
+  /// entry repeats, so a repeatedly failing watch retries at most every 30 s.
+  static const List<Duration> _watchRetryDelays = <Duration>[
+    Duration(milliseconds: 500),
+    Duration(seconds: 1),
+    Duration(seconds: 2),
+    Duration(seconds: 4),
+    Duration(seconds: 8),
+    Duration(seconds: 16),
+    Duration(seconds: 30),
+  ];
+
+  @visibleForTesting
+  static Duration watchRetryDelayFor(int attempt) {
+    final index = attempt <= 0
+        ? 0
+        : (attempt < _watchRetryDelays.length
+              ? attempt
+              : _watchRetryDelays.length - 1);
+    return _watchRetryDelays[index];
+  }
+
   final WallpaperCache _cache;
   final Future<List<Color>> Function(Uint8List encoded) _extractCandidates;
   final Future<List<Color>> Function(String path)? _samplePathOverride;
@@ -293,6 +311,7 @@ class WallpaperAccentBloc
   final WallpaperAccentRemoteLoader? _remote;
   final WallpaperAccentRemoteProbe? _remoteProbe;
   final List<Duration> _remoteSettleDelays;
+  final Stream<FileSystemEvent> Function(Directory root)? _watchFactory;
   final bool _watchEnabled;
 
   /// Screencopy candidates per output, keyed by the strip geometry. A cache
@@ -303,6 +322,8 @@ class WallpaperAccentBloc
   final Map<String, (int modified, List<Color>? candidates)> _samples = {};
   StreamSubscription<FileSystemEvent>? _watch;
   Timer? _timer;
+  Timer? _watchRetry;
+  var _watchAttempt = 0;
 
   /// Enable/disable token. A remote or local reply from an older enable must
   /// never land after a disable or a new enable.
@@ -618,18 +639,64 @@ class WallpaperAccentBloc
     if (root == null || !root.existsSync()) {
       return;
     }
+    _watchRetry?.cancel();
+    _watchRetry = null;
+    _listen(root);
+  }
+
+  void _listen(Directory root) {
     try {
-      _watch = root
-          .watch(recursive: true)
-          .listen((_) => _schedule(), onError: (_) {});
+      final stream = _watchFactory?.call(root) ?? root.watch(recursive: true);
+      late final StreamSubscription<FileSystemEvent> subscription;
+      subscription = stream.listen(
+        (_) {
+          _watchAttempt = 0;
+          _schedule();
+        },
+        onError: (Object _) => _loseWatch(subscription),
+        onDone: () => _loseWatch(subscription),
+        cancelOnError: true,
+      );
+      _watch = subscription;
     } on Object {
-      _watch = null;
+      _loseWatch(null);
     }
   }
 
-  void _stop() {
-    _watch?.cancel();
+  /// A stream error or close leaves the subscription dead. Null it and retry
+  /// with bounded backoff instead of keeping a handle that never fires again.
+  void _loseWatch(StreamSubscription<FileSystemEvent>? subscription) {
+    if (subscription != null && !identical(_watch, subscription)) {
+      return;
+    }
     _watch = null;
+    subscription?.cancel();
+    if (isClosed || !_watchEnabled || !state.enabled) {
+      return;
+    }
+    final root = _cache.root;
+    if (root == null || !root.existsSync()) {
+      return;
+    }
+    final delay = watchRetryDelayFor(_watchAttempt);
+    _watchAttempt += 1;
+    _watchRetry?.cancel();
+    _watchRetry = Timer(delay, () {
+      _watchRetry = null;
+      if (isClosed || !state.enabled) {
+        return;
+      }
+      _startWatch();
+    });
+  }
+
+  void _stop() {
+    final watch = _watch;
+    _watch = null;
+    watch?.cancel();
+    _watchRetry?.cancel();
+    _watchRetry = null;
+    _watchAttempt = 0;
     _timer?.cancel();
     _timer = null;
     _generation += 1;

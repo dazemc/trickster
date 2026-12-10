@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import 'package:trickster/src/services/sample_clock.dart';
+
 /// One hwmon temperature reading in Celsius with the sensor identity and a
 /// rolling Celsius history.
 class TemperatureSample extends Equatable {
@@ -107,11 +109,13 @@ class _TemperatureReading {
 class TemperatureSampler {
   TemperatureSampler({
     this.interval = const Duration(seconds: 1),
-    String hwmonRoot = '/sys/class/hwmon',
-  }) : _hwmonRoot = hwmonRoot;
+    this._hwmonRoot = '/sys/class/hwmon',
+    DateTime Function()? wallClock,
+  }) : _wallClock = wallClock ?? DateTime.now;
 
   final Duration interval;
   final String _hwmonRoot;
+  final DateTime Function() _wallClock;
 
   static const Set<String> _cpuChips = {'k10temp', 'coretemp', 'zenpower'};
   static final RegExp _temperatureInput = RegExp(r'^temp(\d+)_input$');
@@ -180,10 +184,23 @@ class TemperatureSampler {
     _schedule();
   }
 
+  /// Waits for the next wall-clock [interval] boundary, then samples and
+  /// continues at [interval].
   void _schedule() {
     if (_disposed) {
       return;
     }
+    _timer ??= Timer(nextSampleDelay(interval, now: _wallClock()), () {
+      _timer = null;
+      if (_paused || !_running || _disposed) {
+        return;
+      }
+      _sample();
+      _schedulePeriodic();
+    });
+  }
+
+  void _schedulePeriodic() {
     _timer ??= Timer.periodic(interval, (_) => _sample());
   }
 

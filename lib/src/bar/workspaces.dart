@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart'
     show InkWell, Material, MaterialType, NoSplash, SystemMouseCursors;
@@ -72,56 +73,113 @@ class WorkspacesPill extends StatelessWidget {
               pipLabel(workspace.name, PipStyle.roman),
           ])
         : 1.0;
-    return SystemBarCard(
-      accent: accent,
-      padding: horizontal
-          ? const EdgeInsets.symmetric(horizontal: 4)
-          : const EdgeInsets.all(4),
-      child: SizedBox(
-        width: horizontal ? mainExtent : _crossExtent,
-        height: horizontal ? _crossExtent : mainExtent,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Positioned.fill(
-              child: AnimatedAlign(
-                key: lensKey,
-                duration: reduceMotion ? Duration.zero : Motion.workspaceSwitch,
-                curve: Motion.md3Emphasized,
-                alignment: _activeAlignment(active, count, horizontal),
-                child: _WorkspaceActiveLens(
-                  workspace: active,
-                  horizontal: horizontal,
-                  reduceMotion: reduceMotion,
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      // Wheel and touchpad scroll cycle through the rail's occupied
+      // workspaces; claiming the signal keeps a parent from acting on the
+      // same notch.
+      onPointerSignal: (event) {
+        if (event is! PointerScrollEvent) {
+          return;
+        }
+        final direction = event.scrollDelta.dy > 0
+            ? 1
+            : event.scrollDelta.dy < 0
+            ? -1
+            : 0;
+        if (direction == 0) {
+          return;
+        }
+        GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+          final target = workspaceAfterScroll(workspaces, direction);
+          if (target != null) {
+            onPressed?.call(target);
+          }
+        });
+      },
+      child: SystemBarCard(
+        accent: accent,
+        padding: horizontal
+            ? const EdgeInsets.symmetric(horizontal: 4)
+            : const EdgeInsets.all(4),
+        child: SizedBox(
+          width: horizontal ? mainExtent : _crossExtent,
+          height: horizontal ? _crossExtent : mainExtent,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
+                child: AnimatedAlign(
+                  key: lensKey,
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : Motion.workspaceSwitch,
+                  curve: Motion.md3Emphasized,
+                  alignment: _activeAlignment(active, count, horizontal),
+                  child: _WorkspaceActiveLens(
+                    workspace: active,
+                    horizontal: horizontal,
+                    reduceMotion: reduceMotion,
+                  ),
                 ),
               ),
-            ),
-            Flex(
-              direction: horizontal ? Axis.horizontal : Axis.vertical,
-              children: [
-                for (final workspace in workspaces)
-                  _WorkspacePipButton(
-                    key: ValueKey<String>('workspace-pip-${workspace.id}'),
-                    workspace: workspace,
-                    accent: accent,
-                    horizontal: horizontal,
-                    style: style,
-                    textScale: textScale,
-                    imageSource: imageSource,
-                    imageByWorkspace: imageByWorkspace,
-                    tintSvg: tintSvg,
-                    artwork: artwork ?? PipArtworkCache.shared,
-                    onPressed: onPressed == null
-                        ? null
-                        : () => onPressed!(workspace),
-                  ),
-              ],
-            ),
-          ],
+              Flex(
+                direction: horizontal ? Axis.horizontal : Axis.vertical,
+                children: [
+                  for (final workspace in workspaces)
+                    _WorkspacePipButton(
+                      key: ValueKey<String>('workspace-pip-${workspace.id}'),
+                      workspace: workspace,
+                      accent: accent,
+                      horizontal: horizontal,
+                      style: style,
+                      textScale: textScale,
+                      imageSource: imageSource,
+                      imageByWorkspace: imageByWorkspace,
+                      tintSvg: tintSvg,
+                      artwork: artwork ?? PipArtworkCache.shared,
+                      onPressed: onPressed == null
+                          ? null
+                          : () => onPressed!(workspace),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// The workspace a scroll notch over the rail selects, or null when there is
+/// nothing to cycle.
+///
+/// [direction] is `1` for the next occupied workspace in rail order and `-1`
+/// for the previous. Empty workspaces are skipped, the focused workspace
+/// (occupied or empty) anchors the step, and both directions wrap at the
+/// ends. Fewer than two occupied workspaces leave the rail with no target.
+Workspace? workspaceAfterScroll(List<Workspace> workspaces, int direction) {
+  final occupied = <int>[
+    for (var index = 0; index < workspaces.length; index++)
+      if (workspaces[index].occupied) index,
+  ];
+  if (direction == 0 || occupied.length < 2) {
+    return null;
+  }
+  final anchor = workspaces.indexWhere((workspace) => workspace.focused);
+  final target = anchor < 0
+      ? (direction > 0 ? occupied.first : occupied.last)
+      : direction > 0
+      ? occupied.firstWhere(
+          (index) => index > anchor,
+          orElse: () => occupied.first,
+        )
+      : occupied.lastWhere(
+          (index) => index < anchor,
+          orElse: () => occupied.last,
+        );
+  return workspaces[target];
 }
 
 class _WorkspacePipButton extends StatelessWidget {

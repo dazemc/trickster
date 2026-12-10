@@ -162,13 +162,10 @@ const _unset = Object();
 /// open menu cannot stretch the strip.
 class TrayMenuBloc extends Bloc<TrayMenuEvent, TrayMenuState> {
   TrayMenuBloc({
-    required LayerShell layerShell,
-    void Function(SystemTrayItem item, Offset position)? onUnavailable,
-    OverlayCoordinator? coordinator,
-  }) : _layerShell = layerShell,
-       _onUnavailable = onUnavailable,
-       _coordinator = coordinator,
-       super(const TrayMenuState()) {
+    required this._layerShell,
+    this._onUnavailable,
+    this._coordinator,
+  }) : super(const TrayMenuState()) {
     on<TrayMenuRequested>(_onRequested);
     on<TrayMenuDismissed>(_onDismissed);
     on<TrayMenuViewsRetained>((event, emit) {

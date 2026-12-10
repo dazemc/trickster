@@ -3,6 +3,7 @@ import 'dart:math' show max;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:trickster/src/bar/apps.dart';
 import 'package:trickster/src/bar/bar_menu.dart';
 import 'package:trickster/src/bar/battery.dart';
 import 'package:trickster/src/bar/brightness.dart';
@@ -38,6 +39,7 @@ import 'package:trickster/src/services/ram.dart';
 import 'package:trickster/src/services/status_notifier.dart';
 import 'package:trickster/src/services/temperature.dart';
 import 'package:trickster/src/services/workspaces.dart';
+import 'package:trickster/src/state/apps_bloc.dart';
 import 'package:trickster/src/state/battery_bloc.dart';
 import 'package:trickster/src/state/brightness_bloc.dart';
 import 'package:trickster/src/state/cpu_bloc.dart';
@@ -53,6 +55,7 @@ import 'package:trickster/src/state/settings_bloc.dart';
 import 'package:trickster/src/state/temperature_bloc.dart';
 import 'package:trickster/src/state/tray_bloc.dart';
 import 'package:trickster/src/state/wallpaper_accent.dart';
+import 'package:trickster/src/state/windows_bloc.dart';
 import 'package:trickster/src/state/workspaces_bloc.dart';
 import 'package:trickster/src/theme/accent.dart';
 import 'package:trickster/src/theme/wallpaper_accent.dart';
@@ -222,6 +225,42 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
           imageSource: settings.workspaces.imageSource,
           imageByWorkspace: settings.workspaces.imageByWorkspace,
           tintSvg: settings.workspaces.tintSvg,
+        ),
+      ),
+      'apps': (position) => BlocBuilder<AppsBloc, AppsState>(
+        builder: (context, apps) => BlocBuilder<WindowsBloc, WindowsState>(
+          builder: (context, windows) {
+            if (apps.pins.isEmpty && windows.windows.isEmpty) {
+              return const SizedBox.shrink();
+            }
+            Widget pill = RepaintBoundary(
+              child: AppsPill(
+                accent: accent,
+                apps: apps,
+                windows: windows,
+                side: side,
+                thickness: thickness,
+              ),
+            );
+            if (vertical) {
+              pill = ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: thickness - 2 * TricksterBarStrip._cardMargin,
+                ),
+                child: FittedBox(fit: BoxFit.scaleDown, child: pill),
+              );
+            }
+            return SystemBarEntrance(
+              index: position,
+              horizontal: horizontal,
+              child: Padding(
+                padding: vertical
+                    ? const EdgeInsets.only(bottom: TricksterBarStrip._cardGap)
+                    : const EdgeInsets.only(right: TricksterBarStrip._cardGap),
+                child: pill,
+              ),
+            );
+          },
         ),
       ),
       'gpu': (position) => BlocBuilder<GpuBloc, GpuState>(

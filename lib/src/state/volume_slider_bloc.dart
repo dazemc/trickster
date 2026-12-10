@@ -144,12 +144,8 @@ const _unset = Object();
 /// the bar's output, hands the session to the slider view, and destroys the
 /// surface on dismissal. The bar's own surface never changes size.
 class VolumeSliderBloc extends Bloc<VolumeSliderEvent, VolumeSliderState> {
-  VolumeSliderBloc({
-    required LayerShell layerShell,
-    OverlayCoordinator? coordinator,
-  }) : _layerShell = layerShell,
-       _coordinator = coordinator,
-       super(const VolumeSliderState()) {
+  VolumeSliderBloc({required this._layerShell, this._coordinator})
+    : super(const VolumeSliderState()) {
     on<VolumeSliderRequested>(_onRequested);
     on<VolumeSliderDismissed>(_onDismissed);
     on<VolumeSliderViewsRetained>((event, emit) {

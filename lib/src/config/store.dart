@@ -257,7 +257,7 @@ class FallbackSettingsTransport implements SettingsDocumentTransport {
 /// `SettingsDocument` protocol rides one JSON request/reply line; revision
 /// mismatches stay [StateError] so the store's conflict path is unchanged.
 class SocketSettingsTransport implements SettingsDocumentTransport {
-  SocketSettingsTransport({String? socketPath}) : _socketPath = socketPath;
+  SocketSettingsTransport({this._socketPath});
 
   final String? _socketPath;
 

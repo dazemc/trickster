@@ -167,7 +167,14 @@ class ControlServer {
 
   void _onConnection(Socket socket) {
     _clients.add(socket);
-    unawaited(socket.done.whenComplete(() => _clients.remove(socket)));
+    // `done` completes with an error when the peer resets the connection;
+    // swallow it so the cleanup future itself never becomes unhandled.
+    unawaited(
+      socket.done.then<void>(
+        (_) {},
+        onError: (Object _) {},
+      ).whenComplete(() => _clients.remove(socket)),
+    );
     utf8.decoder
         .bind(socket)
         .transform(const LineSplitter())
@@ -183,9 +190,16 @@ class ControlServer {
             } on Object catch (error) {
               reply = <String, Object?>{'ok': false, 'error': '$error'};
             }
-            socket.write('${jsonEncode(reply)}\n');
-            await socket.flush();
-            await socket.close();
+            try {
+              socket.write('${jsonEncode(reply)}\n');
+              await socket.flush();
+              await socket.close();
+            } on Object {
+              // The peer can close right after controlRequest's 2 s timeout,
+              // before the reply lands. Nobody is listening on this future:
+              // destroy the socket and let its done future drop the client.
+              socket.destroy();
+            }
           },
           onError: (_) {},
           onDone: () {},
@@ -291,7 +305,12 @@ class ControlServer {
     }
 
     for (final client in _clients.toList()) {
-      await client.close();
+      try {
+        await client.close();
+      } on Object {
+        // A client already reset by its peer; destroy drops the descriptor.
+        client.destroy();
+      }
     }
     _clients.clear();
   }

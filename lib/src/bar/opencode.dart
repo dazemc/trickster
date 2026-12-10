@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/l10n/generated/app_localizations.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
+import 'package:trickster/src/bar/stable_width.dart';
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/locale.dart';
 import 'package:trickster/src/services/opencode.dart';
@@ -49,19 +50,33 @@ class OpencodePill extends StatelessWidget {
     final remaining = primary.remaining.round();
     final valueColor = primary.limited ? ShellTelemetryColors.danger : null;
     final captionColor = accent.captionColor();
-    final percent = Text.rich(
+    final valueStyle = withTabularFigures(
+      ShellText.systemBarValue.copyWith(color: valueColor),
+    );
+    final unitStyle = withTabularFigures(
+      ShellText.systemBarCaption.copyWith(color: captionColor),
+    );
+    // `0%` through `100%` keep one width: the caption `%` is measured with
+    // the value it trails, and only the digits inside the box change.
+    final percentWidth = measureSpanWidth(
+      context,
       TextSpan(
-        text: '$remaining',
-        style: ShellText.systemBarValue.copyWith(color: valueColor),
-        children: [
-          TextSpan(
-            text: '%',
-            style: ShellText.systemBarCaption.copyWith(color: captionColor),
-          ),
-        ],
+        text: '100',
+        style: valueStyle,
+        children: [TextSpan(text: '%', style: unitStyle)],
       ),
-      maxLines: 1,
-      softWrap: false,
+    );
+    final percent = SizedBox(
+      width: percentWidth,
+      child: Text.rich(
+        TextSpan(
+          text: '$remaining',
+          style: valueStyle,
+          children: [TextSpan(text: '%', style: unitStyle)],
+        ),
+        maxLines: 1,
+        softWrap: false,
+      ),
     );
     final cost = showCost ? _costText(context, captionColor) : null;
     final content = vertical
@@ -105,14 +120,36 @@ class OpencodePill extends StatelessWidget {
     );
   }
 
+  /// The widest cost the cost slot reserves: four dollar digits plus cents.
+  /// Sub-cent costs keep their extra decimal and are measured alongside it.
+  static const double maxCostUsd = 9999.99;
+
   Widget? _costText(BuildContext context, Color captionColor) {
     final session = usage.session;
     if (session == null || session.cost <= 0) {
       return null;
     }
-    return Text(
-      l10nCost(context, session.cost),
-      style: ShellText.systemBarCaption.copyWith(color: captionColor),
+    final style = withTabularFigures(
+      ShellText.systemBarCaption.copyWith(color: captionColor),
+    );
+    final label = l10nCost(context, session.cost);
+    final width = reservedTextWidth(context, <String>[
+      label,
+      l10nCost(context, maxCostUsd),
+      l10nCost(context, 0.0027),
+    ], style);
+    return SizedBox(
+      width: width,
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        ),
+      ),
     );
   }
 

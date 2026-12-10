@@ -188,11 +188,117 @@ void main() {
     expect(global, contains('trickster_emit_blur_changed(self, TRUE);'));
   });
 
+  test('settings glass setup is not gated on the one-shot blur probe', () {
+    final show = _functionBody(source, 'static void trickster_settings_show');
+    expect(
+      show,
+      contains('trickster_probe_blur(self);'),
+      reason: 'the manager must still be bound before the window is realized',
+    );
+    expect(
+      show,
+      isNot(contains('if (blur)')),
+      reason:
+          'the capability event may arrive after the probe returns; the '
+          'RGBA/draw setup must run regardless',
+    );
+    expect(show, contains('GDK_IS_WAYLAND_DISPLAY(display)'));
+    expect(show, contains('gtk_widget_set_app_paintable'));
+    expect(show, contains('trickster_window_draw_cb'));
+    expect(show, contains('trickster_settings_realize_cb'));
+    expect(show, contains('trickster_settings_size_allocate_cb'));
+
+    final apply = _functionBody(
+      source,
+      'static void trickster_settings_apply_blur',
+    );
+    expect(
+      apply,
+      contains('self->blur_manager == nullptr || self->compositor == nullptr'),
+      reason: 'apply still no-ops when the host has no manager',
+    );
+  });
+
   test('dispose destroys the blur registry and every effect', () {
     final dispose = _functionBody(source, 'static void my_application_dispose');
     expect(dispose, contains('trickster_drop_blur_manager(self);'));
     expect(dispose, contains('wl_registry_destroy(self->blur_registry);'));
     expect(dispose, contains('self->blur_registry = nullptr;'));
+  });
+
+  test('the blur probe dispatches until the capabilities event arrives', () {
+    final probe = _functionBody(source, 'static gboolean trickster_probe_blur');
+    expect(
+      probe,
+      contains('self->blur_capabilities_received'),
+      reason: 'the probe must wait for the event, not just the bind',
+    );
+    expect(probe, contains('for (guint i = 0; i < kMaxProbeRoundtrips'));
+    expect(_count(probe, 'wl_display_roundtrip(wl)'), 1);
+    expect(
+      probe,
+      contains('if (self->blur_manager == nullptr || '
+          'self->blur_capabilities_received)'),
+      reason: 'the first roundtrip must always run, then stop when settled',
+    );
+    expect(probe, contains('if (wl_display_roundtrip(wl) < 0)'));
+
+    final capabilities = _functionBody(source, 'static void blur_capabilities');
+    expect(capabilities, contains('self->blur_capabilities_received = TRUE;'));
+
+    final drop = _functionBody(
+      source,
+      'static void trickster_drop_blur_manager',
+    );
+    expect(drop, contains('self->blur_capabilities_received = FALSE;'));
+    final global = _functionBody(source, 'static void blur_registry_global');
+    expect(global, contains('self->blur_capabilities_received = FALSE;'));
+  });
+
+  test('a pre-configure thickness request is dropped', () {
+    final handler = source.substring(
+      source.indexOf('g_strcmp0(method, "surfaceThickness") == 0'),
+      source.indexOf('g_strcmp0(method, "pickImageFile") == 0'),
+    );
+    expect(
+      handler,
+      contains('gtk_widget_get_allocated_width(GTK_WIDGET(surface->window)) <= 1'),
+      reason: 'a horizontal strip is 1 px wide before the layer configure',
+    );
+    expect(
+      handler,
+      contains(
+        'gtk_widget_get_allocated_height(GTK_WIDGET(surface->window)) <=',
+      ),
+      reason: 'a vertical strip is 1 px tall before the layer configure',
+    );
+    expect(handler, contains('if (gtk_layer_is_supported() &&'));
+    final guard = handler.indexOf('allocated_width(GTK_WIDGET(surface->window))');
+    final apply = handler.indexOf('surface->thickness = (gint)thickness;');
+    expect(guard, isNonNegative);
+    expect(apply, isNonNegative);
+    expect(guard, lessThan(apply));
+  });
+
+  test('an unpresented first frame is reported after a bounded wait', () {
+    expect(source, contains('guint first_frame_source;'));
+    expect(source, contains('gboolean first_frame_seen;'));
+    expect(_count(source, 'g_signal_connect(view, "first-frame"'), 1);
+    final watchdog = _functionBody(
+      source,
+      'static gboolean trickster_first_frame_watchdog',
+    );
+    expect(watchdog, contains('surface->first_frame_seen'));
+    expect(watchdog, contains('gtk_widget_get_mapped'));
+    expect(watchdog, contains('has not presented a first frame'));
+    final configure = _functionBody(
+      source,
+      'static void trickster_surface_configure',
+    );
+    expect(configure, contains('g_timeout_add('));
+    expect(configure, contains('kFirstFrameTimeoutMs'));
+    final free = _functionBody(source, 'static void trickster_surface_free');
+    expect(free, contains('g_source_remove(surface->first_frame_source)'));
   });
 
   test('both click-through windows route through the helper', () {
@@ -218,6 +324,55 @@ void main() {
       0,
       reason: 'input regions belong in the helper only',
     );
+  });
+
+  group('runtime log sink', () {
+    final mainSource = File('linux/runner/main.cc').readAsStringSync();
+    final logSource = File('linux/runner/trickster_log.cc').readAsStringSync();
+    final headerSource = File(
+      'linux/runner/trickster_log.h',
+    ).readAsStringSync();
+    final cmake = File('linux/runner/CMakeLists.txt').readAsStringSync();
+
+    test('installs before the application is created', () {
+      final install = mainSource.indexOf('trickster_install_native_logging();');
+      final create = mainSource.indexOf('my_application_new();');
+      expect(install, isNonNegative);
+      expect(create, isNonNegative);
+      expect(install, lessThan(create));
+    });
+
+    test('compiles the sink into the runner', () {
+      expect(cmake, contains('"trickster_log.cc"'));
+      expect(headerSource, contains('trickster_install_native_logging'));
+    });
+
+    test('routes GLib and Wayland warnings to the shared bounded file', () {
+      expect(logSource, contains('g_log_set_writer_func(writer'));
+      expect(logSource, contains('wl_log_set_handler_client(wayland_writer)'));
+      expect(logSource, contains('G_LOG_LEVEL_WARNING'));
+      expect(logSource, contains('G_LOG_LEVEL_CRITICAL'));
+      expect(logSource, contains('G_LOG_LEVEL_ERROR'));
+      expect(logSource, contains('constexpr gsize kMaxBytes = 1024 * 1024'));
+      expect(logSource, contains('g_rename(path, backup)'));
+      expect(logSource, contains('O_APPEND'));
+      expect(logSource, contains('[native]'));
+    });
+
+    test('uses the same path resolution and fallbacks as Dart', () {
+      expect(logSource, contains('"TRICKSTER_LOG_FILE"'));
+      expect(logSource, contains('"XDG_STATE_HOME"'));
+      expect(logSource, contains('"HOME"'));
+      expect(logSource, contains('"XDG_RUNTIME_DIR"'));
+      expect(logSource, contains('"TMPDIR"'));
+      expect(logSource, contains('trickster.log'));
+    });
+
+    test('guards the writer against recursion', () {
+      expect(logSource, contains('thread_local bool g_in_writer'));
+      expect(logSource, contains('if (g_in_writer)'));
+      expect(logSource, contains('g_in_writer = true;'));
+    });
   });
 }
 

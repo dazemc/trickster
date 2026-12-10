@@ -155,13 +155,11 @@ const _unset = Object();
 /// size, so an open menu cannot stretch the strip.
 class BarMenuBloc extends Bloc<BarMenuEvent, BarMenuState> {
   BarMenuBloc({
-    required LayerShell layerShell,
-    OverlayCoordinator? coordinator,
+    required this._layerShell,
+    this._coordinator,
     BarMenuSettingsLauncher? launchSettings,
     String? configPath,
-  }) : _layerShell = layerShell,
-       _coordinator = coordinator,
-       _launchSettings =
+  }) : _launchSettings =
            launchSettings ??
            (() => launchTricksterSettings(configPath: configPath)),
        super(const BarMenuState()) {

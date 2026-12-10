@@ -2,6 +2,7 @@
 
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -312,6 +313,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsUnavailableNoBattery => '未检测到电池';
+
+  @override
+  String get settingsUnavailableNoGpu => '未检测到 GPU 使用率来源';
 
   @override
   String get settingsUnavailableNoVram => '未检测到独立显存';
@@ -772,4 +776,89 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get barMenuSettings => 'Trickster 设置';
+
+  @override
+  String get moduleApps => '应用';
+
+  @override
+  String appsPinTooltipRunning(String name) {
+    return '$name — 运行中';
+  }
+
+  @override
+  String appsPinTooltipIdle(String name) {
+    return '$name — 未运行';
+  }
+
+  @override
+  String appsWindowTooltip(String title, String workspace) {
+    return '$title — $workspace';
+  }
+
+  @override
+  String get appsMenuLaunch => '启动';
+
+  @override
+  String get appsMenuUnpin => '取消固定';
+
+  @override
+  String get appsMenuClose => '关闭';
+
+  @override
+  String get appsMenuSendToWorkspace => '移动到工作区';
+
+  @override
+  String get appsMenuPin => '固定到状态栏';
+
+  @override
+  String get settingsAppsPinned => '已固定应用';
+
+  @override
+  String get settingsAppsPinnedEmpty => '还没有固定应用。可从运行中窗口的菜单固定，或在下方添加。';
+
+  @override
+  String get settingsAppsAdd => '添加应用';
+
+  @override
+  String get settingsAppsSearch => '搜索应用';
+
+  @override
+  String get settingsAppsSearchHint => '按名称或桌面文件 ID 筛选';
+
+  @override
+  String get settingsAppsLoading => '正在加载已安装应用…';
+
+  @override
+  String get settingsAppsNoApplications => '未找到已安装应用。';
+
+  @override
+  String get settingsAppsNoMatches => '没有匹配的应用。';
+
+  @override
+  String get settingsAppsInstalled => '已安装应用';
+
+  @override
+  String settingsAppsPin(String name) {
+    return '将 $name 固定到状态栏';
+  }
+
+  @override
+  String settingsAppsPinRow(String name) {
+    return '已固定：$name';
+  }
+
+  @override
+  String settingsAppsMoveUp(String name) {
+    return '将 $name 前移';
+  }
+
+  @override
+  String settingsAppsMoveDown(String name) {
+    return '将 $name 后移';
+  }
+
+  @override
+  String settingsAppsRemove(String name) {
+    return '从状态栏移除 $name';
+  }
 }

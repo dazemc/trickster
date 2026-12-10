@@ -1,9 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import 'package:trickster/l10n/generated/app_localizations.dart';
 import 'package:trickster/src/bar/format.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
+import 'package:trickster/src/bar/stable_width.dart';
 import 'package:trickster/src/locale.dart';
 import 'package:trickster/src/services/network.dart';
 import 'package:trickster/src/theme/accent.dart';
@@ -118,6 +121,27 @@ class NetworkPill extends StatelessWidget {
     super.key,
   });
 
+  /// The identity extent a side strip reserves. Wider SSIDs ellipsize rather
+  /// than widening the bar, matching the clamp the vertical pill used before
+  /// the field was measured.
+  static const double verticalIdentityExtent = 72;
+
+  /// Rate strings that bracket every value [formatNetworkRate] can paint:
+  /// three byte digits with the ` B/s` space, and the widest unit forms.
+  /// Rates are only measured against these templates, never against the live
+  /// sample, so a new reading cannot change the pill's width.
+  static const List<String> _rateWidthSamples = <String>[
+    '0 B/s',
+    '1023 B/s',
+    '999.9K/s',
+    '1023K/s',
+    '999.9M/s',
+    '1023M/s',
+    '1023G/s',
+    '1023T/s',
+    '1023P/s',
+  ];
+
   final WallpaperAccent accent;
   final NetworkSample sample;
   final bool showRates;
@@ -140,60 +164,74 @@ class NetworkPill extends StatelessWidget {
             tx != null
         ? l10n.networkRatesCompact(formatNetworkRate(rx), formatNetworkRate(tx))
         : null;
-    final stateStyle = ShellText.systemBarValue;
-    final ratesStyle = ShellText.systemBarCaption.copyWith(
-      color: accent.captionColor(),
+    final stateStyle = withTabularFigures(ShellText.systemBarValue);
+    final ratesStyle = withTabularFigures(
+      ShellText.systemBarCaption.copyWith(color: accent.captionColor()),
     );
+    // The localized state vocabulary bounds the identity: SSIDs longer than
+    // the widest state label ellipsize, and switching SSIDs never resizes the
+    // pill. The tooltip and semantics keep the full SSID.
+    final identitySamples = <String>[
+      stateText,
+      for (final state in NetworkPillState.values)
+        networkStateLabel(l10n, state),
+    ];
+    final identityExtent = vertical
+        ? math.min(
+            reservedTextWidth(context, identitySamples, stateStyle),
+            NetworkPill.verticalIdentityExtent,
+          )
+        : null;
+    final ratesSamples = <String>[
+      ?ratesText,
+      for (final rate in _rateWidthSamples)
+        l10n.networkRatesCompact(rate, rate),
+    ];
+    final identity = StableWidthText(
+      text: stateText,
+      samples: identitySamples,
+      style: stateStyle,
+      extent: identityExtent,
+    );
+    final rates = StableWidthText(
+      text: ratesText ?? '',
+      samples: ratesSamples,
+      style: ratesStyle,
+    );
+    // A side strip reserves the rates extent without painting an empty line,
+    // so a link transition changes neither the width nor the height.
+    final verticalExtent = vertical
+        ? math.max(
+            identityExtent ?? 0.0,
+            showRates
+                ? reservedTextWidth(context, ratesSamples, ratesStyle)
+                : 0.0,
+          )
+        : 0.0;
     final label = Semantics(
       label: stateText,
       value: ratesText ?? networkLinkLabel(l10n, sample.link),
       child: ExcludeSemantics(
         child: vertical
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 72),
-                    child: Text(
-                      stateText,
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      style: stateStyle,
-                    ),
-                  ),
-                  if (ratesText != null)
-                    Text(
-                      ratesText,
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      style: ratesStyle,
-                    ),
-                ],
+            ? SizedBox(
+                width: verticalExtent,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    identity,
+                    if (ratesText != null) rates,
+                  ],
+                ),
               )
             : Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 180),
-                    child: Text(
-                      stateText,
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      style: stateStyle,
-                    ),
-                  ),
-                  if (ratesText != null) ...[
+                  // Flexible so a strip narrower than both reserves shrinks
+                  // the cells instead of overflowing the pill.
+                  Flexible(child: identity),
+                  if (showRates) ...[
                     const SizedBox(width: 8),
-                    Text(
-                      ratesText,
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      style: ratesStyle,
-                    ),
+                    Flexible(child: rates),
                   ],
                 ],
               ),
