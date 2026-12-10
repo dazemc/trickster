@@ -148,7 +148,11 @@ the capability the pills paint a translucent gradient and no native effect.
 The registry stays alive: removing the manager destroys every strip, overlay,
 and settings effect, drops the proxy, and announces `blurChanged` false; a
 re-advertised manager rebinds and re-announces support so Dart re-sends its
-cached regions.
+cached regions. The settings toplevel sets its RGBA visual and requests the
+effect as soon as its Wayland surface exists; it does not gate that setup on
+the one-shot capability probe, because the probe can return before the
+manager's `capabilities` event. Without a manager or compositor support the
+apply call no-ops.
 
 **Seat idle.** Native binds every advertised `wl_seat` at version 1 and
 creates one inhibitor-aware `ext-idle-notify-v1` notification per seat with a
@@ -206,6 +210,43 @@ model stops needing it.
 
 **Gap.** River and COSMIC are layer-shell hosts, not implemented workspace
 backends. Do not describe them as supported rails.
+
+## Apps
+
+**Current.** The `apps` module reuses the same compositor backends as
+`workspaces` for window identity, focus, close, and workspace moves, and reads
+freedesktop desktop entries from the XDG `applications` roots for pins and
+launcher metadata. `ModuleScope` builds one `WorkspaceMonitor` and shares it
+between `WorkspacesBloc` and `WindowsBloc`: `start` is idempotent, and the
+host — not either bloc — disposes it. Pins are `AppPin` entries (`desktop_id`
+plus a cached name, icon, and `wm_class`) in `apps.pins`; the bar's overlay
+menu and the settings pin editor write the same list through the settings
+document. Icons resolve through the XDG icon roots using deterministic
+theme-path probes before the recursive scan (that scan's 20,000-entity budget
+can exhaust before `hicolor` on a large theme set), with a window-class
+fallback for unmatched entries, and decode through `PipArtworkCache`. The
+settings editor loads the catalog once when its panel opens and filters in
+memory; already-pinned desktop ids are excluded from its candidates.
+
+## Logging
+
+**Current.** Both processes install a process-wide `RuntimeLog` before CLI
+parsing, binding, or config load, and the native runner installs a `g_log`
+writer plus a Wayland client log handler at the top of `main.cc`. Both write
+the same append-only file, one `O_APPEND` record per line, so neither
+truncates the other: `TRICKSTER_LOG_FILE`, then
+`$XDG_STATE_HOME/trickster/trickster.log`, then
+`$HOME/.local/state/trickster/trickster.log`, with
+`$XDG_RUNTIME_DIR/trickster.log` and `/tmp/trickster.log` as fallbacks before
+stderr. Each file caps at 1 MiB with one `.1` backup; rotation happens before
+an append that would cross the cap. Dart routes `FlutterError`,
+`PlatformDispatcher.onError`, zone errors, and explicit `logError`/`logWarn`
+sites through it; native routes GLib/GTK/Wayland records. Records are tagged
+`[bar]`, `[settings]`, or `[native]`, and one startup INFO line names the
+chosen path. The logger is intentionally alive until process exit and owns no
+subscription, timer, or D-Bus name. Debug/profile transcripts still go to
+stderr through `TricksterObserver`; release writes only state changes and
+errors.
 
 ## Transport
 
