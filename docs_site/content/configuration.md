@@ -29,6 +29,10 @@ Parsed by the Dart bootstrap at startup. Packaged template, `backup=`-preserved.
 
 Process environment wins over the file for the same key.
 
+### Runtime log
+
+The bar and the settings window share one append-only log for errors and state changes. Set `TRICKSTER_LOG_FILE` in the process environment to choose the file (it is not read from `session.conf`); otherwise it is `$XDG_STATE_HOME/trickster/trickster.log`, then `$HOME/.local/state/trickster/trickster.log`. An unwritable location falls back to `$XDG_RUNTIME_DIR/trickster.log`, then `$TMPDIR/trickster.log`, then stderr. Each file caps at 1 MiB and rotates to one `.1` backup; every record is a single append, and the first startup line names the file in use.
+
 ### Bar placement — `~/.config/trickster/outputs.conf`
 
 Every process resolves the same outputs document, highest precedence first: `--config PATH`, the process `TRICKSTER_OUTPUT_CONFIG`, the same key in `session.conf`, then the XDG default. The bar and the settings window share that resolution; the bar menu forwards the bar's override, and `--config` is not required for the settings window to find a custom path. Relative paths become absolute and `.`/`..` segments collapse; symbolic links are left unresolved so watcher events still compare equal.
@@ -150,6 +154,11 @@ with an active layout) and falls back to the settings process environment.
   `workspaces.image_by_workspace` (workspace name to file; an entry whose
   workspace no longer exists is ignored), and
   `workspaces.tint_svg` (bool; recolor SVG artwork with the accent).
+- `apps.pins` (ordered list) — pinned launchers, each storing its
+  `desktop_id`, a cached `name` and `icon`, and its `wm_class`. A pin stays
+  readable when its desktop file disappears; clicking it launches the app or
+  focuses an open window. The Apps options inspector adds, removes, and
+  reorders pins and searches installed desktop entries by name or desktop id.
 - `clock.format` (`locale`, `24h`, or `12h`, default `locale`) — force the
   clock's hour cycle instead of following the locale's preference;
   `clock.show_date` (bool, default `true`), `clock.show_seconds` (bool;
