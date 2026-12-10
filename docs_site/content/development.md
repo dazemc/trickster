@@ -12,7 +12,9 @@ flutter run -d linux          # Wayland session with layer-shell support
 flutter build linux --release # production AOT
 ```
 
-A first build needs network (pubspec + Flutter SDK); later builds reuse the cache. Keep the tree `flutter analyze`-clean. Widget tests cover layout math, config parse/round-trip, settings revision retry, and module state mapping.
+A first build needs network (pubspec + Flutter SDK); later builds reuse the cache. The project toolchain is Flutter 3.50.2 / Dart 3.14.2. Keep the tree `flutter analyze`-clean. Widget tests cover layout math, config parse/round-trip, settings revision retry, and module state mapping.
+
+Release builds tree-shake the Lucide icon font. After adding a glyph, run `flutter clean` before `flutter build linux --release`; without it the previous font subset may be reused and the new glyph ships blank. Fresh checkouts are unaffected.
 
 ## Documentation site
 
