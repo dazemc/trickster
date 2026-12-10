@@ -30,22 +30,24 @@ The 60 Hz ceiling below is a property of the whole process, not of a monitor.
 
 ## Refresh ceiling and provenance
 
-**Current.** Flutter 3.50.1's Linux GTK embedder has no vsync callback. The
-engine ticks on a fixed 60 Hz `VsyncWaiterFallback` and never reads the
-output's refresh rate. The current host is 3840×2160 at 164.991 Hz, scale 2,
-and the bar still presents at the fallback cadence. There is no per-output
-frame scheduling, no >60 fps claim, no VRR, and no presentation feedback.
+**Current.** The tree builds on Flutter 3.50.2 / Dart 3.14.2 (engine
+`243fd89367`). Flutter's Linux GTK embedder has no vsync callback. The engine
+ticks on a fixed 60 Hz `VsyncWaiterFallback` and never reads the output's
+refresh rate. The current host is 3840×2160 at 164.991 Hz, scale 2, and the
+bar still presents at the fallback cadence. There is no per-output frame
+scheduling, no >60 fps claim, no VRR, and no presentation feedback.
 
 Upstream watch: `flutter/flutter#191245`, `#183703`, and `#196776`. The GTK
 parent-redraw fix `#195287` is merged on `master` and labeled for stable
-cherry-pick, but it is not in 3.50.1; adopt it at the first stable that carries
-it. `#196776` (display-refresh vsync) is an open, unmerged pull request. Do not
+cherry-pick, but it was not in 3.50.1; re-check it on each stable.
+`#196776` (display-refresh vsync) is an open, unmerged pull request. Do not
 fork, patch, or pin a patched engine. App-side rebuild and raster cost is still
-ours to fix.
+ours to fix. 3.50.2 carried the Linux subsurface synchronization/locking fix
+and the Dart AOT pattern-switch crash fix.
 
 The 3.50 subsurface renderer also carries open hide/show and resize risks:
 `#196862` (black window after hide/show), `#196529` (startup freeze), and
-`#196663` (second-resize deadlock). Exercise those paths on 3.50.1 before
+`#196663` (second-resize deadlock). Exercise those paths on 3.50.2 before
 trusting them; do not patch speculatively.
 
 **Aspiration.** A future Flutter stable may expose compositor frame timing.
@@ -215,9 +217,19 @@ re-apply it, creates the effect object once, and commits the surface so
 region-only changes apply without a new frame.
 
 Overlay surfaces never take the native effect; an effect on a hidden overlay
-black-screens it. Confirmed 2026-11-20 on the Hyprland 0.56 session:
-`trickster --check` still reports `blur: not advertised (translucent fill)`,
-so the fallback path is active. A compositor blur setting alone is not proof;
+black-screens it.
+
+**Settings toplevel (2026-12-09).** The settings window gated its whole
+RGBA/app-paintable/realize/apply setup on one `trickster_probe_blur()` call.
+That probe returned before the manager's capabilities event, so the toplevel
+stayed opaque and never requested the effect, even though Hyprland 0.57
+advertised blur. The fix makes the Wayland RGBA/apply setup unconditional
+(apply still no-ops without manager or compositor), and the probe now
+dispatches until capabilities arrive. The deployed batch reports
+`blur: ext-background-effect blur capability advertised` from
+`trickster --check`; the bar path is unchanged. The earlier 2026-11-20
+`blur: not advertised` line was that one-roundtrip probe, not proof the host
+lacked the capability. A compositor blur setting alone is still not proof;
 re-check after a compositor or Flutter update.
 
 ## Idle and sampling cadence
@@ -270,6 +282,22 @@ Rules that follow from the table:
 - MPRIS keeps its D-Bus signal subscriptions and selected player in its worker
   isolate while the seat is idle; only the 60 s recovery scan stops, and
   resume runs one scan before restoring the cadence.
+
+**Current — one wall-clock edge for the 1 Hz samplers.** CPU, RAM,
+temperature, network, brightness, and GPU/VRAM share
+`lib/src/services/sample_clock.dart`, which aligns each sampler's first
+periodic tick to one wall-clock boundary so their emissions share one vsync.
+Immediate start/resume samples, pause, `resumePrime`, generation, idle gating,
+and dedup are unchanged; the once-a-minute clock fade stays the only idle
+frame source.
+
+**Recorded baseline (2026-12-10, deployed batch).** Bar pid 1322545, 14
+modules, 1920x32 strip at scale 2, blur configured, Firefox fullscreen; one
+60 s `/proc` sample unless stated. Idle 0.050% of one core; seat-active 1.283%;
+PSS 238 MB, RSS 407 MB, HWM 414 MB, 0 swap. Before phase alignment the same
+seat-active regime measured ~2.8%, with independent 1 Hz emissions each
+costing one 4–6 ms frame; true idle measured 0.067–0.138%, entirely the
+minute fade. These are observations of one scenario, not a budget.
 
 ## Event-driven service contracts
 
@@ -324,6 +352,16 @@ invalidates the entry and dispose frees the table. Dart probes idle once with a
 1 s timeout before `runWidget`. The entrance animation starts with the first
 pills.
 
+**Current — startup thickness guard and first-frame watchdog.** A strip's
+layer surface starts 1 px wide, so the first Dart layout used to resize the
+`FlView` to 3840x200; every zone overgrew, text wrapped, and the strip asked
+for needed+10 px. Native now drops `surfaceThickness` requests until the
+measured axis is configured, removing that tall transient on every launch. A
+3 s first-frame watchdog logs an unpresented strip once instead of leaving it
+silent; in a clean cold start it emits nothing. The remaining invisible-strip
+risk is tracked in `.llm/suggestions.md` as the 3.50 subsurface presentation
+race.
+
 **Current reload.** `_apply` reconciles native outputs on the first apply and
 whenever `OutputsConfig` changed; a settings-only reload applies blocs without
 calling `outputs()`. Disruptive edge/thickness/layer/keyboard changes still
@@ -342,11 +380,13 @@ the settings config watcher accepts only `settings.json`/`outputs.conf` paths
 or an atomic-replace destination, so `.tmp`/`.prev` events do not schedule a
 reload.
 
-Flutter 3.50.1 emits a cursor-theme warning and `Timed out waiting for
-subsurface frame` lines at startup. They are upstream and benign; the 2×2
-view is the empty bootstrap. The timeout costs about 100 ms per view and can
-also mark a real resize stall, so never suppress the message. Re-check on the
-next stable.
+Flutter 3.50's embedder emits a cursor-theme warning, `Timed out waiting for
+subsurface frame` lines, and a non-fatal shader-context fallback at startup.
+They are upstream and benign; the 2×2/2×64 views are the empty bootstrap. The
+timeout costs about 100 ms per view and can also mark a real resize stall, so
+never suppress the message. The deployed 3.50.2 cold start showed only the
+known 2×2/2×64 timeouts and the shader fallback: zero 3840x200/232 lines, zero
+watchdog lines, zero ERROR/FATAL. Re-check on the next stable.
 
 **Shutdown.** Dispose every watcher, control server, overlay bloc, timer,
 subscription, D-Bus client, IPC socket, and native surface in the scope that
@@ -366,14 +406,20 @@ Do not publish a shutdown RSS or latency budget from a single run.
 engine only while open. Release builds are AOT; debug/profile engine artifacts
 must not ship.
 
-Bundle observations (current release):
+Bundle observations:
 
-- bundle ~28.4 MiB;
-- `libapp.so` ~7.46 MB;
-- engine ~17.45 MB;
+- clean release bundle after the dependency upgrade and compile-time tree
+  shaking: 27,555,054 B (30,708,178 B before, −10.27%; delta derived from the
+  two recorded bundle sizes);
+- the deployed batch, which also carries the native startup guard:
+  27,588,022 B on disk, `libapp.so` 8,422,360 B (installed payload
+  `ecfde5eb…`);
 - JetBrains Mono Medium + Bold 551,688 B;
-- used Lucide subset 5,828 B, but six unused variable-weight fonts total
-  3,160,400 B. **Gap.**
+- Lucide font assets 13,244 B (six variable weights plus the icon font), down
+  from six unused variable-weight fonts totalling 3,160,400 B.
+  `LucideIcons.forceCompileTimeTreeShaking()` holds one glyph per weight so the
+  release tree shaker subsets all seven; without it the fonts ship whole.
+  Adding a glyph still requires a clean release build.
 
 Caps:
 
@@ -458,6 +504,28 @@ working buffer freed after the accent is committed.
 
 ## Logging
 
+**Current — persistent runtime log.** Both processes install a logger before
+CLI parsing, binding, or config load, so a startup failure can never be lost
+with stderr. One file receives Dart records and native GLib/GTK/Wayland
+records:
+
+- path: `TRICKSTER_LOG_FILE` from the process environment, else
+  `$XDG_STATE_HOME/trickster/trickster.log`, else
+  `$HOME/.local/state/trickster/trickster.log`. The key is not read from
+  `session.conf`;
+- fallbacks: `$XDG_RUNTIME_DIR/trickster.log`, then
+  `$TMPDIR|/tmp/trickster.log`, then stderr. A failed path or write never
+  drops the record; stderr already has it;
+- 1 MiB cap per file with one `.1` backup, rotated before an append that
+  would cross it. Each record is one `O_APPEND` write, so the bar and settings
+  process never truncate or interleave each other's lines;
+- records are UTC-stamped and tagged `[bar]`, `[settings]`, or `[native]`;
+  one INFO line at real startup names the chosen file (or `stderr only`);
+- Dart captures `FlutterError`, `PlatformDispatcher.onError`, and zone errors
+  through `installRuntimeErrorHandlers`; native installs a `g_log` writer and
+  a Wayland client log handler in `runner/trickster_log.cc`. The GLib writer
+  never recurses through `g_log` and keeps stderr as an additional sink.
+
 Release logs only state changes and errors. Debug/profile builds trace every
 bloc event, transition, error, and lifecycle through `TricksterObserver`. No
 per-frame or per-sample logging.
@@ -492,7 +560,7 @@ same scenario and keep the numbers with their provenance.
 | One bar process, engine, UI isolate, raster thread | Current | Native runner; single `fl_view_new(project)` bootstrap |
 | Multiple FlViews share one frame budget | Current | Bootstrap + per-output strips + overlays |
 | Settings is a separate process/engine | Current | `--settings` path |
-| 60 Hz fixed engine fallback, no output refresh read | Current | Flutter 3.50.1 GTK embedder; upstream refs |
+| 60 Hz fixed engine fallback, no output refresh read | Current | Flutter 3.50.2 GTK embedder; upstream refs |
 | No per-output scheduling, VRR, or >60 fps | Current | No native vsync/presentation path |
 | 220/60 ms entrance, 72/168/80 ms lens, no springs | Current | Motion constants and controllers |
 | Reduced motion zeroes every timed transition | Current | `Motion.duration`, entrance dependency gate, settings `MediaQuery.fromView`; reduced-motion widget tests |
@@ -505,7 +573,7 @@ same scenario and keep the numbers with their provenance.
 | Battery/OpenCode idle gating | Current | `SeatIdleBloc` + sampler `start(paused:)`/`pause`/`resume` |
 | MPRIS recovery idle gate | Current | `MediaPlayerService.pauseRecovery`/`resumeRecovery` + `SeatIdleBloc`; signals stay live |
 | MPRIS worker crash recovery | Current | `MediaPlayerWorkerProxy`; 1 s→30 s capped single-flight respawn, paused-start replay, unavailable on failure |
-| Blur capability-gated, per-pill region | Current | Runner + `BlurRegionController`; not active on host |
+| Blur capability-gated, per-pill region | Current | Runner + `BlurRegionController`; settings RGBA/apply unconditional; host advertises the capability |
 | Blur region cache | Current | `(bounds, radius)` rows, dirty/structural flush; unchanged bounds do not rebuild |
 | Tray 64/256/8 MiB caps plus 4096 px/4.2 MP raster, known-property retention, digest equality | Current | `_StatusNotifierLimits`, `_decodeIconFile`, `retainStatusNotifierItemProperties`, `SystemTrayIconPixmap` |
 | Wallpaper caps plus external 64 px thumbnail for oversized sources | Current | `readWallpaperSource`, `WallpaperSourceLimits`, `ProcessWallpaperThumbnailer`; 269 MB GIF → `#636ea6`, VmHWM 167,452 kB |
@@ -515,8 +583,13 @@ same scenario and keep the numbers with their provenance.
 | Settings watcher ignores temp/prev events | Current | `isEditedDocumentEvent`; atomic-replace destination accepted |
 | Same-slot drag previews do not emit | Current | `ModulesBloc.lastPointer` outside reactive state |
 | Connector lookup cached per monitor | Current | `connector_cache`; add/remove invalidation, dispose free |
-| Bundle ~28.4 MiB, fonts as measured | Current | Current release bundle |
-| Unused Lucide weight fonts | Gap | Six variable fonts, 3,160,400 B |
+| 1 Hz samplers share one wall-clock tick | Current | `sample_clock.dart` across CPU/RAM/temperature/network/brightness/GPU; 11 tests |
+| Startup thickness guard and 3 s first-frame watchdog | Current | Native ignores thickness before the measured axis; clean cold start has zero 3840x200 lines and zero watchdog lines |
+| Settings glass requests the effect independently of the probe | Current | `my_application.cc` unconditional RGBA/apply; probe dispatches until capabilities; `--check` reports advertised |
+| Persistent runtime log for both processes | Current | `logging.dart` + `runner/trickster_log.cc`; 1 MiB + `.1`, XDG state path, runtime/tmp/stderr fallbacks, one `O_APPEND` write per record |
+| Clean release bundle 27,555,054 B; deployed batch 27,588,022 B | Current | Dependency-upgrade bundle; deployed `libapp.so` 8,422,360 B |
+| Lucide fonts tree-shaken | Current | 13,244 B after `forceCompileTimeTreeShaking`; six unused weights were 3,160,400 B |
+| Seat-active CPU 1.283%, idle 0.050% | Current | One 60 s sample, pid 1322545, 14 modules, PSS 238 MB, 0 swap; scenario, not a budget |
 | `!strip` with runner-only strip | Current | Arch PKGBUILDs |
 | Memory budget | Unknown | One snapshot only; do not publish |
 
