@@ -78,6 +78,54 @@ WallpaperAccentEvent? wallpaperAccentEventFor(
   return null;
 }
 
+/// The two documents the settings application and the bar both edit.
+enum ConfigDocument { settings, outputs }
+
+/// The live documents a burst of config-directory events touched.
+///
+/// [ConfigWatcher] hands over every event path that passed the include filter
+/// (a rename destination included), so the comparison is exact after
+/// [normalizeConfigPath]: a relative override, a `./` spelling, or a
+/// `dir/../dir` path still names the document, while a `.tmp`, `.prev`, or
+/// lock neighbour and unrelated files never do.
+Set<ConfigDocument> changedConfigDocuments(
+  Iterable<String> changedPaths,
+  ConfigPaths config,
+) {
+  final settings = normalizeConfigPath(config.settings);
+  final outputs = normalizeConfigPath(config.outputs);
+  final documents = <ConfigDocument>{};
+  for (final path in changedPaths) {
+    final normalized = normalizeConfigPath(path);
+    if (normalized == settings) {
+      documents.add(ConfigDocument.settings);
+    } else if (normalized == outputs) {
+      documents.add(ConfigDocument.outputs);
+    }
+  }
+  return documents;
+}
+
+/// Queues one reload event per document a save actually touched.
+///
+/// Reloading both documents on every event re-read the other one over the
+/// control socket, and with a settings draft open an outputs-only event also
+/// raised the false "settings changed elsewhere" banner. Dispatching by path
+/// keeps the bar's reload path untouched and the banner honest.
+void dispatchConfigDocumentEvents(
+  Iterable<String> changedPaths,
+  ConfigPaths config,
+  void Function(SettingsAppEvent event) add,
+) {
+  final documents = changedConfigDocuments(changedPaths, config);
+  if (documents.contains(ConfigDocument.settings)) {
+    add(const SettingsAppDocumentChanged());
+  }
+  if (documents.contains(ConfigDocument.outputs)) {
+    add(const SettingsAppOutputsChanged());
+  }
+}
+
 /// Root of the settings application: the same binary in settings mode, its
 /// own process and engine, one plain window, no strip surfaces, no bar blocs.
 ///
@@ -123,13 +171,11 @@ class _TricksterSettingsAppState extends State<TricksterSettingsApp>
         ConfigWatcher(
           directory: directory,
           include: include,
-          onChanged: () {
-            // The watcher reports a directory, not the file. Refresh both
-            // documents; each handler preserves an unsaved local draft.
-            _bloc
-              ..add(const SettingsAppDocumentChanged())
-              ..add(const SettingsAppOutputsChanged());
-          },
+          // The event path, not the directory, decides what to re-read: one
+          // save reloads only the document it wrote, and each handler still
+          // preserves an unsaved local draft.
+          onPathsChanged: (paths) =>
+              dispatchConfigDocumentEvents(paths, _paths, _bloc.add),
         )..start(),
     ];
     _wallpaperAccent = WallpaperAccentBloc(

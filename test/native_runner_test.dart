@@ -226,6 +226,53 @@ void main() {
     expect(dispose, contains('self->blur_registry = nullptr;'));
   });
 
+  test('the settings window is sized from the monitor work area', () {
+    final show = _functionBody(source, 'static void trickster_settings_show');
+    expect(
+      show,
+      contains('trickster_settings_size_from_workarea(window);'),
+      reason: 'the toplevel size must come from the host geometry',
+    );
+    expect(
+      show,
+      isNot(contains('gtk_window_set_default_size(window, 980, 720)')),
+      reason: 'a fixed 980x720 request overflows a 900x600 work area',
+    );
+
+    final size = _functionBody(
+      source,
+      'static void trickster_settings_size_from_workarea',
+    );
+    expect(size, contains('gdk_monitor_get_workarea(monitor, &workarea)'));
+    expect(
+      size,
+      contains('monitor = gdk_display_get_primary_monitor(display);'),
+    );
+    expect(size, contains('monitor = gdk_display_get_monitor(display, 0);'));
+    expect(size, contains('trickster_settings_extent(kSettingsDefaultWidth'));
+    expect(size, contains('trickster_settings_extent(kSettingsDefaultHeight'));
+    expect(size, contains('kSettingsMinWidth'));
+    expect(size, contains('kSettingsMinHeight'));
+    expect(
+      _count(size, 'gtk_window_set_default_size(window, width, height)'),
+      1,
+    );
+    expect(
+      size,
+      contains('gtk_widget_set_size_request(GTK_WIDGET(window), floor_width'),
+      reason: 'the minimum the user can shrink to is bounded too',
+    );
+
+    final clamp = _functionBody(source, 'static int trickster_settings_extent');
+    expect(
+      clamp,
+      contains('if (available <= 0)'),
+      reason: 'a host without geometry keeps the historical default',
+    );
+    expect(clamp, contains('return preferred;'));
+    expect(clamp, contains('wanted > available ? available : wanted'));
+  });
+
   test('the blur probe dispatches until the capabilities event arrives', () {
     final probe = _functionBody(source, 'static gboolean trickster_probe_blur');
     expect(
@@ -237,8 +284,10 @@ void main() {
     expect(_count(probe, 'wl_display_roundtrip(wl)'), 1);
     expect(
       probe,
-      contains('if (self->blur_manager == nullptr || '
-          'self->blur_capabilities_received)'),
+      contains(
+        'if (self->blur_manager == nullptr || '
+        'self->blur_capabilities_received)',
+      ),
       reason: 'the first roundtrip must always run, then stop when settled',
     );
     expect(probe, contains('if (wl_display_roundtrip(wl) < 0)'));
@@ -262,7 +311,9 @@ void main() {
     );
     expect(
       handler,
-      contains('gtk_widget_get_allocated_width(GTK_WIDGET(surface->window)) <= 1'),
+      contains(
+        'gtk_widget_get_allocated_width(GTK_WIDGET(surface->window)) <= 1',
+      ),
       reason: 'a horizontal strip is 1 px wide before the layer configure',
     );
     expect(
@@ -273,7 +324,9 @@ void main() {
       reason: 'a vertical strip is 1 px tall before the layer configure',
     );
     expect(handler, contains('if (gtk_layer_is_supported() &&'));
-    final guard = handler.indexOf('allocated_width(GTK_WIDGET(surface->window))');
+    final guard = handler.indexOf(
+      'allocated_width(GTK_WIDGET(surface->window))',
+    );
     final apply = handler.indexOf('surface->thickness = (gint)thickness;');
     expect(guard, isNonNegative);
     expect(apply, isNonNegative);
@@ -329,9 +382,8 @@ void main() {
   group('runtime log sink', () {
     final mainSource = File('linux/runner/main.cc').readAsStringSync();
     final logSource = File('linux/runner/trickster_log.cc').readAsStringSync();
-    final headerSource = File(
-      'linux/runner/trickster_log.h',
-    ).readAsStringSync();
+    final headerSource = File('linux/runner/trickster_log.h')
+        .readAsStringSync();
     final cmake = File('linux/runner/CMakeLists.txt').readAsStringSync();
 
     test('installs before the application is created', () {

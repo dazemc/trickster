@@ -237,6 +237,68 @@ void main() {
     }
   });
 
+  test(
+    'the path callback reports the live document of an atomic replace',
+    () async {
+      final harness = _WatchHarness();
+      final bursts = <Set<String>>[];
+      final watcher = ConfigWatcher(
+        directory: directory,
+        debounce: const Duration(milliseconds: 20),
+        include: (event) =>
+            event.path.endsWith('outputs.conf') ||
+            (event is FileSystemMoveEvent &&
+                event.destination?.endsWith('outputs.conf') == true),
+        onPathsChanged: bursts.add,
+        watch: harness.open,
+      );
+      try {
+        watcher.start();
+        final live = '${directory.path}/outputs.conf';
+        final temporary = '$live.tmp.7';
+        harness.current
+          ..add(FileSystemCreateEvent(temporary, false))
+          ..add(FileSystemMoveEvent(temporary, false, live))
+          ..add(FileSystemCreateEvent('$live.prev', false));
+        await _waitFor(() => bursts.isNotEmpty);
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+
+        // One dispatch for the burst, naming the temp source and the live
+        // destination the rename landed on. The `.prev` snapshot is filtered.
+        expect(bursts, hasLength(1));
+        expect(bursts.single, <String>{temporary, live});
+      } finally {
+        await watcher.dispose();
+        await harness.close();
+      }
+    },
+  );
+
+  test('the path callback replaces the argument-less one', () async {
+    final harness = _WatchHarness();
+    var plain = 0;
+    final bursts = <Set<String>>[];
+    final watcher = ConfigWatcher(
+      directory: directory,
+      debounce: const Duration(milliseconds: 10),
+      onChanged: () => plain += 1,
+      onPathsChanged: bursts.add,
+      watch: harness.open,
+    );
+    try {
+      watcher.start();
+      final live = '${directory.path}/settings.json';
+      harness.current.add(FileSystemCreateEvent(live, false));
+      await _waitFor(() => bursts.isNotEmpty);
+
+      expect(bursts.single, <String>{live});
+      expect(plain, 0);
+    } finally {
+      await watcher.dispose();
+      await harness.close();
+    }
+  });
+
   test('dispose cancels a pending restart', () async {
     final harness = _WatchHarness();
     final watcher = ConfigWatcher(

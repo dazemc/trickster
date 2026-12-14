@@ -1630,12 +1630,79 @@ static gboolean trickster_window_draw_cb(GtkWidget* widget, cairo_t* cr,
   return FALSE;
 }
 
+// Preferred settings toplevel size when the host reports no monitor geometry,
+// and the smallest content area the settings page still lays out at.
+static const int kSettingsDefaultWidth = 980;
+static const int kSettingsDefaultHeight = 720;
+static const int kSettingsMinWidth = 640;
+static const int kSettingsMinHeight = 480;
+// Space kept free around the toplevel: the compositor's decorations live in
+// it, so a full work area never turns into an oversized request.
+static const int kSettingsWorkAreaMargin = 48;
+
+// Clamps one toplevel extent: the preferred size grows to the minimum when it
+// is smaller, and never exceeds what the work area leaves after the margin.
+// A non-positive available extent means "no geometry"; the preferred value is
+// then the honest default.
+static int trickster_settings_extent(int preferred, int minimum,
+                                     int available) {
+  if (available <= 0) {
+    return preferred;
+  }
+  const int wanted = preferred < minimum ? minimum : preferred;
+  return wanted > available ? available : wanted;
+}
+
+// Sizes the settings window from the host's work area (panels/docks already
+// excluded) so a 900x600 desktop does not get a toplevel larger than the
+// screen. The floor is bounded by the same work area, so a tiny monitor still
+// gets a window that fits instead of one forced past the screen edge.
+static void trickster_settings_size_from_workarea(GtkWindow* window) {
+  int width = kSettingsDefaultWidth;
+  int height = kSettingsDefaultHeight;
+  int floor_width = kSettingsMinWidth;
+  int floor_height = kSettingsMinHeight;
+  GdkDisplay* display = gdk_display_get_default();
+  GdkMonitor* monitor = nullptr;
+  if (display != nullptr) {
+    monitor = gdk_display_get_primary_monitor(display);
+    if (monitor == nullptr) {
+      monitor = gdk_display_get_monitor(display, 0);
+    }
+  }
+  GdkRectangle workarea = {0, 0, 0, 0};
+  if (monitor != nullptr) {
+    gdk_monitor_get_workarea(monitor, &workarea);
+  }
+  if (workarea.width > 0 && workarea.height > 0) {
+    const int available_width = workarea.width - kSettingsWorkAreaMargin;
+    const int available_height = workarea.height - kSettingsWorkAreaMargin;
+    width =
+        trickster_settings_extent(kSettingsDefaultWidth, kSettingsMinWidth,
+                                  available_width);
+    height =
+        trickster_settings_extent(kSettingsDefaultHeight, kSettingsMinHeight,
+                                  available_height);
+    if (available_width > 0) {
+      floor_width = available_width < kSettingsMinWidth ? available_width
+                                                        : kSettingsMinWidth;
+    }
+    if (available_height > 0) {
+      floor_height = available_height < kSettingsMinHeight
+                         ? available_height
+                         : kSettingsMinHeight;
+    }
+  }
+  gtk_window_set_default_size(window, width, height);
+  gtk_widget_set_size_request(GTK_WIDGET(window), floor_width, floor_height);
+}
+
 static void trickster_settings_show(MyApplication* self,
                                     FlDartProject* project) {
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(self)));
   gtk_window_set_title(window, "Trickster Settings");
-  gtk_window_set_default_size(window, 980, 720);
+  trickster_settings_size_from_workarea(window);
   g_signal_connect(window, "destroy", G_CALLBACK(trickster_settings_destroy_cb),
                    self);
   g_signal_connect(window, "delete-event",

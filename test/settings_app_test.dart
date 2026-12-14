@@ -1905,6 +1905,81 @@ void main() {
     },
   );
 
+  test('a valid outputs document loads without a diagnostic', () async {
+    final outputs = File('${directory.path}/outputs.conf')
+      ..writeAsStringSync('system_bar=bottom,40\n');
+    final bloc = await _bloc(file);
+    addTearDown(bloc.close);
+
+    expect(outputs.readAsStringSync(), contains('bottom'));
+    expect(bloc.outputs.side, SystemBarSide.bottom);
+    expect(bloc.outputs.thickness, 40);
+    expect(bloc.outputsError, isNull);
+  });
+
+  test('a missing outputs document is a fresh install, not an error', () async {
+    final bloc = await _bloc(file);
+    addTearDown(bloc.close);
+
+    expect(File('${directory.path}/outputs.conf').existsSync(), isFalse);
+    expect(bloc.outputs, const OutputsConfig());
+    expect(bloc.outputsError, isNull);
+  });
+
+  test('the comment-only outputs seed means defaults, not an error', () async {
+    File('${directory.path}/outputs.conf')
+        .writeAsStringSync('# Trickster output configuration\n');
+    final bloc = await _bloc(file);
+    addTearDown(bloc.close);
+
+    expect(bloc.outputs, const OutputsConfig());
+    expect(bloc.outputsError, isNull);
+  });
+
+  test(
+    'a torn outputs document surfaces the default-placement fallback',
+    () async {
+      File('${directory.path}/outputs.conf')
+          .writeAsStringSync('system_bar=nonsense\n');
+      final bloc = await _bloc(file);
+      addTearDown(bloc.close);
+
+      expect(bloc.outputs, const OutputsConfig());
+      expect(bloc.outputsError, contains('outputs.conf'));
+      expect(bloc.outputsError, contains('default placement'));
+    },
+  );
+
+  test(
+    'a torn outputs document with a good snapshot loads the snapshot',
+    () async {
+      final outputs = File('${directory.path}/outputs.conf')
+        ..writeAsStringSync('system_bar=nonsense\n');
+      File('${outputs.path}.prev').writeAsStringSync('system_bar=bottom,40\n');
+      final bloc = await _bloc(file);
+      addTearDown(bloc.close);
+
+      expect(bloc.outputs.side, SystemBarSide.bottom);
+      expect(bloc.outputs.thickness, 40);
+      expect(bloc.outputsError, isNull);
+    },
+  );
+
+  test('an external outputs change surfaces a malformed document', () async {
+    final bloc = await _bloc(file);
+    addTearDown(bloc.close);
+    expect(bloc.outputsError, isNull);
+
+    File('${directory.path}/outputs.conf')
+        .writeAsStringSync('system_bar=bogus\n');
+    bloc.add(const SettingsAppOutputsChanged());
+    final failed = await bloc.stream.firstWhere(
+      (state) => state.outputsError != null,
+    );
+    expect(failed.outputsError, contains('default placement'));
+    expect(failed.outputs, const OutputsConfig());
+  });
+
   testWidgets('drag preview follows the hovered half of the row', (
     tester,
   ) async {
@@ -3451,6 +3526,76 @@ void main() {
     expect(output.height, 1440);
     expect(output.scale, 2);
     expect(decoded.usingSocket, isTrue);
+  });
+
+  test('settings app state round-trips its error fields', () {
+    const state = SettingsAppState(
+      error: 'settings failed',
+      outputsError: 'outputs failed',
+      loaded: true,
+      usingSocket: true,
+    );
+    final json = jsonDecode(jsonEncode(state.toJson())) as Map<String, dynamic>;
+    final decoded = SettingsAppState.fromJson(json);
+
+    expect(decoded.error, 'settings failed');
+    expect(decoded.outputsError, 'outputs failed');
+    expect(decoded.settings, state.settings);
+    expect(decoded.outputs, state.outputs);
+    expect(decoded.loaded, isTrue);
+    expect(decoded.usingSocket, isTrue);
+
+    // An absent field stays absent instead of becoming a diagnostic.
+    expect(SettingsAppState.fromJson(<String, dynamic>{}).error, isNull);
+    expect(SettingsAppState.fromJson(<String, dynamic>{}).outputsError, isNull);
+  });
+
+  test('settings app state decodes malformed scalars without throwing', () {
+    final decoded = SettingsAppState.fromJson(<String, dynamic>{
+      'error': 42,
+      'outputs_error': <String>['not', 'a', 'string'],
+      'outputs': 'system_bar=nonsense\n',
+      'available_outputs': [
+        {
+          'name': 'eDP-1',
+          'view_id': 'seven',
+          'x': null,
+          'y': '0',
+          'width': double.infinity,
+          'height': 1080.0,
+          'scale': 99,
+        },
+      ],
+      'busy': true,
+      'loaded': true,
+      'using_socket': true,
+    });
+
+    expect(decoded.error, contains('error is not a string'));
+    expect(decoded.outputsError, contains('outputs_error is not a string'));
+    expect(decoded.outputsError, contains('malformed outputs document'));
+    expect(decoded.outputs, const OutputsConfig());
+
+    final output = decoded.availableOutputs.single;
+    expect(output.name, 'eDP-1');
+    expect(output.viewId, -1);
+    expect(output.x, 0);
+    expect(output.y, 0);
+    expect(output.width, 0);
+    expect(output.height, 1080);
+    expect(output.scale, 8);
+    expect(decoded.busy, isTrue);
+    expect(decoded.loaded, isTrue);
+    expect(decoded.usingSocket, isTrue);
+  });
+
+  test('settings app state keeps a non-document outputs value visible', () {
+    final decoded = SettingsAppState.fromJson(<String, dynamic>{
+      'outputs': <String, dynamic>{'side': 'top'},
+    });
+
+    expect(decoded.outputs, const OutputsConfig());
+    expect(decoded.outputsError, contains('outputs is not a document'));
   });
 
   test('an external document change reloads the settings', () async {

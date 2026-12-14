@@ -276,6 +276,84 @@ void main() {
     });
   });
 
+  group('settings save dispatch', () {
+    late ConfigPaths paths;
+
+    setUp(() {
+      paths = ConfigPaths(
+        configHome: '${home.path}/config',
+        outputOverride: '${home.path}/override/custom-outputs.conf',
+      );
+    });
+
+    /// The bloc events one watcher burst queues, in order.
+    List<SettingsAppEvent> dispatch(Iterable<String> changed) {
+      final events = <SettingsAppEvent>[];
+      dispatchConfigDocumentEvents(changed, paths, events.add);
+      return events;
+    }
+
+    test('a settings save reloads only the settings document', () {
+      final events = dispatch([paths.settings]);
+
+      expect(events, hasLength(1));
+      expect(events.single, isA<SettingsAppDocumentChanged>());
+    });
+
+    test('an outputs save reloads only the outputs document', () {
+      final events = dispatch([paths.outputs]);
+
+      expect(events, hasLength(1));
+      expect(events.single, isA<SettingsAppOutputsChanged>());
+    });
+
+    test('an atomic replace is classified by its destination', () {
+      final settings = dispatch(['${paths.settings}.tmp.31', paths.settings]);
+      expect(settings, hasLength(1));
+      expect(settings.single, isA<SettingsAppDocumentChanged>());
+
+      final outputs = dispatch(['${paths.outputs}.tmp.32', paths.outputs]);
+      expect(outputs, hasLength(1));
+      expect(outputs.single, isA<SettingsAppOutputsChanged>());
+    });
+
+    test('a save of both documents still reloads both', () {
+      final events = dispatch([paths.settings, paths.outputs]);
+
+      expect(events, hasLength(2));
+      expect(events.first, isA<SettingsAppDocumentChanged>());
+      expect(events.last, isA<SettingsAppOutputsChanged>());
+    });
+
+    test('temp, snapshot, and lock neighbours never reload anything', () {
+      expect(
+        dispatch([
+          '${paths.settings}.tmp.33',
+          '${paths.settings}.prev',
+          '${paths.settings}.lock',
+          '${paths.outputs}.prev',
+          '${paths.outputs}.tmp.34',
+          '${paths.root}/other.conf',
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('document kinds follow the live paths, not the default names', () {
+      expect(changedConfigDocuments([paths.settings], paths), {
+        ConfigDocument.settings,
+      });
+      expect(changedConfigDocuments([paths.outputs], paths), {
+        ConfigDocument.outputs,
+      });
+      expect(
+        changedConfigDocuments(['${paths.root}/outputs.conf'], paths),
+        isEmpty,
+        reason: 'the override moved the live outputs document elsewhere',
+      );
+    });
+  });
+
   test('the settings bloc file transports use the resolved paths', () async {
     final paths = ConfigPaths(
       configHome: '${home.path}/config',

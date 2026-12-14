@@ -34,25 +34,42 @@ bool Function(FileSystemEvent) configDocumentFilter({
   };
 }
 
-/// Watches [directory] and coalesces bursts of changes into one [onChanged].
+/// Watches [directory] and coalesces bursts of changes into one callback.
 ///
-/// A watch stream that errors or closes is replaced with a fresh subscription
-/// after a capped backoff, so a compositor-side or filesystem-side watcher
-/// failure cannot silently end live reload. [dispose] is terminal.
+/// The callback is argument-less ([onChanged]) or path-aware
+/// ([onPathsChanged], which receives the event paths and rename destinations
+/// that passed [include]). A watch stream that errors or closes is replaced
+/// with a fresh subscription after a capped backoff, so a compositor-side or
+/// filesystem-side watcher failure cannot silently end live reload. [dispose]
+/// is terminal.
 class ConfigWatcher {
   ConfigWatcher({
     required this.directory,
-    required this.onChanged,
+    this.onChanged,
+    this.onPathsChanged,
     this.debounce = const Duration(milliseconds: 200),
     this.retryDelay = const Duration(milliseconds: 500),
     this.retryDelayMax = const Duration(seconds: 5),
     this.include,
     @visibleForTesting Stream<FileSystemEvent> Function(Directory)? watch,
-  }) : _watch = watch ?? _watchDirectory,
+  }) : assert(
+         onChanged != null || onPathsChanged != null,
+         'a watcher without a callback cannot report a change',
+       ),
+       _watch = watch ?? _watchDirectory,
        _nextRetryDelay = retryDelay;
 
   final Directory directory;
-  final void Function() onChanged;
+
+  /// Argument-less change callback. Ignored when [onPathsChanged] is set.
+  final void Function()? onChanged;
+
+  /// Path-aware change callback: receives the event paths (including a rename
+  /// destination) that matched [include] during the debounce window, so a
+  /// caller that edits several documents in one directory can reload only the
+  /// ones that changed. Setting it replaces [onChanged].
+  final void Function(Set<String> paths)? onPathsChanged;
+
   final Duration debounce;
 
   /// Optional event filter. Events that do not pass never start the debounce
@@ -74,6 +91,9 @@ class ConfigWatcher {
   Duration _nextRetryDelay;
   var _generation = 0;
   var _disposed = false;
+
+  /// Event paths collected since the last dispatch, for [onPathsChanged].
+  Set<String>? _pendingPaths;
 
   static Stream<FileSystemEvent> _watchDirectory(Directory directory) =>
       directory.watch();
@@ -106,7 +126,7 @@ class ConfigWatcher {
       subscription = _watch(directory).listen(
         (event) {
           if (include?.call(event) ?? true) {
-            _handleEvent(generation);
+            _handleEvent(event, generation);
           }
         },
         onError: (Object _) => _handleDrop(generation),
@@ -137,17 +157,31 @@ class ConfigWatcher {
     }
   }
 
-  void _handleEvent(int generation) {
+  void _handleEvent(FileSystemEvent event, int generation) {
     if (_disposed || generation != _generation) {
       return;
     }
     // A live watch proves the retry path recovered; the next failure starts
     // the backoff from the base delay again.
     _nextRetryDelay = retryDelay;
+    final paths = _pendingPaths ??= <String>{};
+    paths.add(event.path);
+    // Atomic replace reports the temporary source with the live document as
+    // the destination, so the destination is the path that changed.
+    if (event is FileSystemMoveEvent && event.destination != null) {
+      paths.add(event.destination!);
+    }
     _timer?.cancel();
     _timer = Timer(debounce, () {
       _timer = null;
-      onChanged();
+      final changed = _pendingPaths ?? const <String>{};
+      _pendingPaths = null;
+      final pathsChanged = onPathsChanged;
+      if (pathsChanged != null) {
+        pathsChanged(changed);
+      } else {
+        onChanged?.call();
+      }
     });
   }
 
@@ -180,6 +214,7 @@ class ConfigWatcher {
     _generation += 1;
     _timer?.cancel();
     _timer = null;
+    _pendingPaths = null;
     _restart?.cancel();
     _restart = null;
     final subscription = _subscription;

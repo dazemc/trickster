@@ -181,36 +181,92 @@ class SettingsAppState extends Equatable {
       throw const FormatException('settings app state must be an object');
     }
     final settings = json['settings'];
-    final outputs = json['outputs'];
     final available = json['available_outputs'];
+    final error = _optionalString(json['error'], 'error');
+    var outputsError = _optionalString(json['outputs_error'], 'outputs_error');
+    final decodedOutputs = _decodeOutputs(json['outputs']);
+    final outputsFailure = decodedOutputs.error;
+    if (outputsFailure != null) {
+      outputsError = outputsError == null
+          ? outputsFailure
+          : '$outputsError; $outputsFailure';
+    }
     return SettingsAppState(
       settings: settings is Map<String, dynamic>
           ? BarSettings.fromJson(settings)
           : const BarSettings(),
-      outputs: outputs is String
-          ? OutputsConfig.parse(outputs)
-          : const OutputsConfig(),
+      outputs: decodedOutputs.config,
       availableOutputs: available is List
           ? [
               for (final output in available)
                 if (output is Map<String, dynamic>)
                   LayerOutput(
                     name: '${output['name']}',
-                    viewId: (output['view_id'] as num?)?.toInt() ?? -1,
-                    x: (output['x'] as num?)?.toInt() ?? 0,
-                    y: (output['y'] as num?)?.toInt() ?? 0,
-                    width: (output['width'] as num?)?.toInt() ?? 0,
-                    height: (output['height'] as num?)?.toInt() ?? 0,
-                    scale: (output['scale'] as num?)?.toInt().clamp(1, 8) ?? 1,
+                    viewId: _optionalInt(output['view_id']) ?? -1,
+                    x: _optionalInt(output['x']) ?? 0,
+                    y: _optionalInt(output['y']) ?? 0,
+                    width: _optionalInt(output['width']) ?? 0,
+                    height: _optionalInt(output['height']) ?? 0,
+                    scale: (_optionalInt(output['scale']) ?? 1).clamp(1, 8),
                   ),
             ]
           : const <LayerOutput>[],
       busy: json['busy'] == true,
       loaded: json['loaded'] == true,
-      error: json['error'] as String?,
-      outputsError: json['outputs_error'] as String?,
+      error: error,
+      outputsError: outputsError,
       usingSocket: json['using_socket'] == true,
     );
+  }
+
+  /// Decodes an optional string without throwing.
+  ///
+  /// This state is also the reply `tricksterctl status` and later embedders
+  /// read, so a non-string scalar from a foreign producer must not take the
+  /// caller down. The malformed field still reports itself instead of being
+  /// dropped: the value becomes a visible diagnostic in the same field.
+  static String? _optionalString(Object? value, String field) {
+    if (value == null) {
+      return null;
+    }
+    if (value is String) {
+      return value;
+    }
+    return 'malformed settings app state: $field is not a string';
+  }
+
+  /// Decodes an optional integer without throwing; a missing, non-numeric, or
+  /// non-finite scalar falls back to the caller's sentinel.
+  static int? _optionalInt(Object? value) {
+    if (value is int) {
+      return value;
+    }
+    if (value is double && value.isFinite) {
+      return value.toInt();
+    }
+    return null;
+  }
+
+  /// Decodes the outputs document without throwing. A malformed document
+  /// keeps the defaults and reports why, rather than losing the whole state.
+  static ({OutputsConfig config, String? error}) _decodeOutputs(Object? value) {
+    if (value == null) {
+      return (config: const OutputsConfig(), error: null);
+    }
+    if (value is! String) {
+      return (
+        config: const OutputsConfig(),
+        error: 'malformed settings app state: outputs is not a document',
+      );
+    }
+    try {
+      return (config: OutputsConfig.parse(value), error: null);
+    } on FormatException catch (parseError) {
+      return (
+        config: const OutputsConfig(),
+        error: 'malformed outputs document: ${parseError.message}',
+      );
+    }
   }
 }
 
@@ -329,6 +385,52 @@ class SettingsAppBloc extends Bloc<SettingsAppEvent, SettingsAppState> {
   /// Whether the displays page owns an unsaved outputs preview.
   bool get hasPendingOutputs => _outputsDraft;
 
+  /// The diagnostic to show when a file-backed outputs read silently replaced
+  /// an unusable `outputs.conf` with the canonical defaults.
+  ///
+  /// [FileOutputsTransport.read] recovers from a torn live document by falling
+  /// back to `.prev`, then to the defaults, so placement never resets while a
+  /// good snapshot exists. Falling all the way back is right, but hiding it
+  /// makes a torn file look like a deliberate reset; the load and reload paths
+  /// surface it through `outputsError`. A missing document is a fresh install
+  /// and a parseable one (including the shipped comment-only seed, which means
+  /// "defaults") is deliberate, so neither is an error. A socket answer is the
+  /// bar's own document and never touches this path.
+  String? _outputsDocumentError() {
+    if (_outputsTransport.usingSocket) {
+      return null;
+    }
+    final transport = _outputsTransport.file;
+    if (transport is! FileOutputsTransport) {
+      return null;
+    }
+    var present = false;
+    for (final candidate in <File>[
+      transport.file,
+      File('${transport.file.path}.prev'),
+    ]) {
+      if (!candidate.existsSync()) {
+        continue;
+      }
+      present = true;
+      final String document;
+      try {
+        document = candidate.readAsStringSync();
+      } on Object {
+        // Unreadable: the snapshot may still be the usable document.
+        continue;
+      }
+      if (FileOutputsTransport.isParseableDocument(document)) {
+        return null;
+      }
+    }
+    if (!present) {
+      return null;
+    }
+    return 'outputs.conf is unreadable or malformed; '
+        'showing the default placement';
+  }
+
   /// Reads the document without emitting it over the current draft; used by
   /// the close drain to rebase edits made during the flush.
   Future<BarSettings> readLatest() async {
@@ -369,7 +471,7 @@ class SettingsAppBloc extends Bloc<SettingsAppEvent, SettingsAppState> {
         busy: false,
         loaded: true,
         error: error,
-        outputsError: outputsError,
+        outputsError: outputsError ?? _outputsDocumentError(),
         usingSocket: _settingsTransport.usingSocket,
       ),
     );
@@ -495,7 +597,9 @@ class SettingsAppBloc extends Bloc<SettingsAppEvent, SettingsAppState> {
     }
     try {
       final outputs = OutputsConfig.parse(await _outputsTransport.read());
-      emit(state.copyWith(outputs: outputs, outputsError: null));
+      emit(
+        state.copyWith(outputs: outputs, outputsError: _outputsDocumentError()),
+      );
     } on Object {
       // Transient read failure: keep the current outputs.
     }
