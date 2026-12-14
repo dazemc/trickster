@@ -277,7 +277,10 @@ the reverse). The bar never crashes over config.
   still takes effect without waiting for a file event; the watcher covers file
   fallback and hand edits.
 - **Disruptive keys** (edge, layer, thickness, keyboard, output set) destroy
-  and recreate only the affected layer surfaces.
+  and recreate only the affected layer surfaces. Recreates are serialized: a
+  disruptive reload that arrives during a recreate replaces the pending config
+  and runs once after it, so two quick edits cannot interleave surface
+  destroy/configure.
 - A settings-only reload does not enumerate outputs: `shouldReconcileOutputs`
   keeps native `outputs()` to the first apply or an outputs document change.
 
@@ -292,7 +295,9 @@ the reverse). The bar never crashes over config.
   parse error separately from the recovered placement.
 - `trickster --version`, `--config PATH`, `--edge SIDE`.
 - `trickster --settings` runs the settings application: separate process,
-  separate engine, no strip surfaces.
+  separate engine, no strip surfaces. Settings mode registers as
+  `org.trickster.settings`; a second launch presents the live window and exits,
+  so only one settings engine exists. The bar stays non-unique.
 - `tricksterctl status|reload|version` speaks one JSON request/reply line over
   `$XDG_RUNTIME_DIR/trickster/control.sock`.
 - The control client times out after 2 s. The server probes a live socket

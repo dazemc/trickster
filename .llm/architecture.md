@@ -63,13 +63,24 @@ strip. Strips are the only surfaces that may receive the native backdrop
 effect.
 
 **Overlays.** Tray menus, tray tooltips, the clock calendar, and the volume
-slider each get an independent, transient `fl_view_new_for_engine(engine)` view
-on its own fullscreen layer-shell surface. A surface is anchored to the edge
-opposite the strip so the strip band remains clickable. It stays hidden until
-its Dart session is ready, so no default frame is shown. Menus take exclusive
-keyboard and the full input region; tooltips take no keyboard and an empty
-input region, so hovering one cannot steal the pointer. Overlays never take
-the native blur effect: an effect on a hidden overlay black-screens it.
+slider each get an independent `fl_view_new_for_engine(engine)` view on its own
+fullscreen layer-shell surface. A surface is anchored to the edge opposite the
+strip so the strip band remains clickable. It stays hidden until its Dart
+session is ready, so no default frame is shown. Menus take exclusive keyboard
+and the full input region; tooltips take no keyboard and an empty input region,
+so hovering one cannot steal the pointer. Overlays never take the native blur
+effect: an effect on a hidden overlay black-screens it.
+
+**Overlay lifetime.** An overlay surface is hidden, never destroyed: destroying
+one finalizes its FlView and this engine releases renderer GL objects without a
+current context, so libepoxy aborts (cores 3642484 and 3657022, inside
+`tooltipClose`; `menuClose` shares the path). Native keeps one hidden menu
+surface per (output, edge, `MenuSurfaceKind`) and one hidden tooltip per (output,
+edge), returning the same view id on the next open. `MenuSurfaceKind` is
+required so a view id never migrates between overlay blocs, and precedence
+depends on that. Monitor removal destroys only that output's overlays. The cost
+is up to five retained menu views plus one tooltip per output, tracked as a
+memory risk in `performance.md`.
 
 **Overlay coordination.** One app-owned `OverlayCoordinator` arbitrates the
 four overlay blocs. Tray menu, calendar, and volume slider are modal: at most
@@ -83,7 +94,9 @@ retained-view clears release the claim.
 **Settings.** The settings process creates its window with
 `fl_view_new(project)`, registers plugins on that view, and builds one `View`
 for the single reported view. It has no bootstrap surface, no strips, and no
-bar engine.
+bar engine. Settings mode registers as `org.trickster.settings` (the bar stays
+`G_APPLICATION_NON_UNIQUE`); a second `--settings` launch activates the live
+window and exits instead of starting another engine.
 
 ## Surface reconciliation
 
@@ -321,9 +334,9 @@ first callback constructs no config watcher or control server, so dispose owns
 only resources that actually exist.
 
 A service may be shared, but its dispose path must still be owned by the bloc
-or scope that created it. The native runner owns resources Dart cannot see;
-the overlay lifecycle gap above shows what happens when that ownership is not
-paired.
+or scope that created it. The native runner owns resources Dart cannot see:
+overlay surfaces are retained for reuse, and removing a monitor destroys only
+that output's overlays.
 
 A module `*Stopped` event is terminal for its bloc: the bloc marks itself
 stopped, cancels its snapshots subscription, and disposes its

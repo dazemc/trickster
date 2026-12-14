@@ -280,10 +280,12 @@ with an active layout) and falls back to the settings process environment.
 
 Right-clicking an empty part of the strip opens a small panel anchored at
 that edge. Its **Trickster Settings** entry launches the same executable as a
-separate `--settings` process and detaches it, so the bar keeps running. When
-the bar has an outputs override (`--config PATH`, `TRICKSTER_OUTPUT_CONFIG`, or
-`session.conf`), the menu forwards that resolved path, so the settings window
-edits the same `outputs.conf` the bar read.
+separate `--settings` process and detaches it, so the bar keeps running. That
+process registers as the single settings application: if a settings window is
+already open, the new launch presents it and exits instead of starting a second
+engine. When the bar has an outputs override (`--config PATH`,
+`TRICKSTER_OUTPUT_CONFIG`, or `session.conf`), the menu forwards that resolved
+path, so the settings window edits the same `outputs.conf` the bar read.
 
 Pills keep their own secondary-click behavior: media cycles its mode, tray
 icons open their D-Bus menu, and a press that lands on a module never reaches
