@@ -39,10 +39,11 @@ Nothing in this file authorizes performance work.
 - **Hidden overlays stay resident; this engine cannot destroy a FlView.**
   `menuClose`/`tooltipClose` hide and reuse one surface per (output, edge, kind);
   destroying the view finalizes it with no current GL context and libepoxy
-  aborts (cores 3642484/3657022). Up to five menu views plus one tooltip per
-  output stay resident — unmeasured, ~33 MB each at 4K/scale2 — so measure the
-  cost, then coalesce kinds or restore destroy-on-close once upstream fixes
-  FlView teardown.
+  aborts (cores 3642484/3657022). Measured cost of opening all five menu kinds
+  once on one 4K/scale-2 monitor: **+32 MB RSS / +37 MB PSS total (~6 MB per
+  kind)**; hidden surfaces release their buffers on unmap. Re-measure with a
+  second monitor or with repeated opens before adding kinds; coalesce kinds or
+  restore destroy-on-close once upstream fixes FlView teardown.
 
 - **`pickImageFile` runs a nested GTK main loop.** `gtk_dialog_run` makes the
   settings process re-entrant while the chooser is open. Keep it modal and
