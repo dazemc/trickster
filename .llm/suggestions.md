@@ -36,10 +36,13 @@ Nothing in this file authorizes performance work.
   `outputs.conf=hidden` and overlays on map/unmap. Exercise both on 3.50.1;
   fix by destroy/recreate if it reproduces, never speculatively.
 
-- **MPRIS controls are dropped while the worker respawns.** The proxy returns
-  immediately when no command port exists, so a play/pause/next/previous
-  pressed during the 1–30 s backoff is lost. Consider a bounded one-shot
-  retry or disabling the controls while unavailable.
+- **Hidden overlays stay resident; this engine cannot destroy a FlView.**
+  `menuClose`/`tooltipClose` hide and reuse one surface per (output, edge, kind);
+  destroying the view finalizes it with no current GL context and libepoxy
+  aborts (cores 3642484/3657022). Up to five menu views plus one tooltip per
+  output stay resident — unmeasured, ~33 MB each at 4K/scale2 — so measure the
+  cost, then coalesce kinds or restore destroy-on-close once upstream fixes
+  FlView teardown.
 
 - **`pickImageFile` runs a nested GTK main loop.** `gtk_dialog_run` makes the
   settings process re-entrant while the chooser is open. Keep it modal and
@@ -51,23 +54,11 @@ Nothing in this file authorizes performance work.
   is set. Do not patch speculatively: reproduce a stale strip on output
   removal first, then guard the fix for older installed libraries.
 
-- **Settings launches have no single-instance guard and fail silently.**
-  `BarMenuBloc._onSettingsSelected` ignores the `false` from
-  `launchTricksterSettings`, and every selection starts another detached
-  process, so two windows can race the revision line with no feedback on
-  failure. Reuse the running window and surface a failed start.
-
 - **The settings output list only loads at startup.**
   `SettingsAppBloc._onLoad` reads `_layerShell.outputs()` once and no resume,
   focus, or metrics path refreshes `availableOutputs`; a monitor plugged in
   while the window is open gets no displays row or appearance chip until
   reopen. Probe on focus/resume or expose a refresh.
-
-- **Overlapping disruptive reloads can recreate surfaces concurrently.**
-  `_apply` starts `unawaited(_recreateSurfaces(loaded))` with no in-flight
-  guard, so two quick edge/thickness/layer reloads can interleave destroy and
-  configure and map the same strip twice. Serialize or coalesce the recreate
-  path like `_reconcileOutputs`.
 
 ## Performance and refresh
 
