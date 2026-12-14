@@ -265,9 +265,13 @@ a corrupt `settings.json` does not postpone a valid `outputs.conf` change (or
 the reverse). The bar never crashes over config.
 
 - **Hot keys** (accent, module list/order, clock format, thresholds) rebuild
-  providers. The settings application watches the same roots and reloads both
-  settings and outputs, while an unsaved outputs preview owns the displays page
-  until its save lands.
+  providers. The settings application watches the same roots and dispatches by
+  the event path: a settings save emits only `SettingsAppDocumentChanged` and
+  an outputs write only `SettingsAppOutputsChanged`, compared after
+  `normalizeConfigPath`, so one save no longer re-reads the other document and
+  an outputs-only event no longer raises the "settings changed elsewhere"
+  banner over an unsaved settings draft. An unsaved outputs preview still owns
+  the displays page until its save lands.
 - A settings-app `outputs.write` over the control socket applies immediately
   through the bar's reload path, so an override outside a watched directory
   still takes effect without waiting for a file event; the watcher covers file

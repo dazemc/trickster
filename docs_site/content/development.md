@@ -12,7 +12,7 @@ flutter run -d linux          # Wayland session with layer-shell support
 flutter build linux --release # production AOT
 ```
 
-A first build needs network (pubspec + Flutter SDK); later builds reuse the cache. The project toolchain is Flutter 3.50.2 / Dart 3.14.2. Keep the tree `flutter analyze`-clean. Widget tests cover layout math, config parse/round-trip, settings revision retry, and module state mapping.
+A first build needs network (pubspec + Flutter SDK); later builds reuse the cache. The project toolchain is pinned in `.flutter-version`: Flutter master commit `7913026acf` (3.52.0-1.0.pre-37, Dart 3.15.0), which carries upstream fix #198295 (it removes the platform OpenGL context). Build and test with an SDK built from that commit until Flutter 3.53 or later ships the fix; stable 3.50.2 still has #198260, which leaves the strip blank on NVIDIA under plain EGL. Keep the tree `flutter analyze`-clean. Widget tests cover layout math, config parse/round-trip, settings revision retry, and module state mapping.
 
 Release builds tree-shake the Lucide icon font. After adding a glyph, run `flutter clean` before `flutter build linux --release`; without it the previous font subset may be reused and the new glyph ships blank. Fresh checkouts are unaffected.
 

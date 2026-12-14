@@ -30,25 +30,57 @@ The 60 Hz ceiling below is a property of the whole process, not of a monitor.
 
 ## Refresh ceiling and provenance
 
-**Current.** The tree builds on Flutter 3.50.2 / Dart 3.14.2 (engine
-`243fd89367`). Flutter's Linux GTK embedder has no vsync callback. The engine
-ticks on a fixed 60 Hz `VsyncWaiterFallback` and never reads the output's
-refresh rate. The current host is 3840×2160 at 164.991 Hz, scale 2, and the
-bar still presents at the fallback cadence. There is no per-output frame
-scheduling, no >60 fps claim, no VRR, and no presentation feedback.
+**Current.** The tree builds on the pinned upstream Flutter master commit
+`7913026acf`, recorded in `.flutter-version` and built from an unmodified SDK at
+`/home/daze/.local/opt/flutter-master` (3.52.0-1.0.pre-37, Dart 3.15, engine
+`03ccc9a1`). The global SDK at `/home/daze/.local/opt/flutter` stays 3.50.2 for
+other projects and is untouched by this repository. The pin is a pre-release
+commit, not a patched engine, and holds until Flutter 3.53 or later ships
+upstream fix `#198295`. Flutter's Linux GTK embedder still has no vsync
+callback. The engine ticks on a fixed 60 Hz `VsyncWaiterFallback` and never
+reads the output's refresh rate. The current host is 3840×2160 at 164.991 Hz,
+scale 2, and the bar still presents at the fallback cadence. There is no
+per-output frame scheduling, no >60 fps claim, no VRR, and no presentation
+feedback.
 
 Upstream watch: `flutter/flutter#191245`, `#183703`, and `#196776`. The GTK
 parent-redraw fix `#195287` is merged on `master` and labeled for stable
 cherry-pick, but it was not in 3.50.1; re-check it on each stable.
 `#196776` (display-refresh vsync) is an open, unmerged pull request. Do not
-fork, patch, or pin a patched engine. App-side rebuild and raster cost is still
-ours to fix. 3.50.2 carried the Linux subsurface synchronization/locking fix
-and the Dart AOT pattern-switch crash fix.
+fork, patch, or vendor an engine: the pin is an unmodified upstream commit, not
+a patched build. App-side rebuild and raster cost is still ours to fix. 3.50.2
+carried the Linux subsurface synchronization/locking fix and the Dart AOT
+pattern-switch crash fix; the pinned master also carries `#198295` (merged as
+`7913026acf`), which removes the platform OpenGL context that made every FlView
+after the first black under plain NVIDIA EGL.
 
-The 3.50 subsurface renderer also carries open hide/show and resize risks:
+The 3.50 series — the toolchain this tree used until the pin — carries open
+hide/show and resize risks:
 `#196862` (black window after hide/show), `#196529` (startup freeze), and
-`#196663` (second-resize deadlock). Exercise those paths on 3.50.2 before
-trusting them; do not patch speculatively.
+`#196663` (second-resize deadlock). Exercise those paths on the pinned engine
+before trusting them; they are unretested above 3.50.2 and must not be patched
+speculatively.
+
+**Recorded runtime proof (2026-12-14, pinned master, plain NVIDIA EGL).** The
+installed bar runs from `/usr/lib/trickster` with **no** EGL/GL/Mesa variables
+in its environment, so this is the normal launch path, not the Mesa workaround.
+Proof from the install and launch: `libapp.so` `40047e68…` 8,438,824 B and
+`libflutter_linux_gtk.so` `4a5038f3…` match the bundle; bar pid `3577707`;
+layer `trickster` 1920×32 alpha 1 on HDMI-A-2 (3840×2160 at scale 2); the
+control socket answers ok with 14 modules; a grim strip of 3840×64 device
+pixels measured 3302 bright / 2161 very-bright pixels; `trickster --check`
+exits 0 with blur advertised; the log since launch carries only the known
+`2x2`/`2x64` subsurface timeouts — zero `Failed to setup compositor shaders`,
+zero ERROR/FATAL. 3.50.2 under the same plain-EGL launch had 0 very-bright
+pixels and logged the shader failure. Re-read only (2026-12-14T03:56Z): the
+same pid alive at 414,084 kB RSS, zero EGL/GL/Mesa environment entries, control
+status ok with the same 14 modules.
+
+**Unproven.** Post-resume rendering and post-reboot autostart on the pinned
+engine have not been exercised. Autostart still execs `trickster`, which now
+resolves to the pinned build, so a reboot should restore the fixed path — but
+"should" is not a measurement, and the 3.50 post-resume presentation loss
+(`suggestions.md`) has no known status above 3.50.2.
 
 **Aspiration.** A future Flutter stable may expose compositor frame timing.
 Until then, a motion that "looks 165 Hz" is a 60 Hz animation with less work,
@@ -380,13 +412,16 @@ the settings config watcher accepts only `settings.json`/`outputs.conf` paths
 or an atomic-replace destination, so `.tmp`/`.prev` events do not schedule a
 reload.
 
-Flutter 3.50's embedder emits a cursor-theme warning, `Timed out waiting for
+Flutter 3.50's embedder emitted a cursor-theme warning, `Timed out waiting for
 subsurface frame` lines, and a non-fatal shader-context fallback at startup.
-They are upstream and benign; the 2×2/2×64 views are the empty bootstrap. The
-timeout costs about 100 ms per view and can also mark a real resize stall, so
-never suppress the message. The deployed 3.50.2 cold start showed only the
-known 2×2/2×64 timeouts and the shader fallback: zero 3840x200/232 lines, zero
-watchdog lines, zero ERROR/FATAL. Re-check on the next stable.
+The pinned master still emits the timeouts but no longer the shader fallback:
+its normal launch creates no platform GL context at all. The 2×2/2×64 views are
+the empty bootstrap. The timeout costs about 100 ms per view and can also mark a
+real resize stall, so never suppress the message. The deployed 3.50.2 cold start
+showed only the known 2×2/2×64 timeouts and the shader fallback; the pinned
+master cold start (2026-12-14, pid 3577707, no EGL env) showed the same two
+timeouts, no shader fallback, zero 3840x200/232 lines, zero watchdog lines, and
+zero ERROR/FATAL. Re-check on the next toolchain change.
 
 **Shutdown.** Dispose every watcher, control server, overlay bloc, timer,
 subscription, D-Bus client, IPC socket, and native surface in the scope that
@@ -560,7 +595,10 @@ same scenario and keep the numbers with their provenance.
 | One bar process, engine, UI isolate, raster thread | Current | Native runner; single `fl_view_new(project)` bootstrap |
 | Multiple FlViews share one frame budget | Current | Bootstrap + per-output strips + overlays |
 | Settings is a separate process/engine | Current | `--settings` path |
-| 60 Hz fixed engine fallback, no output refresh read | Current | Flutter 3.50.2 GTK embedder; upstream refs |
+| 60 Hz fixed engine fallback, no output refresh read | Current | Pinned Flutter 3.52.0-1.0.pre-37 GTK embedder (framework `7913026acf`, engine `03ccc9a1`); upstream refs |
+| Project toolchain is an unmodified upstream master pin | Current | `.flutter-version` `7913026acf`; SDK `/home/daze/.local/opt/flutter-master`; global 3.50.2 untouched; holds until 3.53 |
+| No-Mesa normal launch renders on NVIDIA under the pin | Current | Installed bar pid 3577707, zero EGL/GL/Mesa env, 3302/2161 bright px, zero shader failures, `--check` exit 0 |
+| Post-resume and post-reboot rendering on the pinned engine | Unknown | Not exercised; autostart execs `trickster`, which now resolves to the pinned build |
 | No per-output scheduling, VRR, or >60 fps | Current | No native vsync/presentation path |
 | 220/60 ms entrance, 72/168/80 ms lens, no springs | Current | Motion constants and controllers |
 | Reduced motion zeroes every timed transition | Current | `Motion.duration`, entrance dependency gate, settings `MediaQuery.fromView`; reduced-motion widget tests |
@@ -587,7 +625,8 @@ same scenario and keep the numbers with their provenance.
 | Startup thickness guard and 3 s first-frame watchdog | Current | Native ignores thickness before the measured axis; clean cold start has zero 3840x200 lines and zero watchdog lines |
 | Settings glass requests the effect independently of the probe | Current | `my_application.cc` unconditional RGBA/apply; probe dispatches until capabilities; `--check` reports advertised |
 | Persistent runtime log for both processes | Current | `logging.dart` + `runner/trickster_log.cc`; 1 MiB + `.1`, XDG state path, runtime/tmp/stderr fallbacks, one `O_APPEND` write per record |
-| Clean release bundle 27,555,054 B; deployed batch 27,588,022 B | Current | Dependency-upgrade bundle; deployed `libapp.so` 8,422,360 B |
+| Clean release bundle 27,555,054 B; deployed 3.50.2 batch 27,588,022 B | Current | Dependency-upgrade bundle; 3.50.2 deployed `libapp.so` 8,422,360 B |
+| Pinned-master install payload `libapp.so` 8,438,824 B | Current | `/usr/lib/trickster/lib/libapp.so` sha256 `40047e68…`; install root 35,342,982 B including `tricksterctl` |
 | Lucide fonts tree-shaken | Current | 13,244 B after `forceCompileTimeTreeShaking`; six unused weights were 3,160,400 B |
 | Seat-active CPU 1.283%, idle 0.050% | Current | One 60 s sample, pid 1322545, 14 modules, PSS 238 MB, 0 swap; scenario, not a budget |
 | `!strip` with runner-only strip | Current | Arch PKGBUILDs |
