@@ -360,7 +360,10 @@ signals stay live. MPRIS parsing, discovery, and method calls run in its worker
 isolate; only JSON-compatible snapshots and command replies cross back. An
 isolate exit or startup failure is retried with 1 s→30 s capped backoff and
 never more than one spawn in flight; the recovery-paused start is replayed and
-a valid snapshot resets the backoff. StatusNotifier's default is the worker
+a valid snapshot resets the backoff. A play/pause/next/previous that lands
+while the command port is absent waits once for the respawned worker, bounded
+at 1 s, then sends; a second control during that wait is refused rather than
+queued, so retries never stack. StatusNotifier's default is the worker
 path: it owns the only D-Bus client and watcher objects and crosses bounded
 snapshot/menu/command payloads, while icon files stay UI-decoded. The worker
 starts only with the configured tray module's `TrayStarted`; the local service
@@ -398,7 +401,10 @@ race.
 whenever `OutputsConfig` changed; a settings-only reload applies blocs without
 calling `outputs()`. Disruptive edge/thickness/layer/keyboard changes still
 recreate surfaces, and `didChangeMetrics` continues to reconcile when the bar
-view set changes.
+view set changes. Disruptive recreates are serialized like
+`_reconcileOutputs`: a request that arrives mid-run replaces the pending config
+and runs once after the in-flight pass, so two quick reloads cannot interleave
+destroy and configure on one strip.
 
 `--check` is a cold-process preflight; a warm run measured about 372 ms. It is
 not a startup benchmark for the bar.
@@ -423,13 +429,34 @@ master cold start (2026-12-14, pid 3577707, no EGL env) showed the same two
 timeouts, no shader fallback, zero 3840x200/232 lines, zero watchdog lines, and
 zero ERROR/FATAL. Re-check on the next toolchain change.
 
+**Current — overlays are retained, and destroying an FlView aborts.** On the
+pinned master engine, finalizing an overlay's FlView releases renderer GL
+objects from the GTK thread where no context is current; libepoxy asserts and
+the process aborts (cores 3642484 and 3657022 both died inside `tooltipClose`;
+`menuClose` shared the same destroy path). `menuClose` and `tooltipClose` now
+hide instead: native keeps one hidden menu surface per (output, edge,
+`MenuSurfaceKind`) and one hidden tooltip per (output, edge), and reuses the
+view id on the next open. `menuShow` keeps the full modal input region;
+`tooltipShow` re-arms the empty click-through region because GTK makes a new
+`wl_surface` on re-map. Monitor removal destroys only that output's overlay
+surfaces; the remaining arrays free at process exit.
+
+Live proof (2026-12-14, pinned master, installed build): tooltip open/close,
+two empty-strip bar-menu open/close cycles, and two calendar cycles all left bar
+pid 3786431 alive, `coredumpctl` trickster count unchanged at 10, and no
+menu/tooltip open. Volume, tray, and apps menus were **not** exercised — the
+human revoked automated clicking — and post-reboot autostart is still
+unverified. Cost: up to five menu views plus one tooltip per output stay
+resident; a monitor-sized view is roughly 33 MB at 4K/scale 2 by arithmetic, not
+measurement. Measure RSS/PSS after one pass over every menu kind before
+accepting the retention as a budget.
+
 **Shutdown.** Dispose every watcher, control server, overlay bloc, timer,
 subscription, D-Bus client, IPC socket, and native surface in the scope that
 created it. Known gaps:
 
 - the app's post-frame startup callback has no mounted guard, so a dispose
   before the first frame can leave an orphan watcher and control server;
-- overlay surfaces have no output-removal teardown (see architecture);
 - background worker shutdown is generation-safe, but `invoke` has no
   per-request timeout.
 
@@ -629,6 +656,9 @@ same scenario and keep the numbers with their provenance.
 | Pinned-master install payload `libapp.so` 8,438,824 B | Current | `/usr/lib/trickster/lib/libapp.so` sha256 `40047e68…`; install root 35,342,982 B including `tricksterctl` |
 | Lucide fonts tree-shaken | Current | 13,244 B after `forceCompileTimeTreeShaking`; six unused weights were 3,160,400 B |
 | Seat-active CPU 1.283%, idle 0.050% | Current | One 60 s sample, pid 1322545, 14 modules, PSS 238 MB, 0 swap; scenario, not a budget |
+| Overlays hide and reuse a retained view per (output, edge, kind) | Current | `trickster_overlay_reusable`; live pid 3786431 across two bar-menu and two calendar cycles, no new cores |
+| Retained-overlay memory cost | Unknown | Up to five menu views plus one tooltip per output, unmeasured; ~33 MB per 4K/scale-2 view is arithmetic, not a measurement |
+| Settings application is single-instance | Current | `org.trickster.settings` registration; a second launch exits after presenting the live window |
 | `!strip` with runner-only strip | Current | Arch PKGBUILDs |
 | Memory budget | Unknown | One snapshot only; do not publish |
 
