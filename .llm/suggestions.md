@@ -82,12 +82,6 @@ Nothing in this file authorizes performance work.
   run on machines the settings page marks unavailable. Gate providers on the
   same predicates or seed only available modules.
 
-- **A settings-app save reloads both documents.** The watcher always adds
-  `SettingsAppDocumentChanged` and `SettingsAppOutputsChanged`, so each save
-  re-reads the other document over the socket; with a settings draft open, an
-  outputs-only event also raises the false "settings changed elsewhere" banner.
-  Dispatch by the event path.
-
 - **StatusNotifier offload is justified by measured frame-scale stalls.** One
   conforming 128² pixmap parse costs ~5.3 ms p50 on the UI isolate (256²
   ~21.8 ms, 512² ~90.5 ms, AOT), and 32×64² at 10 Hz takes 54% UI CPU. The
@@ -97,11 +91,6 @@ Nothing in this file authorizes performance work.
   tray verification remains before closing this entry.
 
 ## Correctness and verification
-
-- **The settings window still opens at 980×720.** `gtk_window_set_default_size`
-  requests a size larger than a 900×600 work area and there is no minimum size;
-  the page now reflows at 900×600, but the initial toplevel does not. Size from
-  the monitor work area or add a bounded minimum before smaller displays ship.
 
 - **Keyboard availability refreshes on config edits, not on a late backend.**
   `ModulesBloc` now re-probes after `disk.path`/`network.interface` edits and
@@ -137,12 +126,6 @@ Nothing in this file authorizes performance work.
   outputs parent reported under a different spelling never equals
   `configDocumentFilter`'s live path; file edits and the file fallback miss
   reloads (socket saves still call `reload()`). Compare canonical parents.
-
-- **Settings-app state and outputs reads hide malformed input.**
-  `SettingsAppState.fromJson` hard-casts `error`/`outputs_error`, throwing on a
-  non-string, while `FileOutputsTransport.read` returns default placement when
-  live and `.prev` are unusable without setting `outputsError`. Decode strings
-  defensively and surface the outputs parse error.
 
 ## Constitution alignment
 
