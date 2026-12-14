@@ -140,9 +140,10 @@ class VolumeSliderState extends Equatable {
 
 const _unset = Object();
 
-/// Owns the volume slider lifecycle: it opens a fullscreen overlay surface on
-/// the bar's output, hands the session to the slider view, and destroys the
-/// surface on dismissal. The bar's own surface never changes size.
+/// Owns the volume slider lifecycle: it opens (or reuses) a fullscreen overlay
+/// surface on the bar's output, hands the session to the slider view, and hides
+/// the surface on dismissal so its view id can be reused. The bar's own surface
+/// never changes size.
 class VolumeSliderBloc extends Bloc<VolumeSliderEvent, VolumeSliderState> {
   VolumeSliderBloc({required this._layerShell, this._coordinator})
     : super(const VolumeSliderState()) {
@@ -189,6 +190,7 @@ class VolumeSliderBloc extends Bloc<VolumeSliderEvent, VolumeSliderState> {
     final viewId = await _layerShell.openMenuSurface(
       barViewId: event.barViewId,
       side: event.side.name,
+      kind: MenuSurfaceKind.volumeSlider,
     );
     if (viewId == null || generation != _generation) {
       if (viewId != null) {

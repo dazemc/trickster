@@ -69,6 +69,7 @@ class _FakeLayerShell extends LayerShell {
   Future<int?> openMenuSurface({
     required int barViewId,
     required String side,
+    required MenuSurfaceKind kind,
   }) async {
     opened.add(barViewId);
     if (failOpen) {

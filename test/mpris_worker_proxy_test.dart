@@ -76,6 +76,7 @@ class _Harness {
       requestTimeout: const Duration(milliseconds: 500),
       retryDelay: retryDelay,
       retryDelayMax: retryDelayMax,
+      controlRetryWindow: const Duration(milliseconds: 300),
     );
   }
 
@@ -297,6 +298,91 @@ void main() {
     await controlled;
   });
 
+  test(
+    'a control issued during respawn is delivered once the worker returns',
+    () async {
+      final harness = _Harness(
+        retryDelay: const Duration(milliseconds: 10),
+        retryDelayMax: const Duration(milliseconds: 40),
+      );
+      addTearDown(harness.proxy.dispose);
+      await harness.start();
+
+      harness.worker._exits.add(<Object?>[0, 'exit']);
+      // The command port is gone for the whole backoff; the click waits.
+      final delivered = harness.proxy.sendControl(
+        MediaPlayerWorkerOperation.next,
+      );
+      await _waitUntil(() => harness.spawns == 2);
+      final second = harness.worker;
+      await _waitUntil(() => second.sent.length >= 2);
+      for (final command in second.sent.toList()) {
+        second._events.add(<Object?>[command[0], true, null]);
+      }
+
+      expect(await delivered, isTrue);
+      expect(
+        second.sent
+            .where(
+              (command) => command[1] == MediaPlayerWorkerOperation.next.index,
+            )
+            .length,
+        1,
+        reason: 'the retry must send the control exactly once',
+      );
+    },
+  );
+
+  test('a second control during the backoff is refused, not queued', () async {
+    final harness = _Harness(
+      retryDelay: const Duration(milliseconds: 10),
+      retryDelayMax: const Duration(milliseconds: 40),
+    );
+    addTearDown(harness.proxy.dispose);
+    await harness.start();
+
+    harness.worker._exits.add(<Object?>[0, 'exit']);
+    final first = harness.proxy.sendControl(MediaPlayerWorkerOperation.next);
+    final second = await harness.proxy.sendControl(
+      MediaPlayerWorkerOperation.previous,
+    );
+    expect(second, isFalse);
+
+    await _waitUntil(() => harness.spawns == 2);
+    final respawned = harness.worker;
+    await _waitUntil(() => respawned.sent.length >= 2);
+    for (final command in respawned.sent.toList()) {
+      respawned._events.add(<Object?>[command[0], true, null]);
+    }
+    expect(await first, isTrue);
+    expect(
+      respawned.sent
+          .where(
+            (command) =>
+                command[1] == MediaPlayerWorkerOperation.previous.index,
+          )
+          .length,
+      0,
+      reason: 'only the first waiting control may reach the new worker',
+    );
+  });
+
+  test('a persistent failure returns false without throwing', () async {
+    final proxy = MediaPlayerWorkerProxy(
+      spawner: () async => throw StateError('worker never starts'),
+      retryDelay: const Duration(seconds: 5),
+      retryDelayMax: const Duration(seconds: 5),
+      controlRetryWindow: const Duration(milliseconds: 40),
+    );
+    addTearDown(proxy.dispose);
+    await proxy.start();
+
+    expect(
+      await proxy.sendControl(MediaPlayerWorkerOperation.playPause),
+      isFalse,
+    );
+  });
+
   test('a paused start is preserved across respawn', () async {
     final harness = _Harness(
       retryDelay: const Duration(milliseconds: 10),
@@ -449,9 +535,8 @@ void main() {
   );
 
   test('the UI proxy source never constructs a D-Bus client', () {
-    final source = File(
-      'lib/src/services/mpris_worker_proxy.dart',
-    ).readAsStringSync();
+    final source = File('lib/src/services/mpris_worker_proxy.dart')
+        .readAsStringSync();
     expect(source, isNot(contains('DBusClient')));
     expect(source, isNot(contains('MediaPlayerService(')));
   });

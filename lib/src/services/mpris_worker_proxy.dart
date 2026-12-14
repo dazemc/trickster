@@ -21,11 +21,17 @@ class MediaPlayerWorkerProxy implements MediaPlayerClient {
     this.requestTimeout = const Duration(seconds: 4),
     this.retryDelay = const Duration(seconds: 1),
     this.retryDelayMax = const Duration(seconds: 30),
+    this.controlRetryWindow = const Duration(seconds: 1),
   }) : _spawner = spawner ?? spawnMediaPlayerWorker,
        _nextRetryDelay = retryDelay;
 
   final MediaPlayerWorkerSpawner _spawner;
   final Duration requestTimeout;
+
+  /// How long a control waits for a respawning worker before giving up. The
+  /// wait is bounded and one-shot: a click during the backoff is delivered
+  /// when the worker returns inside this window, never queued beyond it.
+  final Duration controlRetryWindow;
 
   /// Delay before the first respawn after an isolate failure.
   final Duration retryDelay;
@@ -43,6 +49,8 @@ class MediaPlayerWorkerProxy implements MediaPlayerClient {
   StreamSubscription<Object?>? _errors;
   StreamSubscription<Object?>? _exits;
   Future<MediaPlayerWorkerConnection>? _spawning;
+  Completer<void>? _commandsReady;
+  var _awaitingControl = false;
   MprisPlaybackState _current = MprisPlaybackState.unavailable();
   Future<void>? _disposeFuture;
   Timer? _retryTimer;
@@ -153,6 +161,7 @@ class MediaPlayerWorkerProxy implements MediaPlayerClient {
         throw StateError('MPRIS worker start was superseded');
       }
       _commands = commands;
+      _wakeCommandWaiter();
       return connection;
     } on Object catch (error) {
       _onWorkerFailure(generation, error);
@@ -170,9 +179,8 @@ class MediaPlayerWorkerProxy implements MediaPlayerClient {
       return;
     }
     unawaited(
-      _request(
-        MediaPlayerWorkerOperation.pauseRecovery,
-      ).catchError((Object _) {}),
+      _request(MediaPlayerWorkerOperation.pauseRecovery)
+          .catchError((Object _) {}),
     );
   }
 
@@ -182,27 +190,93 @@ class MediaPlayerWorkerProxy implements MediaPlayerClient {
       return;
     }
     _paused = false;
-    await _control(MediaPlayerWorkerOperation.resumeRecovery);
+    // Recovery is state, not a click: a respawning worker starts unpaused from
+    // [_paused], so there is nothing to retry while the port is absent.
+    if (_commands == null) {
+      return;
+    }
+    await sendControl(MediaPlayerWorkerOperation.resumeRecovery);
   }
 
   @override
-  Future<void> playPause() => _control(MediaPlayerWorkerOperation.playPause);
+  Future<void> playPause() async {
+    await sendControl(MediaPlayerWorkerOperation.playPause);
+  }
 
   @override
-  Future<void> next() => _control(MediaPlayerWorkerOperation.next);
+  Future<void> next() async {
+    await sendControl(MediaPlayerWorkerOperation.next);
+  }
 
   @override
-  Future<void> previous() => _control(MediaPlayerWorkerOperation.previous);
+  Future<void> previous() async {
+    await sendControl(MediaPlayerWorkerOperation.previous);
+  }
 
-  Future<void> _control(MediaPlayerWorkerOperation operation) async {
-    if (!_started || _disposed || _commands == null) {
-      return;
+  /// Sends one control to the worker, returning whether it was delivered.
+  ///
+  /// During a respawn the command port is briefly absent. Instead of dropping
+  /// the click, this waits up to [controlRetryWindow] for the in-flight worker
+  /// to publish its port, then sends once. A second control arriving while one
+  /// is already waiting is refused rather than queued: retries stay bounded at
+  /// one per worker cycle. A persistent failure returns false; it never throws.
+  Future<bool> sendControl(MediaPlayerWorkerOperation operation) async {
+    if (!_started || _disposed) {
+      return false;
+    }
+    if (_commands == null) {
+      if (_awaitingControl) {
+        return false;
+      }
+      _awaitingControl = true;
+      final bool ready;
+      try {
+        ready = await _waitForCommands();
+      } finally {
+        _awaitingControl = false;
+      }
+      if (!ready) {
+        return false;
+      }
     }
     try {
       await _request(operation);
+      return true;
     } on Object {
       // A worker failure is surfaced as an unavailable state; a control
       // failure must not crash the pill.
+      return false;
+    }
+  }
+
+  /// Waits for the worker to publish its command port, bounded by
+  /// [controlRetryWindow]. The completer is shared, so a respawn wakes the
+  /// waiter as soon as the new worker is reachable.
+  Future<bool> _waitForCommands() async {
+    if (_commands != null) {
+      return true;
+    }
+    if (_disposed || !_started) {
+      return false;
+    }
+    final ready = _commandsReady ??= Completer<void>();
+    try {
+      await ready.future.timeout(controlRetryWindow);
+    } on TimeoutException {
+      return false;
+    }
+    return !_disposed && _started && _commands != null;
+  }
+
+  /// Wakes a control waiting for the command port. Called when a worker
+  /// publishes its port and when the port is lost; the waiter re-checks the
+  /// live state, so a stale signal can never deliver into a dead worker. The
+  /// completer is dropped either way, so the next backoff starts a new wait.
+  void _wakeCommandWaiter() {
+    final ready = _commandsReady;
+    _commandsReady = null;
+    if (ready != null && !ready.isCompleted) {
+      ready.complete();
     }
   }
 
@@ -288,6 +362,7 @@ class MediaPlayerWorkerProxy implements MediaPlayerClient {
     final connection = _connection;
     _connection = null;
     _commands = null;
+    _wakeCommandWaiter();
     final events = _events;
     _events = null;
     final errors = _errors;
@@ -369,6 +444,7 @@ class MediaPlayerWorkerProxy implements MediaPlayerClient {
     _retryTimer = null;
     _failPending(StateError('MPRIS worker disposed'));
     _commands = null;
+    _wakeCommandWaiter();
     final connection = _connection;
     _connection = null;
     await _events?.cancel();

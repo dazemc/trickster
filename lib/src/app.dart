@@ -182,6 +182,8 @@ class _TricksterAppState extends State<TricksterApp>
   Set<int> _lastBarViews = const <int>{};
   var _reconciling = false;
   var _reconcileAgain = false;
+  var _recreating = false;
+  RuntimeConfig? _recreatePending;
   OutputsConfig _lastOutputs = const OutputsConfig();
   SessionConfig _lastSession = const SessionConfig();
   var _applied = false;
@@ -409,10 +411,24 @@ class _TricksterAppState extends State<TricksterApp>
     _lastSession = loaded.session;
     _applied = true;
     if (disruptive) {
-      unawaited(_recreateSurfaces(loaded));
+      _requestRecreate(loaded);
     } else if (outputsChanged) {
       unawaited(_reconcileOutputs(loaded.outputs));
     }
+  }
+
+  /// Serializes disruptive surface recreation. While one run is in flight only
+  /// the latest requested config is kept, so two quick edge/thickness/layer
+  /// reloads cannot interleave destroy and configure on the same strip. This
+  /// mirrors [_reconcileOutputs]: the in-flight run finishes, then the newest
+  /// config runs once.
+  void _requestRecreate(RuntimeConfig loaded) {
+    if (_recreating) {
+      _recreatePending = loaded;
+      return;
+    }
+    _recreatePending = null;
+    unawaited(_recreateSurfaces(loaded));
   }
 
   /// Rebuilds every strip for a disruptive change (edge, thickness, layer,
@@ -420,21 +436,35 @@ class _TricksterAppState extends State<TricksterApp>
   /// engine survives on its bootstrap view, and two mapped strips on one
   /// monitor would make GTK abort waiting for a frame of the new size.
   Future<void> _recreateSurfaces(RuntimeConfig loaded) async {
-    // Destroy first: applying a new size to mapped strips makes GTK wait
-    // for a frame of the new size while Flutter still renders the old one,
-    // which aborts. The engine survives on its bootstrap view.
-    final outputs = await _layerShell.outputs();
-    for (final output in outputs) {
-      if (output.viewId > 0) {
-        _hiddenSurfaces.remove(output.viewId);
-        await _layerShell.destroySurface(viewId: output.viewId);
+    _recreating = true;
+    try {
+      var next = loaded;
+      while (true) {
+        // Destroy first: applying a new size to mapped strips makes GTK wait
+        // for a frame of the new size while Flutter still renders the old one,
+        // which aborts. The engine survives on its bootstrap view.
+        final outputs = await _layerShell.outputs();
+        for (final output in outputs) {
+          if (output.viewId > 0) {
+            _hiddenSurfaces.remove(output.viewId);
+            await _layerShell.destroySurface(viewId: output.viewId);
+          }
+        }
+        await _layerShell.configure(
+          outputs: next.outputs,
+          session: next.session,
+        );
+        await _reconcileOutputs(next.outputs);
+        final pending = _recreatePending;
+        _recreatePending = null;
+        if (pending == null || !mounted) {
+          return;
+        }
+        next = pending;
       }
+    } finally {
+      _recreating = false;
     }
-    await _layerShell.configure(
-      outputs: loaded.outputs,
-      session: loaded.session,
-    );
-    await _reconcileOutputs(loaded.outputs);
   }
 
   /// Creates, hides, or destroys strip surfaces so exactly the hosted

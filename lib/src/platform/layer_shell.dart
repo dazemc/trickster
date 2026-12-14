@@ -5,6 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:trickster/src/config/session.dart';
 import 'package:trickster/src/layout/system_bar.dart';
 
+/// The overlay bloc that owns one modal menu surface.
+///
+/// Native retains a hidden menu surface per (output, edge, kind), so a view id
+/// is reused across sessions but never handed to a different bloc. The overlay
+/// view precedence depends on that: a view that a tray menu once owned must
+/// never later render another kind's session.
+enum MenuSurfaceKind { trayMenu, barMenu, appsMenu, calendar, volumeSlider }
+
 class LayerShell {
   LayerShell({MethodChannel? channel})
     : _channel =
@@ -190,14 +198,23 @@ class LayerShell {
     });
   }
 
-  /// Creates a hidden fullscreen overlay surface for a tray menu on the same
-  /// output as [barViewId]. [side] is the strip's edge, so the surface can
-  /// anchor against the opposite (unreserved) edge. Returns the new menu view
+  /// Creates (or reuses) a hidden fullscreen overlay surface for a tray menu on
+  /// the same output as [barViewId]. [side] is the strip's edge, so the surface
+  /// can anchor against the opposite (unreserved) edge. Returns the menu view
   /// id, or null when no layer-shell surface could be created.
-  Future<int?> openMenuSurface({required int barViewId, required String side}) {
+  ///
+  /// [kind] names the owning overlay bloc. Native keeps one surface per output
+  /// edge and kind, so repeated opens return the same view id and no id ever
+  /// migrates between blocs.
+  Future<int?> openMenuSurface({
+    required int barViewId,
+    required String side,
+    required MenuSurfaceKind kind,
+  }) {
     return _channel.invokeMethod<int>('menuOpen', {
       'barViewId': barViewId,
       'side': side,
+      'kind': kind.name,
     });
   }
 
@@ -207,7 +224,7 @@ class LayerShell {
     return _channel.invokeMethod<void>('menuShow', {'viewId': viewId});
   }
 
-  /// Destroys a menu surface and its Flutter view.
+  /// Hides a menu surface; it stays owned by [MenuSurfaceKind] for reuse.
   Future<void> closeMenuSurface({required int viewId}) {
     return _channel.invokeMethod<void>('menuClose', {'viewId': viewId});
   }
@@ -231,7 +248,7 @@ class LayerShell {
     return _channel.invokeMethod<void>('tooltipShow', {'viewId': viewId});
   }
 
-  /// Destroys a tooltip surface and its Flutter view.
+  /// Hides a tooltip surface; the view id is retained for the next hover.
   Future<void> closeTooltipSurface({required int viewId}) {
     return _channel.invokeMethod<void>('tooltipClose', {'viewId': viewId});
   }

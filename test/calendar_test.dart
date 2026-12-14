@@ -31,6 +31,7 @@ class _RecordingLayerShell extends LayerShell {
   Future<int?> openMenuSurface({
     required int barViewId,
     required String side,
+    required MenuSurfaceKind kind,
   }) async {
     opened.add(barViewId);
     return nextViewId++;

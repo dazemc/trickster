@@ -9,6 +9,7 @@ import 'package:trickster/src/bar/cpu.dart';
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/locale.dart';
+import 'package:trickster/src/logging.dart';
 import 'package:trickster/src/platform/layer_shell.dart';
 import 'package:trickster/src/platform/settings_launcher.dart';
 import 'package:trickster/src/services/overlay_coordinator.dart';
@@ -66,6 +67,7 @@ class _FakeLayerShell extends LayerShell {
   Future<int?> openMenuSurface({
     required int barViewId,
     required String side,
+    required MenuSurfaceKind kind,
   }) async {
     opened.add((barViewId, side));
     if (failOpen) {
@@ -258,6 +260,27 @@ void main() {
         );
       },
     );
+
+    test('a failed settings launch is logged instead of dropped', () async {
+      final lines = <String>[];
+      RuntimeLog.install(tag: 'bar', sink: lines.add);
+      addTearDown(RuntimeLog.resetForTesting);
+      final shell = _FakeLayerShell();
+      final menu = _menuBloc(shell, launch: () async => false);
+      addTearDown(menu.close);
+      _request(menu);
+      await _settle();
+
+      menu.add(const BarMenuSettingsSelected());
+      await _settle();
+
+      expect(menu.state.session, isNull);
+      expect(shell.closed, [100]);
+      expect(
+        lines.join('\n'),
+        contains('could not start the settings application'),
+      );
+    });
 
     test('a failed surface leaves no session and releases the claim', () async {
       final shell = _FakeLayerShell()..failOpen = true;

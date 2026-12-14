@@ -184,9 +184,10 @@ class AppsMenuState extends Equatable {
 
 const _unset = Object();
 
-/// Owns the apps menu lifecycle: it opens a fullscreen overlay surface on the
-/// bar's output, hands the session to the menu view, and destroys the surface
-/// on dismissal. The bar's own surface never changes size.
+/// Owns the apps menu lifecycle: it opens (or reuses) a fullscreen overlay
+/// surface on the bar's output, hands the session to the menu view, and hides
+/// the surface on dismissal so its view id can be reused. The bar's own surface
+/// never changes size.
 class AppsMenuBloc extends Bloc<AppsMenuEvent, AppsMenuState> {
   AppsMenuBloc({required this._layerShell, this._coordinator})
     : super(const AppsMenuState()) {
@@ -236,6 +237,7 @@ class AppsMenuBloc extends Bloc<AppsMenuEvent, AppsMenuState> {
       viewId = await _layerShell.openMenuSurface(
         barViewId: event.barViewId,
         side: event.side.name,
+        kind: MenuSurfaceKind.appsMenu,
       );
     } on Object {
       // A missing native surface is a dismissal, never a crash.

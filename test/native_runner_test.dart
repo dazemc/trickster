@@ -3,8 +3,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 /// GTK copies the region into a widget's input-shape state, so the caller
-/// owns its reference and must release it. A tooltip is rebuilt per open and
-/// the bootstrap once per process, so an unpaired region leaks per surface.
+/// owns its reference and must release it. The bootstrap window creates one
+/// per process and every tooltip surface keeps its own for the life of the
+/// bar, so an unpaired region leaks per surface.
 void main() {
   final source = _withoutComments(
     File('linux/runner/my_application.cc').readAsStringSync(),
@@ -95,6 +96,174 @@ void main() {
     expect(
       removed,
       contains('trickster_destroy_overlays_for_monitor(self, monitor);'),
+    );
+  });
+
+  test('tooltip close hides the retained surface instead of destroying it', () {
+    final close = _methodBranch(source, 'tooltipClose');
+    expect(
+      close,
+      contains('gtk_widget_hide(GTK_WIDGET(tooltip->window));'),
+      reason:
+          'destroying the tooltip window finalizes its FlView, whose renderer '
+          'frees GL objects on the GTK thread and aborts in libepoxy',
+    );
+    expect(
+      close,
+      isNot(contains('gtk_widget_destroy')),
+      reason: 'the closing tooltip surface is retained for reuse',
+    );
+    expect(
+      close,
+      isNot(contains('g_ptr_array_remove')),
+      reason: 'the retained surface must stay tracked for tooltipOpen',
+    );
+  });
+
+  test('tooltip open reuses the surface built for the output edge', () {
+    final open = _methodBranch(source, 'tooltipOpen');
+    final reuse = open.indexOf(
+      'trickster_overlay_reusable(self->tooltips, monitor, side, nullptr)',
+    );
+    final create = open.indexOf('trickster_overlay_surface_new');
+    expect(reuse, isNonNegative, reason: 'tooltipOpen must look for a reuse');
+    expect(create, isNonNegative);
+    expect(
+      reuse,
+      lessThan(create),
+      reason: 'existing hidden or shown surface is preferred over a new one',
+    );
+    expect(_count(open, 'trickster_overlay_surface_new'), 1);
+    expect(
+      _count(open, 'g_ptr_array_add(self->tooltips, tooltip);'),
+      1,
+      reason: 'a surface is added only when no reusable one exists',
+    );
+  });
+
+  test('menu open reuses the surface built for its output and kind', () {
+    final open = _methodBranch(source, 'menuOpen');
+    expect(
+      open,
+      contains('fl_value_lookup_string(args, "kind")'),
+      reason: 'each overlay bloc must name its own surface identity',
+    );
+    final reuse = open.indexOf(
+      'trickster_overlay_reusable(self->menus, monitor, side, kind)',
+    );
+    final create = open.indexOf('trickster_overlay_surface_new');
+    expect(reuse, isNonNegative);
+    expect(create, isNonNegative);
+    expect(
+      reuse,
+      lessThan(create),
+      reason: 'a hidden surface for the same kind is reused before creating',
+    );
+    expect(_count(open, 'trickster_overlay_surface_new'), 1);
+    expect(_count(open, 'g_ptr_array_add(self->menus, menu);'), 1);
+  });
+
+  test('menu close hides the retained surface instead of destroying it', () {
+    final close = _methodBranch(source, 'menuClose');
+    expect(
+      close,
+      contains('gtk_widget_hide(GTK_WIDGET(menu->window));'),
+      reason:
+          'destroying the menu window finalizes its FlView, whose renderer '
+          'frees GL objects on the GTK thread and aborts in libepoxy',
+    );
+    expect(close, isNot(contains('gtk_widget_destroy')));
+    expect(
+      close,
+      isNot(contains('g_ptr_array_remove')),
+      reason: 'the retained surface must stay tracked for menuOpen',
+    );
+  });
+
+  test('the reuse lookup separates overlay kinds and outputs', () {
+    final helper = _functionBody(
+      source,
+      'static TricksterSurface* trickster_overlay_reusable',
+    );
+    expect(helper, contains('if (monitor == nullptr)'));
+    expect(helper, contains('overlays->len'));
+    expect(helper, contains('surface->monitor != monitor'));
+    expect(helper, contains('g_strcmp0(surface->overlay_side, side) != 0'));
+    expect(helper, contains('g_strcmp0(surface->overlay_kind, kind) == 0'));
+    expect(helper, contains('return surface;'));
+    expect(helper, contains('return nullptr;'));
+  });
+
+  test('a shown menu stays modal instead of becoming click-through', () {
+    final show = _methodBranch(source, 'menuShow');
+    expect(show, contains('gtk_widget_show(GTK_WIDGET(menu->window));'));
+    expect(
+      show,
+      isNot(contains('trickster_make_click_through')),
+      reason:
+          'a menu must keep the default full input region so presses outside '
+          'it dismiss the menu; only tooltips are click-through',
+    );
+  });
+
+  test('overlay surfaces are bounded to one per output edge and kind', () {
+    expect(
+      _count(source, 'g_ptr_array_add(self->tooltips, tooltip);'),
+      1,
+      reason: 'one creation site, reached only when the reuse lookup misses',
+    );
+    expect(
+      _count(source, 'g_ptr_array_add(self->menus, menu);'),
+      1,
+      reason: 'one creation site for menu kinds too',
+    );
+    expect(
+      _count(source, 'g_ptr_array_remove(self->tooltips'),
+      0,
+      reason: 'a close never forgets the surface; only monitor removal frees it',
+    );
+    expect(
+      _count(source, 'g_ptr_array_remove(self->menus'),
+      0,
+      reason: 'a closing menu keeps its view id for its owning bloc',
+    );
+    expect(
+      _count(source, 'g_ptr_array_remove_index(overlays[list], i);'),
+      1,
+      reason: 'monitor removal is the single release path while running',
+    );
+    expect(
+      source,
+      contains('g_clear_pointer(&self->tooltips, g_ptr_array_unref)'),
+    );
+    expect(source, contains('g_clear_pointer(&self->menus, g_ptr_array_unref)'));
+
+    expect(source, contains('gchar* overlay_side;'));
+    expect(source, contains('gchar* overlay_kind;'));
+    expect(source, contains('surface->overlay_side = g_strdup(side);'));
+    expect(source, contains('surface->overlay_kind = g_strdup(kind);'));
+    final free = _functionBody(source, 'static void trickster_surface_free');
+    expect(free, contains('g_free(surface->overlay_side);'));
+    expect(free, contains('g_free(surface->overlay_kind);'));
+  });
+
+  test('a reused tooltip re-arms its click-through region on every show', () {
+    final show = _methodBranch(source, 'tooltipShow');
+    final arm = show.indexOf('trickster_make_click_through(GTK_WIDGET(');
+    final map = show.indexOf('gtk_widget_show(GTK_WIDGET(tooltip->window));');
+    expect(
+      arm,
+      isNonNegative,
+      reason:
+          'unmapping destroys the wl_surface and GDK does not re-apply a '
+          'clean input region, so a reused overlay would capture the whole '
+          'output',
+    );
+    expect(map, isNonNegative);
+    expect(
+      arm,
+      lessThan(map),
+      reason: 'the empty region must be armed before the map commit',
     );
   });
 
@@ -226,6 +395,62 @@ void main() {
     expect(dispose, contains('self->blur_registry = nullptr;'));
   });
 
+  test('settings mode registers its own unique application and presents the '
+      'live window', () {
+    final create = _functionBody(source, 'MyApplication* my_application_new');
+    expect(create, contains('kSettingsApplicationId'));
+    expect(create, contains('my_application_argv_is_settings(argc, argv)'));
+    expect(
+      create,
+      contains('settings_mode ? kSettingsApplicationId : APPLICATION_ID'),
+      reason: 'the settings app needs its own id to register uniquely',
+    );
+    expect(
+      create,
+      contains(
+        'settings_mode ? G_APPLICATION_DEFAULT_FLAGS : '
+        'G_APPLICATION_NON_UNIQUE',
+      ),
+      reason: 'the bar stays non-unique while settings get one instance',
+    );
+
+    final helper = _functionBody(
+      source,
+      'gboolean my_application_argv_is_settings',
+    );
+    expect(helper, contains('"--settings"'));
+    expect(helper, contains('"trickster-settings"'));
+    expect(helper, contains('g_path_get_basename(argv[0])'));
+
+    final local = _functionBody(
+      source,
+      'static gboolean my_application_local_command_line',
+    );
+    expect(
+      local,
+      contains('my_application_argv_is_settings('),
+      reason: 'activation must agree with the id chosen at construction',
+    );
+
+    final activate = _functionBody(
+      source,
+      'static void my_application_activate',
+    );
+    final present = activate.indexOf(
+      'gtk_window_present(self->settings_window)',
+    );
+    final show = activate.indexOf('trickster_settings_show(self, project)');
+    expect(activate, contains('if (self->settings_window != nullptr)'));
+    expect(present, isNonNegative);
+    expect(show, isNonNegative);
+    expect(
+      present,
+      lessThan(show),
+      reason:
+          'a remote activate must reuse the live window, not build a second',
+    );
+  });
+
   test('the settings window is sized from the monitor work area', () {
     final show = _functionBody(source, 'static void trickster_settings_show');
     expect(
@@ -354,7 +579,7 @@ void main() {
     expect(free, contains('g_source_remove(surface->first_frame_source)'));
   });
 
-  test('both click-through windows route through the helper', () {
+  test('every click-through window routes through the helper', () {
     final helper = RegExp(
       r'static void trickster_make_click_through\(GtkWidget\* widget\)'
       r'\s*\{([^}]*)\}',
@@ -369,8 +594,10 @@ void main() {
     final outsideHelper = source.replaceFirst(helper.group(0)!, '');
     expect(
       _count(outsideHelper, 'trickster_make_click_through('),
-      2,
-      reason: 'the tooltip and bootstrap windows both need the helper',
+      3,
+      reason:
+          'the tooltip build, the tooltip re-show (its wl_surface is recreated '
+          'on every map) and the bootstrap window all need the helper',
     );
     expect(
       _count(outsideHelper, 'gtk_widget_input_shape_combine_region('),
@@ -388,7 +615,7 @@ void main() {
 
     test('installs before the application is created', () {
       final install = mainSource.indexOf('trickster_install_native_logging();');
-      final create = mainSource.indexOf('my_application_new();');
+      final create = mainSource.indexOf('my_application_new(argc, argv);');
       expect(install, isNonNegative);
       expect(create, isNonNegative);
       expect(install, lessThan(create));
@@ -431,6 +658,24 @@ void main() {
 String _withoutComments(String source) => source
     .replaceAll(RegExp(r'/\*[\s\S]*?\*/'), '')
     .replaceAll(RegExp(r'//[^\n]*'), '');
+
+/// The body of one `g_strcmp0(method, "<method>") == 0` branch, up to the next
+/// method branch. Comment stripping keeps nested blocks from ending it early.
+String _methodBranch(String source, String method) {
+  final start = source.indexOf('g_strcmp0(method, "$method") == 0');
+  expect(start, isNonNegative, reason: 'missing method branch: $method');
+  var end = source.length;
+  for (final marker in const [
+    '} else if (g_strcmp0(method, "',
+    '} else {',
+  ]) {
+    final next = source.indexOf(marker, start + 10);
+    if (next >= 0 && next < end) {
+      end = next;
+    }
+  }
+  return source.substring(start, end);
+}
 
 int _count(String source, String token) {
   var count = 0;

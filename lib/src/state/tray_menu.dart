@@ -156,10 +156,10 @@ class TrayMenuState extends Equatable {
 
 const _unset = Object();
 
-/// Owns the menu lifecycle: it opens a fullscreen overlay surface on the
-/// bar's output, hands the session to the menu view, and destroys the
-/// surface on dismissal. The bar's own surface never changes size, so an
-/// open menu cannot stretch the strip.
+/// Owns the menu lifecycle: it opens (or reuses) a fullscreen overlay surface
+/// on the bar's output, hands the session to the menu view, and hides the
+/// surface on dismissal so its view id can be reused. The bar's own surface
+/// never changes size, so an open menu cannot stretch the strip.
 class TrayMenuBloc extends Bloc<TrayMenuEvent, TrayMenuState> {
   TrayMenuBloc({
     required this._layerShell,
@@ -215,6 +215,7 @@ class TrayMenuBloc extends Bloc<TrayMenuEvent, TrayMenuState> {
     final viewId = await _layerShell.openMenuSurface(
       barViewId: event.barViewId,
       side: event.side.name,
+      kind: MenuSurfaceKind.trayMenu,
     );
     if (viewId == null || generation != _generation) {
       if (viewId != null) {

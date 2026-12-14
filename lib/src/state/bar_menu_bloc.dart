@@ -5,6 +5,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:trickster/src/layout/system_bar.dart';
+import 'package:trickster/src/logging.dart';
 import 'package:trickster/src/platform/layer_shell.dart';
 import 'package:trickster/src/platform/settings_launcher.dart';
 import 'package:trickster/src/services/overlay_coordinator.dart';
@@ -149,10 +150,11 @@ class BarMenuState extends Equatable {
 
 const _unset = Object();
 
-/// Owns the empty-strip context menu lifecycle: it opens a fullscreen overlay
-/// surface on the bar's output, hands the session to the menu view, and
-/// destroys the surface on dismissal. The bar's own surface never changes
-/// size, so an open menu cannot stretch the strip.
+/// Owns the empty-strip context menu lifecycle: it opens (or reuses) a
+/// fullscreen overlay surface on the bar's output, hands the session to the
+/// menu view, and hides the surface on dismissal so its view id can be reused.
+/// The bar's own surface never changes size, so an open menu cannot stretch the
+/// strip.
 class BarMenuBloc extends Bloc<BarMenuEvent, BarMenuState> {
   BarMenuBloc({
     required this._layerShell,
@@ -211,6 +213,7 @@ class BarMenuBloc extends Bloc<BarMenuEvent, BarMenuState> {
       viewId = await _layerShell.openMenuSurface(
         barViewId: event.barViewId,
         side: event.side.name,
+        kind: MenuSurfaceKind.barMenu,
       );
     } on Object {
       // A missing native surface is a dismissal, never a crash.
@@ -279,7 +282,11 @@ class BarMenuBloc extends Bloc<BarMenuEvent, BarMenuState> {
       // A surface already destroyed by output removal must not stop the
       // launch; the menu is dismissed either way.
     }
-    await _launchSettings();
+    // The menu is already dismissed, so a failed start has no surface left to
+    // report on; the log is the only honest feedback.
+    if (!await _launchSettings()) {
+      logError('trickster: could not start the settings application');
+    }
   }
 
   /// The coordinator's generation-safe dismissal: invalidate any in-flight

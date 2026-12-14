@@ -3,6 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/platform/layer_shell.dart';
 import 'package:trickster/src/services/status_notifier.dart';
+import 'package:trickster/src/services/workspaces.dart';
+import 'package:trickster/src/state/apps_menu.dart';
+import 'package:trickster/src/state/bar_menu_bloc.dart';
 import 'package:trickster/src/state/calendar_bloc.dart';
 import 'package:trickster/src/state/overlay_tooltip.dart';
 import 'package:trickster/src/state/tray_menu.dart';
@@ -11,6 +14,14 @@ import 'package:trickster/src/theme/accent.dart';
 
 const _accent = WallpaperAccent(Color(0xffd0bcff));
 const _click = Offset(120, 10);
+
+const _window = WindowInfo(
+  id: 'w1',
+  title: 'Inbox',
+  appId: 'firefox',
+  workspaceId: '1',
+  workspaceName: '1',
+);
 
 const _item = SystemTrayItem(
   id: 'item',
@@ -31,14 +42,20 @@ class _FakeLayerShell extends LayerShell {
   final bool throwOnClose;
   final List<int> closedMenus = <int>[];
   final List<int> closedTooltips = <int>[];
+  final List<MenuSurfaceKind> openedKinds = <MenuSurfaceKind>[];
+  final Map<MenuSurfaceKind, int> _menuViews = <MenuSurfaceKind, int>{};
   var _nextViewId = 100;
 
   @override
   Future<int?> openMenuSurface({
     required int barViewId,
     required String side,
+    required MenuSurfaceKind kind,
   }) async {
-    return _nextViewId++;
+    // Mirrors the native contract: one retained surface per kind, so the same
+    // kind always gets the same view id back.
+    openedKinds.add(kind);
+    return _menuViews.putIfAbsent(kind, () => _nextViewId++);
   }
 
   @override
@@ -128,6 +145,103 @@ void _requestTooltip(OverlayTooltipBloc bloc) {
 Future<void> _settle() => pumpEventQueue();
 
 void main() {
+  test('each menu kind keeps its own stable reused view id', () async {
+    final shell = _FakeLayerShell();
+    final tray = TrayMenuBloc(layerShell: shell);
+    final bar = BarMenuBloc(layerShell: shell);
+    final apps = AppsMenuBloc(layerShell: shell);
+    final calendar = CalendarBloc(layerShell: shell);
+    final slider = VolumeSliderBloc(layerShell: shell);
+    addTearDown(tray.close);
+    addTearDown(bar.close);
+    addTearDown(apps.close);
+    addTearDown(calendar.close);
+    addTearDown(slider.close);
+
+    _requestMenu(tray);
+    await _settle();
+    final trayView = tray.state.session!.viewId;
+    tray.add(const TrayMenuDismissed());
+    await _settle();
+    expect(
+      tray.state.isMenuView(trayView),
+      isTrue,
+      reason: 'a dismissed menu keeps its view id until the engine drops it',
+    );
+    _requestMenu(tray);
+    await _settle();
+    expect(tray.state.session?.viewId, trayView);
+
+    const barRequest = BarMenuRequested(
+      barViewId: 0,
+      accent: _accent,
+      click: _click,
+      side: SystemBarSide.top,
+      thickness: 32,
+    );
+    bar.add(barRequest);
+    await _settle();
+    final barView = bar.state.session!.viewId;
+    bar.add(const BarMenuDismissed());
+    await _settle();
+    bar.add(barRequest);
+    await _settle();
+    expect(bar.state.session?.viewId, barView);
+
+    const appsRequest = AppsMenuRequested(
+      barViewId: 0,
+      target: AppsMenuWindowTarget(_window),
+      accent: _accent,
+      click: _click,
+      side: SystemBarSide.top,
+      thickness: 32,
+    );
+    apps.add(appsRequest);
+    await _settle();
+    final appsView = apps.state.session!.viewId;
+    apps.add(const AppsMenuDismissed());
+    await _settle();
+    apps.add(appsRequest);
+    await _settle();
+    expect(apps.state.session?.viewId, appsView);
+
+    _requestCalendar(calendar);
+    await _settle();
+    final calendarView = calendar.state.session!.viewId;
+    calendar.add(const CalendarDismissed());
+    await _settle();
+    _requestCalendar(calendar);
+    await _settle();
+    expect(calendar.state.session?.viewId, calendarView);
+
+    _requestSlider(slider);
+    await _settle();
+    final sliderView = slider.state.session!.viewId;
+    slider.add(const VolumeSliderDismissed());
+    await _settle();
+    _requestSlider(slider);
+    await _settle();
+    expect(slider.state.session?.viewId, sliderView);
+
+    expect(
+      <int>{trayView, barView, appsView, calendarView, sliderView},
+      hasLength(5),
+      reason: 'no view id is ever shared between overlay blocs',
+    );
+    expect(shell.openedKinds, <MenuSurfaceKind>[
+      MenuSurfaceKind.trayMenu,
+      MenuSurfaceKind.trayMenu,
+      MenuSurfaceKind.barMenu,
+      MenuSurfaceKind.barMenu,
+      MenuSurfaceKind.appsMenu,
+      MenuSurfaceKind.appsMenu,
+      MenuSurfaceKind.calendar,
+      MenuSurfaceKind.calendar,
+      MenuSurfaceKind.volumeSlider,
+      MenuSurfaceKind.volumeSlider,
+    ], reason: 'each bloc names its own retained surface kind');
+  });
+
   test('closing the tray menu closes its native overlay', () async {
     final shell = _FakeLayerShell();
     final bloc = TrayMenuBloc(layerShell: shell);

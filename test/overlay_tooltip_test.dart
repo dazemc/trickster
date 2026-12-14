@@ -58,6 +58,35 @@ class _FakeLayerShell extends LayerShell {
   }
 }
 
+/// Mirrors the native contract after the tooltip-abort fix: a close only hides
+/// the surface, and the next open on the same output returns its existing view
+/// id. One surface per output, never one per tooltip.
+class _ReusingLayerShell extends LayerShell {
+  _ReusingLayerShell() : super(channel: const MethodChannel('test/trickster'));
+
+  final views = <int, int>{};
+  final shown = <int>[];
+  final closed = <int>[];
+
+  @override
+  Future<int?> openTooltipSurface({
+    required int barViewId,
+    required String side,
+  }) async {
+    return views.putIfAbsent(barViewId, () => 100 + views.length);
+  }
+
+  @override
+  Future<void> showTooltipSurface({required int viewId}) async {
+    shown.add(viewId);
+  }
+
+  @override
+  Future<void> closeTooltipSurface({required int viewId}) async {
+    closed.add(viewId);
+  }
+}
+
 Future<void> _pumpButton(WidgetTester tester, OverlayTooltipBloc bloc) {
   return tester.pumpWidget(
     BlocProvider<OverlayTooltipBloc>.value(
@@ -82,9 +111,10 @@ OverlayTooltipRequested _request(
   String label, {
   Offset click = const Offset(100, 16),
   SystemBarSide side = SystemBarSide.top,
+  int barViewId = 0,
 }) {
   return OverlayTooltipRequested(
-    barViewId: 0,
+    barViewId: barViewId,
     itemId: itemId,
     label: label,
     accent: _accent,
@@ -126,6 +156,79 @@ void main() {
     await pumpEventQueue();
     expect(bloc.state.isOpen, isFalse);
     expect(shell.shown, isEmpty);
+  });
+
+  test('reopening after a close keeps the reused view id', () async {
+    final shell = _ReusingLayerShell();
+    final bloc = OverlayTooltipBloc(layerShell: shell);
+    addTearDown(bloc.close);
+
+    bloc.add(_request('a', 'First'));
+    await pumpEventQueue();
+    final viewId = bloc.state.session!.viewId;
+    expect(bloc.state.tooltipViewIds, <int>{viewId});
+
+    bloc.add(const OverlayTooltipDismissed(itemId: 'a'));
+    await pumpEventQueue();
+    expect(bloc.state.isOpen, isFalse);
+    expect(
+      bloc.state.tooltipViewIds,
+      <int>{viewId},
+      reason: 'a hidden surface is still owned by this process',
+    );
+
+    bloc.add(_request('b', 'Second', click: const Offset(240, 16)));
+    await pumpEventQueue();
+    expect(bloc.state.session?.viewId, viewId);
+    expect(bloc.state.session?.label, 'Second');
+    expect(bloc.state.tooltipViewIds, <int>{viewId});
+    expect(shell.shown, <int>[viewId, viewId]);
+    expect(shell.closed, <int>[viewId]);
+
+    bloc.add(const OverlayTooltipDismissed(itemId: 'b'));
+    await pumpEventQueue();
+    expect(bloc.state.isOpen, isFalse);
+    expect(shell.closed, <int>[viewId, viewId]);
+  });
+
+  test('a reused surface is not treated as a bar strip', () async {
+    final shell = _ReusingLayerShell();
+    final bloc = OverlayTooltipBloc(layerShell: shell);
+    addTearDown(bloc.close);
+
+    bloc.add(_request('a', 'First'));
+    await pumpEventQueue();
+    final viewId = bloc.state.session!.viewId;
+    bloc.add(const OverlayTooltipDismissed(itemId: 'a'));
+    await pumpEventQueue();
+
+    expect(bloc.state.isTooltipView(viewId), isTrue);
+    expect(bloc.state.session, isNull);
+  });
+
+  test('each output keeps its own reused tooltip surface', () async {
+    final shell = _ReusingLayerShell();
+    final bloc = OverlayTooltipBloc(layerShell: shell);
+    addTearDown(bloc.close);
+
+    bloc.add(_request('a', 'First', barViewId: 3));
+    await pumpEventQueue();
+    final first = bloc.state.session!.viewId;
+    bloc.add(const OverlayTooltipDismissed(itemId: 'a'));
+    await pumpEventQueue();
+
+    bloc.add(_request('b', 'Second', barViewId: 9));
+    await pumpEventQueue();
+    final second = bloc.state.session!.viewId;
+    expect(second, isNot(first));
+    expect(bloc.state.tooltipViewIds, <int>{first, second});
+
+    bloc.add(const OverlayTooltipDismissed(itemId: 'b'));
+    await pumpEventQueue();
+    bloc.add(_request('c', 'Third', barViewId: 3));
+    await pumpEventQueue();
+    expect(bloc.state.session?.viewId, first);
+    expect(bloc.state.tooltipViewIds, <int>{first, second});
   });
 
   testWidgets('hover intent shows the tooltip and exit hides it', (

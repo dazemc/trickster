@@ -18,6 +18,11 @@ typedef struct {
   FlView* view;
   GdkMonitor* monitor;
   gchar* connector;
+  // The strip edge and overlay identity a tooltip or menu surface was built
+  // for. Overlays are reused per (monitor, side, kind) rather than rebuilt;
+  // see trickster_overlay_reusable. Tooltips leave kind null.
+  gchar* overlay_side;
+  gchar* overlay_kind;
   struct ext_background_effect_surface_v1* blur;
   gboolean blur_enabled;
   FlValue* blur_regions;
@@ -85,6 +90,8 @@ static void trickster_surface_free(gpointer data) {
     surface->first_frame_source = 0;
   }
   g_free(surface->connector);
+  g_free(surface->overlay_side);
+  g_free(surface->overlay_kind);
   if (surface->blur_regions != nullptr) {
     fl_value_unref(surface->blur_regions);
   }
@@ -808,10 +815,16 @@ static void trickster_make_click_through(GtkWidget* widget) {
   cairo_region_destroy(region);
 }
 
-// Creates the fullscreen overlay surface hosting one transient shelf panel:
-// a tray menu or a tray tooltip. It starts hidden: Dart maps it after the
-// session is ready, so the overlay never shows a default frame. The window's
-// RGBA visual and transparent background match the strip surfaces.
+// Creates the fullscreen overlay surface hosting one shelf panel: a tray menu
+// or a tray tooltip. It starts hidden: Dart maps it after the session is ready,
+// so the overlay never shows a default frame. The window's RGBA visual and
+// transparent background match the strip surfaces.
+//
+// A menu surface lives while its overlay bloc does and is reused instead of
+// destroyed; a menu keeps its kind identity so two blocs never share a view
+// id. A tooltip surface is reused per (monitor, side). See
+// trickster_overlay_reusable for why destruction is not allowed while the bar
+// runs.
 //
 // The surface is anchored to the edge opposite the strip and sized to the
 // whole monitor: layer-shell places a surface inside the area left over by
@@ -825,6 +838,7 @@ static void trickster_make_click_through(GtkWidget* widget) {
 static TricksterSurface* trickster_overlay_surface_new(MyApplication* self,
                                                       GdkMonitor* monitor,
                                                       const gchar* side,
+                                                      const gchar* kind,
                                                       gboolean tooltip) {
   // A full-monitor overlay without a tracked monitor cannot be destroyed on
   // output removal. Refuse it instead of creating an untrackable surface; the
@@ -834,6 +848,8 @@ static TricksterSurface* trickster_overlay_surface_new(MyApplication* self,
   }
   TricksterSurface* surface = g_new0(TricksterSurface, 1);
   surface->monitor = monitor;
+  surface->overlay_side = g_strdup(side);
+  surface->overlay_kind = g_strdup(kind);
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(self)));
   surface->window = window;
@@ -897,6 +913,45 @@ static TricksterSurface* trickster_overlay_surface_new(MyApplication* self,
   }
 
   return surface;
+}
+
+// Returns the overlay surface already built for [monitor], [side] and [kind],
+// or null. Menus pass their bloc's kind; tooltips pass null, which makes the
+// lookup per output edge.
+//
+// An overlay surface is never destroyed while the bar runs: destroying one
+// finalizes its FlView, and this engine's renderer releases its GL objects from
+// the GTK thread, where none of its contexts is current. libepoxy asserts in
+// that case and the process aborts (cores 3642484 and 3657022 both died inside
+// tooltipClose for exactly this reason; menuClose has the same teardown path).
+// Hiding the window instead unmaps its surface; the subsurface renderer builds
+// a new one and schedules a frame when the window is shown again, and
+// gtk-layer-shell re-applies the layer, anchors, keyboard mode and size on
+// every map, so a reused overlay keeps its modality and repaints.
+//
+// The arrays therefore hold at most one surface per output edge and kind rather
+// than one per open. Monitor removal releases the surfaces of that output.
+static TricksterSurface* trickster_overlay_reusable(GPtrArray* overlays,
+                                                    GdkMonitor* monitor,
+                                                    const gchar* side,
+                                                    const gchar* kind) {
+  if (monitor == nullptr) {
+    return nullptr;
+  }
+  for (guint i = 0; i < overlays->len; i++) {
+    TricksterSurface* surface =
+        (TricksterSurface*)g_ptr_array_index(overlays, i);
+    if (surface->view == nullptr || surface->monitor != monitor) {
+      continue;
+    }
+    if (g_strcmp0(surface->overlay_side, side) != 0) {
+      continue;
+    }
+    if (g_strcmp0(surface->overlay_kind, kind) == 0) {
+      return surface;
+    }
+  }
+  return nullptr;
 }
 
 // Destroys every menu and tooltip surface bound to a removed monitor. The
@@ -1279,18 +1334,29 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
   } else if (g_strcmp0(method, "menuOpen") == 0) {
     const gint64 bar_view_id = method_arg_int(method_call, "barViewId");
     const gchar* side = "top";
+    const gchar* kind = "menu";
     FlValue* args = fl_method_call_get_args(method_call);
     if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
       FlValue* value = fl_value_lookup_string(args, "side");
       if (value != nullptr && fl_value_get_type(value) == FL_VALUE_TYPE_STRING) {
         side = fl_value_get_string(value);
       }
+      value = fl_value_lookup_string(args, "kind");
+      if (value != nullptr && fl_value_get_type(value) == FL_VALUE_TYPE_STRING) {
+        kind = fl_value_get_string(value);
+      }
     }
-    TricksterSurface* menu = trickster_overlay_surface_new(
-        self, trickster_monitor_for_bar(self, bar_view_id), side, FALSE);
+    GdkMonitor* monitor = trickster_monitor_for_bar(self, bar_view_id);
+    TricksterSurface* menu =
+        trickster_overlay_reusable(self->menus, monitor, side, kind);
+    if (menu == nullptr) {
+      menu = trickster_overlay_surface_new(self, monitor, side, kind, FALSE);
+      if (menu != nullptr) {
+        g_ptr_array_add(self->menus, menu);
+      }
+    }
     g_autoptr(FlValue) result = nullptr;
     if (menu != nullptr) {
-      g_ptr_array_add(self->menus, menu);
       result = fl_value_new_int(fl_view_get_id(menu->view));
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
@@ -1302,6 +1368,10 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
       if (menu->view == nullptr || fl_view_get_id(menu->view) != view_id) {
         continue;
       }
+      // Unlike the click-through tooltip, a menu is modal and wants the whole
+      // output: its input region is the GDK default, which a new wl_surface
+      // gets for free, and gtk-layer-shell re-requests exclusive keyboard on
+      // map. Re-arming an empty region here would break dismissal.
       gtk_widget_show(GTK_WIDGET(menu->window));
       GdkRGBA background_color;
       gdk_rgba_parse(&background_color, "#00000000");
@@ -1317,8 +1387,11 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
       if (menu->view == nullptr || fl_view_get_id(menu->view) != view_id) {
         continue;
       }
-      gtk_widget_destroy(GTK_WIDGET(menu->window));
-      g_ptr_array_remove(self->menus, menu);
+      // Hide, never destroy. Tearing down the menu's FlView frees the
+      // renderer's GL objects from the GTK thread, where this engine has no
+      // current context, and libepoxy aborts. The surface stays tracked so the
+      // owning bloc reuses its view id.
+      gtk_widget_hide(GTK_WIDGET(menu->window));
       break;
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
@@ -1332,11 +1405,18 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
         side = fl_value_get_string(value);
       }
     }
-    TricksterSurface* tooltip = trickster_overlay_surface_new(
-        self, trickster_monitor_for_bar(self, bar_view_id), side, TRUE);
+    GdkMonitor* monitor = trickster_monitor_for_bar(self, bar_view_id);
+    TricksterSurface* tooltip =
+        trickster_overlay_reusable(self->tooltips, monitor, side, nullptr);
+    if (tooltip == nullptr) {
+      tooltip =
+          trickster_overlay_surface_new(self, monitor, side, nullptr, TRUE);
+      if (tooltip != nullptr) {
+        g_ptr_array_add(self->tooltips, tooltip);
+      }
+    }
     g_autoptr(FlValue) result = nullptr;
     if (tooltip != nullptr) {
-      g_ptr_array_add(self->tooltips, tooltip);
       result = fl_value_new_int(fl_view_get_id(tooltip->view));
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
@@ -1348,6 +1428,12 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
       if (tooltip->view == nullptr || fl_view_get_id(tooltip->view) != view_id) {
         continue;
       }
+      // GTK destroys a window's wl_surface when it unmaps it and makes a new
+      // one when it maps again; GDK only re-applies a cached input region that
+      // is still marked dirty, so a reused tooltip would otherwise swallow
+      // every pointer event on the output. Re-arm the empty region before the
+      // map commit.
+      trickster_make_click_through(GTK_WIDGET(tooltip->window));
       gtk_widget_show(GTK_WIDGET(tooltip->window));
       GdkRGBA background_color;
       gdk_rgba_parse(&background_color, "#00000000");
@@ -1368,8 +1454,11 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
       if (tooltip->view == nullptr || fl_view_get_id(tooltip->view) != view_id) {
         continue;
       }
-      gtk_widget_destroy(GTK_WIDGET(tooltip->window));
-      g_ptr_array_remove(self->tooltips, tooltip);
+      // Hide, never destroy. Tearing down the tooltip's FlView frees the
+      // renderer's GL objects from the GTK thread, where this engine has no
+      // current context, and libepoxy aborts (cores 3642484 and 3657022). The
+      // surface stays tracked so tooltipOpen reuses it.
+      gtk_widget_hide(GTK_WIDGET(tooltip->window));
       break;
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
@@ -1766,6 +1855,13 @@ static void my_application_activate(GApplication* application) {
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
   if (self->settings_mode) {
+    // A second `trickster --settings` registers as remote and its activate
+    // arrives here. Present the live toplevel; never start a second engine or
+    // window. The remote process exits after the hand-off.
+    if (self->settings_window != nullptr) {
+      gtk_window_present(self->settings_window);
+      return;
+    }
     trickster_settings_show(self, project);
     trickster_install_method_channel(self);
     return;
@@ -1865,12 +1961,9 @@ static gboolean my_application_local_command_line(GApplication* application,
   MyApplication* self = MY_APPLICATION(application);
   gchar** argv = *arguments;
   gboolean want_version = FALSE;
-  gboolean want_settings = FALSE;
   for (int i = 1; argv[i] != nullptr; i++) {
     if (g_strcmp0(argv[i], "--version") == 0) {
       want_version = TRUE;
-    } else if (g_strcmp0(argv[i], "--settings") == 0) {
-      want_settings = TRUE;
     }
   }
   if (want_version) {
@@ -1879,11 +1972,10 @@ static gboolean my_application_local_command_line(GApplication* application,
     return TRUE;
   }
 
-  // The trickster-settings symlink is the same binary in settings mode.
-  g_autofree gchar* program = g_path_get_basename(argv[0]);
-  const gboolean by_name =
-      g_strcmp0(program, "trickster-settings") == 0;
-  self->settings_mode = want_settings || by_name;
+  // The trickster-settings symlink is the same binary in settings mode; the
+  // constructor already picked the matching application id from these args.
+  self->settings_mode =
+      my_application_argv_is_settings(g_strv_length(argv), argv);
   if (self->settings_mode) {
     // Dart branches on --settings; inject it when the symlink supplied it.
     const guint argc = g_strv_length(argv);
@@ -1979,9 +2071,37 @@ static void my_application_init(MyApplication* self) {
   self->keyboard = g_strdup("on_demand");
 }
 
-MyApplication* my_application_new() {
+// The settings window is a second application, not a second bar instance: its
+// own id keeps unique registration separate from the non-unique bar, so the
+// two processes coexist while a second settings launch hands off to the live
+// window instead of starting another engine.
+static const char kSettingsApplicationId[] = "org.trickster.settings";
+
+gboolean my_application_argv_is_settings(int argc, char** argv) {
+  for (int i = 1; i < argc && argv[i] != nullptr; i++) {
+    if (g_strcmp0(argv[i], "--settings") == 0) {
+      return TRUE;
+    }
+  }
+  if (argc > 0 && argv[0] != nullptr) {
+    g_autofree gchar* program = g_path_get_basename(argv[0]);
+    if (g_strcmp0(program, "trickster-settings") == 0) {
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+MyApplication* my_application_new(int argc, char** argv) {
+  const gboolean settings_mode = my_application_argv_is_settings(argc, argv);
+  const gchar* application_id =
+      settings_mode ? kSettingsApplicationId : APPLICATION_ID;
+  const GApplicationFlags flags =
+      settings_mode ? G_APPLICATION_DEFAULT_FLAGS : G_APPLICATION_NON_UNIQUE;
+  // Keep the historical program name: the compositor sees the same app id on
+  // the settings toplevel as before. Only D-Bus registration is new.
   g_set_prgname(APPLICATION_ID);
   return MY_APPLICATION(g_object_new(my_application_get_type(),
-                                     "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     "application-id", application_id, "flags",
+                                     flags, nullptr));
 }

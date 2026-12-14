@@ -168,9 +168,10 @@ class OverlayTooltipState extends Equatable {
 
 const _unset = Object();
 
-/// Owns the tooltip lifecycle: it opens a click-through overlay surface on
-/// the bar's output, retargets it as hover moves between items, and destroys
-/// it when the pointer leaves. The strip surface never changes size.
+/// Owns the tooltip lifecycle: it opens (or reuses) a click-through overlay
+/// surface on the bar's output, retargets it as hover moves between items, and
+/// hides it when the pointer leaves so its view id can be reused. The strip
+/// surface never changes size.
 class OverlayTooltipBloc
     extends Bloc<OverlayTooltipEvent, OverlayTooltipState> {
   OverlayTooltipBloc({required this._layerShell, this._coordinator})

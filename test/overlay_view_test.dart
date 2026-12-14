@@ -66,6 +66,16 @@ class _BarMenuBloc extends BarMenuBloc {
   }
 }
 
+/// A tray menu bloc that can mark a view as retained without a session, which
+/// is the state a reused menu surface sits in between opens.
+class _TrayMenuBloc extends TrayMenuBloc {
+  _TrayMenuBloc() : super(layerShell: SilentLayerShell());
+
+  void ownWithoutSession(int viewId) {
+    emit(TrayMenuState(menuViewIds: {viewId}));
+  }
+}
+
 /// Counts how often a view's strip is built; a strip whose overlay state did
 /// not change is never handed a new widget, so its count stays put.
 class _StripSpy extends StatefulWidget {
@@ -93,14 +103,18 @@ Future<void> _pumpSlots(
   required int viewA,
   required int viewB,
   BarMenuBloc? barMenu,
+  TrayMenuBloc? trayMenu,
 }) {
   final shell = SilentLayerShell();
   return tester.pumpWidget(
     MultiBlocProvider(
       providers: [
-        BlocProvider<TrayMenuBloc>(
-          create: (_) => TrayMenuBloc(layerShell: shell),
-        ),
+        if (trayMenu == null)
+          BlocProvider<TrayMenuBloc>(
+            create: (_) => TrayMenuBloc(layerShell: shell),
+          )
+        else
+          BlocProvider<TrayMenuBloc>.value(value: trayMenu),
         if (barMenu == null)
           BlocProvider<BarMenuBloc>(
             create: (_) => BarMenuBloc(layerShell: shell),
@@ -235,6 +249,53 @@ void main() {
     );
     expect(builds['a'], 1);
     expect(builds['b'], 1);
+  });
+
+  testWidgets('a retained tray view never renders another kind of menu', (
+    tester,
+  ) async {
+    final builds = <String, int>{};
+    final tooltip = _TooltipBloc();
+    final barMenu = _BarMenuBloc();
+    final tray = _TrayMenuBloc();
+    addTearDown(tooltip.close);
+    addTearDown(barMenu.close);
+    addTearDown(tray.close);
+    await _pumpSlots(
+      tester,
+      builds: builds,
+      tooltip: tooltip,
+      trayMenu: tray,
+      barMenu: barMenu,
+      viewA: 100,
+      viewB: 200,
+    );
+
+    // The tray menu's surface is retained between opens (no session), exactly
+    // the state a reused view id sits in. A bar menu opens on its own view.
+    tray.ownWithoutSession(100);
+    barMenu.open(200);
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    final a = find.byKey(const ValueKey<String>('view-a'));
+    final b = find.byKey(const ValueKey<String>('view-b'));
+    expect(
+      find.descendant(of: a, matching: find.text('Trickster Settings')),
+      findsNothing,
+      reason:
+          'OverlayViewSlot checks the tray kind first; a bar menu session must '
+          'never land on a view id the tray menu owns',
+    );
+    expect(
+      find.descendant(of: a, matching: find.text('strip-a')),
+      findsNothing,
+      reason: 'a retained tray surface never falls back to a bar strip',
+    );
+    expect(
+      find.descendant(of: b, matching: find.text('Trickster Settings')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a bar menu belongs only to its own view', (tester) async {
