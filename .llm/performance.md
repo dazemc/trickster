@@ -13,8 +13,8 @@ shipped behavior.
 **Current.** The bar is one process with one Flutter engine, one UI isolate,
 and one raster thread. The engine hosts the bootstrap view, one strip view per
 hosted output, and independent fullscreen overlay views for tray menus,
-tooltips, the calendar, and the volume slider. The settings application is a
-separate process with its own engine.
+tooltips, the calendar, the volume slider, and the automatic volume OSD. The
+settings application is a separate process with its own engine.
 
 Frame cost is therefore process-wide and additive, not per-output:
 
@@ -178,8 +178,8 @@ exponential backoff; the delay resets only after real non-zero levels. Late
 levels from an older generation are ignored. Dispose/close cancels the retry
 timer and both subscriptions and waits for capture cleanup.
 
-Per-view overlay keys keep a menu or tooltip on one output from rebuilding the
-strips on another.
+Per-view overlay keys keep a menu, tooltip, or volume OSD on one output from
+rebuilding the strips on another.
 
 **Current cost caveats:**
 
@@ -435,11 +435,16 @@ objects from the GTK thread where no context is current; libepoxy asserts and
 the process aborts (cores 3642484 and 3657022 both died inside `tooltipClose`;
 `menuClose` shared the same destroy path). `menuClose` and `tooltipClose` now
 hide instead: native keeps one hidden menu surface per (output, edge,
-`MenuSurfaceKind`) and one hidden tooltip per (output, edge), and reuses the
-view id on the next open. `menuShow` keeps the full modal input region;
-`tooltipShow` re-arms the empty click-through region because GTK makes a new
-`wl_surface` on re-map. Monitor removal destroys only that output's overlay
-surfaces; the remaining arrays free at process exit.
+`MenuSurfaceKind`), one hidden tooltip per (output, edge), and one hidden
+click-through volume OSD per (output, edge), and reuses the view id on the next
+open. `menuShow` keeps the full modal input region; `tooltipShow` and `osdShow`
+re-arm the empty click-through region because GTK makes a new `wl_surface` on
+re-map. Monitor removal hides and detaches only that output's strip and
+overlay surfaces (core 3786431: `monitor_removed_cb` destroying a strip FlView
+segfaulted `io.flutter.rast` on screen off); monitor add reattaches them by
+connector, and the retained arrays free at process exit. The OSD adds one
+retained click-through kind per output edge; its live memory delta has not been
+measured separately from the five menu kinds below.
 
 Live proof (2026-12-14, pinned master, installed build, one monitor/top edge):
 ten open/close cycles — empty-bar menu, calendar, volume slider, tray menu, and
@@ -658,7 +663,7 @@ same scenario and keep the numbers with their provenance.
 | Pinned-master install payload `libapp.so` 8,438,824 B | Current | `/usr/lib/trickster/lib/libapp.so` sha256 `40047e68…`; install root 35,342,982 B including `tricksterctl` |
 | Lucide fonts tree-shaken | Current | 13,244 B after `forceCompileTimeTreeShaking`; six unused weights were 3,160,400 B |
 | Seat-active CPU 1.283%, idle 0.050% | Current | One 60 s sample, pid 1322545, 14 modules, PSS 238 MB, 0 swap; scenario, not a budget |
-| Overlays hide and reuse a retained view per (output, edge, kind) | Current | `trickster_overlay_reusable`; live pid 3786431 across two cycles each of bar menu, calendar, volume, tray, and apps, no new cores |
+| Overlays hide and reuse a retained view per (output, edge, kind) | Current | `trickster_overlay_reusable`; live pid 3786431 across two cycles each of bar menu, calendar, volume, tray, and apps, no new cores; volume OSD shares the click-through array with its own `"osd"` kind |
 | Retained-overlay memory cost | Current | +32 MB RSS / +37 MB PSS for five menu kinds on one 4K/scale-2 output (~6 MB per kind); one snapshot, not a budget |
 | Settings application is single-instance | Current | `org.trickster.settings` registration; a second launch exits after presenting the live window |
 | `!strip` with runner-only strip | Current | Arch PKGBUILDs |
