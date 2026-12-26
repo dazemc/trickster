@@ -64,7 +64,14 @@ effect. When a monitor disappears, its strip is hidden and detached (blur
 released, monitor cleared) but its FlView is retained; a returning monitor with
 the same connector reattaches and remaps that same view, so screen off/on does
 not finalize a strip FlView. One strip is retained per connector, not per
-event.
+event. `apply_layer_shell` syncs the FlView's cross-axis size request with the
+strip band. Reattach and a visible show resize the window to 1×1 before
+showing, queue resize down to the FlView leaves plus a draw, and arm a per-map
+3 s watchdog; hide or detach cancels it and resets `first_frame_seen`. Because
+the engine's `first-frame` signal fires once per FlView, native sends
+`frameRequested` with the view id and map generation; Dart forces a frame and
+replies `framePresented`, and native clears the watchdog only when the
+generation matches and both window and FlView allocations exceed 1 px.
 
 **Overlays.** Tray menus, tray tooltips, the clock calendar, the volume
 slider, and the automatic volume OSD each get an independent
@@ -190,14 +197,21 @@ seats. A missing protocol means samplers keep their normal cadence. The
 settings process does not install the observer.
 
 **Sink volume.** The default sink is watched over PipeWire while the media
-module is configured. The watcher tracks the bound metadata, node, and device
-global ids; every proxy carries removed/destroy watches, so a global removal
-clears its reading and a re-advertised default binds a fresh proxy. There is no
-second volume watcher: `VolumeOsdBloc` is driven by the same `SinkVolumeBloc`
-transitions around each strip when `media.volume_osd` is enabled, ignores the
-first reading, startup/active-only changes, and non-change samples, shows or
-refreshes a click-through bottom-centered OSD with the level/mute state, and
-auto-hides it after about 1.5 s.
+module is configured. Production `PipeWireVolume` handles share one
+process-wide core and reference-count it: the native watcher starts on the
+first handle and stops on the last, so an overlapping retiring media bloc
+cannot stop a live replacement or clear its method-channel handler, and a new
+listener receives the core's latest reading; an explicit channel keeps an
+isolated core for tests. The watcher tracks the bound metadata, node, and
+device global ids; every proxy carries removed/destroy watches, so a global
+removal clears its reading and a re-advertised default binds a fresh proxy.
+There is no second volume watcher: `VolumeOsdBloc` is driven by the same
+`SinkVolumeBloc` transitions around each strip when `media.volume_osd` is
+enabled, ignores the first reading, startup/active-only changes, and
+non-change samples, shows or refreshes a click-through bottom-centered OSD
+card with a centered column — accent-colored volume glyph, percentage, optional
+muted label, and accent-filled level track — and auto-hides it after about
+1.5 s.
 
 **Control socket.** One server owns
 `$XDG_RUNTIME_DIR/trickster/control.sock`. A live socket is probed before
@@ -218,6 +232,20 @@ NetworkManager (preferred) or iwd is read directly over the system D-Bus when
 it owns the bus, adding SSID, signal, band, and connectivity state; owner
 changes rebuild or clear that metadata plane, and the kernel reading remains
 the fallback when neither service is present.
+
+**Wallpaper accent.** When `accent_source` is `wallpaper`, the bar samples each
+output's awww/swww cache image and falls back to a bounded `grim` strip capture
+for outputs without one. `vibrantCandidates` filters near-gray and dark
+pixels, groups them in RGB with deterministic farthest-point initialization
+and bounded k-means, scores clusters by saturation/value vibrancy and contrast
+against the dominant background rather than raw population, dedupes by
+weighted RGB distance, and returns up to five canonical seeds strongest-first;
+an animated GIF contributes its first frame. Setting
+`appearance.accent_image` samples that one bounded image for every output and
+skips the cache watcher and `grim`; clearing it returns to wallpaper/screenshot
+sampling. Settings reads the bar's control `status` for candidates on focus,
+resume, save, and cache changes (no interval poll) and sends a new image path
+through `WallpaperAccentEnabled`.
 
 ## Workspaces
 
@@ -257,6 +285,28 @@ can exhaust before `hicolor` on a large theme set), with a window-class
 fallback for unmatched entries, and decode through `PipArtworkCache`. The
 settings editor loads the catalog once when its panel opens and filters in
 memory; already-pinned desktop ids are excluded from its candidates.
+
+**Unified Apps module.** `apps` is the single module for system-tray items,
+idle pinned launchers, and running windows; there is no separate `tray` module
+in the catalog. `ModuleScope` provides one `TrayBloc` whenever `apps` is
+enabled, and the strip always renders `AppsTrayPill`: tray items, divider,
+idle pinned launchers, divider, running windows. The dividers are visible
+accent-colored bars (2 px thick, 22 px long, rounded ends) rendered only
+between two non-empty segments. `resolveAppsTraySegments` owns the mapping: a
+pin is idle only while no open window matches it, running windows of pinned
+apps stay in the running segment rather than folding into the pin, and closing
+the last window returns the idle pin. Tray preference hides both the matching
+pin and its running windows. Dedupe uses `trayItemIdentities` (title, icon
+name, and non-unique StatusNotifier id parts; `:1.23` unique bus names and
+generic SNI bus names are ignored) against normalized app identities, with
+exact matches or containment on both sides of at least four characters.
+Disabling Apps removes the entire tray/pins/running cluster and disposes the
+tray bloc; enabling it restores all three. Legacy `settings.json` documents
+listing `tray` migrate on decode: `apps` takes the tray position when absent,
+a document listing both keeps `apps` once and drops `tray`, and a legacy tray
+`module_placement` maps to `apps` only when `apps` has no explicit placement.
+`defaultModuleZone('apps')` leads the strip. The standalone `TrayPill` and
+`AppsPill` widgets remain only for direct component tests.
 
 ## Logging
 
@@ -298,7 +348,9 @@ history.
 connection and still runs on the UI isolate. Its UI boundary is
 `StatusNotifierClient`: tray models live in `status_notifier_models.dart`,
 icon-file/SVG decoding lives in `tray_icon_decoder.dart`, and the service keeps
-D-Bus pixmap decoding and icon-path resolution. `TrayBloc` depends on the
+D-Bus pixmap decoding and icon-path resolution. Because Apps owns the tray,
+tray items feed `AppsTrayPill`'s tray segment whenever `apps` is enabled; no
+separate tray module or pill exists. `TrayBloc` depends on the
 interface; production defaults to the worker proxy while the local service is
 retained for tests and injected use. A transport failure discards that client,
 recreates the watcher endpoint and signal subscriptions, re-registers the
@@ -310,10 +362,11 @@ cheap `GetId` heartbeat detects a silent bus drop.
 endpoint, registrations, property/menu parsing, and heartbeat. Bounded
 protocol payloads carry commands, replies, snapshots, menu entries, and icon
 payloads; icon-name paths cross as paths and are decoded by `TrayIconDecoder`
-on the UI isolate. The proxy spawns the worker only when the configured tray
-module receives `TrayStarted`, respawns after isolate death with 1 s→30 s
-capped backoff, and sends a dispose command before killing it. A disabled tray
-creates no bloc or worker. Live tray verification remains deferred.
+on the UI isolate. The proxy spawns the worker only when the Apps module's
+`TrayBloc` receives `TrayStarted`, respawns after isolate death with
+1 s→30 s capped backoff, and sends a dispose command before killing it.
+Disabling Apps creates no tray bloc or worker. Live tray verification remains
+deferred.
 
 **MPRIS worker.** MPRIS runs in a dedicated widget-free worker isolate: its
 service and only DBusClient live there, snapshots cross back as JSON-compatible
@@ -335,11 +388,12 @@ kills the worker.
 **Current.** Ownership is split so every long-lived object has one owner:
 
 - Native runner: engine, bootstrap/strip/overlay views, layer-shell windows,
-  blur effect and regions, idle registry/seats/notifier, PipeWire capture and
-  volume streams.
+  blur effect and regions, idle registry/seats/notifier, PipeWire capture
+  stream, and the single native sink-volume watcher.
 - Dart bar app: config watcher, control server, overlay coordinator and blocs
   (tray menu, calendar, volume slider, volume OSD, tooltip), wallpaper accent
-  bloc, settings and outputs transports.
+  bloc, the process-wide reference-counted sink-volume core, settings and
+  outputs transports.
 - MPRIS worker isolate: `MediaPlayerService`, its DBusClient, snapshots, and
   recovery timers; only JSON-compatible state and command replies cross back.
 - Module blocs: their sampler, D-Bus client, socket, worker isolate, or timer.
