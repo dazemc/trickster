@@ -68,14 +68,22 @@ A valid live `settings.json` always wins, even when its revision is lower than o
 ### Module options
 
 The `modules` list enables the modules and sets their order inside each
-placement zone; `module_placement` decides the zone, defaulting to the tray
-leading, the workspace rail centered, and the rest trailing.
+placement zone; `module_placement` decides the zone, defaulting to Apps leading,
+the workspace rail centered, and the rest trailing.
 
 `modules` must be a list of strings. A missing key enables the default module
 set; an explicit empty list stays empty. A non-list value or a non-string entry
 rejects the document at decode, so the bar keeps last-good settings instead of
 silently enabling every module. Duplicate names keep their first occurrence,
 and unknown names stay in the document but render nothing.
+
+`apps` is the single unifying module for system-tray icons, idle pins, and
+running windows; there is no separate `tray` module or toggle. A legacy document
+listing `tray` migrates on load: when `apps` is absent, `apps` takes the tray
+position; when both are listed, one `apps` entry remains and `tray` is dropped.
+A legacy `tray` entry in `module_placement` is dropped, moving to `apps` only
+when `apps` has no explicit placement. Canonical writes never contain `tray`,
+and one Apps toggle enables or disables the whole cluster.
 
 Each module reads typed options from the same document. Invalid values are
 rejected at decode, so a live reload keeps the last-good settings.
@@ -95,21 +103,21 @@ answer. Keyboard layout prefers the running bar's control status (a backend
 with an active layout) and falls back to the settings process environment.
 
 - `accent_source` (`custom` or `wallpaper`, default `custom`) — where the
-  accent comes from. `wallpaper` samples the host wallpaper's dominant
-  color from the awww/swww cache and follows wallpaper changes, falling back
+  accent comes from. `wallpaper` extracts a vibrant accent palette from the
+  host wallpaper's awww/swww cache, follows wallpaper changes, and falls back
   to a `grim` capture of the strip band when an output has no cache image;
-  the bar starts no sampler unless this source asks for one. The settings
-  window asks a running bar's control status for its already-computed
-  candidates and re-asks when the window regains focus, the app resumes, a
-  settings save lands, or the wallpaper cache changes — never on a timer. It
-  falls back to its own sample immediately when no bar answers, and after a
-  bounded retry when a reachable bar has not produced candidates yet. A
-  wallpaper change invalidates the cached strip capture; a geometry-only
-  refresh may reuse it.
+  `appearance.accent_image` replaces that source with one local image. The bar
+  starts no sampler unless this source asks for one. The settings window asks
+  a running bar's control status for its already-computed candidates and
+  re-asks when the window regains focus, the app resumes, a settings save
+  lands, or the wallpaper cache changes — never on a timer. It falls back to
+  its own sample immediately when no bar answers, and after a bounded retry
+  when a reachable bar has not produced candidates yet. A wallpaper change
+  invalidates the cached strip capture; a geometry-only refresh may reuse it.
 - `accent_wallpaper_pick` (`#RRGGBB`, optional) — with the wallpaper
-  source, the extracted candidate closest in hue; the dominant candidate
-  applies when absent. The settings application lists the palette with
-  copyable hex values.
+  source, the extracted candidate closest in hue; the strongest accent
+  candidate applies when absent. The settings application lists the palette
+  with copyable hex values.
 - `display_appearance` (optional object keyed by connector) — per-display
   overrides of the accent keys; a missing key falls back to the global one.
   A connector that unplugged but still owns an override keeps its own chip
@@ -119,10 +127,20 @@ with an active layout) and falls back to the settings process environment.
 - `appearance.blur` (bool, default `true`) — when false the pills keep the
   opaque fill even if the host advertises `ext-background-effect`; the clock
   calendar's panel follows the same choice.
+- `appearance.accent_image` (string or null, optional) — local image sampled
+  for every output instead of the awww/swww wallpaper cache and `grim`
+  fallback while the wallpaper source is active. The Appearance tab picks the
+  file through the image chooser (GIF included), shows the path or “Using
+  wallpaper/screenshot”, and clears it back to wallpaper sampling. The bounded
+  reader/thumbnailer path decodes one frame, so an animated GIF uses its first
+  frame. Candidates come from the same deterministic vibrant palette scoring
+  as the wallpaper (minority highlights, not the dominant background),
+  strongest first.
 - `module_placement` (optional object) — per-module zone along the strip's
-  main axis: `leading`, `center`, or `trailing`. Defaults: the tray leads,
-  the workspace rail centers, and every other module trails. The settings
-  application exposes the same choice per module.
+  main axis: `leading`, `center`, or `trailing`. Defaults: Apps leads, the
+  workspace rail centers, and every other module trails. The settings
+  application exposes the same choice per module and has no Tray row; legacy
+  `tray` placement migrates as described above.
 - The settings modules page groups rows by zone, drags them between zones
   with edge auto-scroll, and supports `Ctrl+Arrow` reorder plus
   `Ctrl+Shift+Arrow` zone moves from the drag handle. An enabled row follows
@@ -262,10 +280,13 @@ with an active layout) and falls back to the settings process environment.
   paints from the default sink's band levels, and `media.volume_step`
   (1–25, default 5) sets the percent each wheel notch over the volume
   readout moves the sink. `media.volume_osd` (bool, default `true`) shows a
-  non-modal click-through overlay with the sink glyph, percentage, mute state,
-  and level track whenever the default sink level or mute changes; it auto-hides
-  after about 1.5 s. The OSD exists only while the media module is configured
-  and reuses that module's sink watcher — no second volume watcher.
+  non-modal click-through overlay with a centered accent-colored sink glyph,
+  percentage, optional mute label, and accent-filled level track whenever the
+  default sink level or mute changes; it auto-hides after about 1.5 s. The OSD
+  exists only while the media module is configured and reuses that module's
+  sink watcher — no second volume watcher. The shared watcher is
+  reference-counted across media blocs, so a provider swap cannot stop a live
+  replacement and a new handle replays the latest reading.
 - `opencode.meter` (`rolling`, `weekly`, or `monthly`, default `rolling`) —
   which OpenCode Go allowance window the pill headlines; the hover label
   always carries all three. `opencode.show_cost` (bool, default `true`) —
