@@ -161,6 +161,10 @@ The document carries:
 - `appearance`, `workspaces`, `apps`, `cpu`, `ram`, `temperature`, `disk`,
   `clock`, `battery`, `network`, `gpu`, `vram`, `media`, `opencode`: nested
   module options;
+- `media.volume_osd`: bool, default `true` — show the click-through volume
+  overlay on default-sink level or mute changes. It is wired only while the
+  media module is configured and reuses that module's `SinkVolumeBloc`; no
+  second sink watcher is created;
 - `locale`: `en` or `zh`; null follows the system.
 
 Every write is revision-checked against a fresh read of the live document.
