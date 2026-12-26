@@ -287,12 +287,12 @@ samplers keep their normal cadence.
 | Battery | 5 s sysfs | Paused; one fresh sample on resume; async sysfs I/O; equal status deduplicated |
 | OpenCode | 60 s HTTP | Paused; one fresh request on resume; in-flight generation dropped |
 | MPRIS | Worker isolate; D-Bus signals + 60 s recovery | Recovery scan paused; signals and current state stay live; one scan on resume; 16-player cap |
-| StatusNotifier | Worker isolate; UI icon decode; 45 ms coalesce | Worker starts with the configured tray module; event-driven |
+| StatusNotifier | Worker isolate; UI icon decode; 45 ms coalesce | Worker starts with the Apps module's tray bloc; event-driven |
 | Workspaces | Sway/Hyprland/niri events | Event-driven; Hyprland 32 ms debounce |
 | Clock | minute-aligned / 1 Hz | Continues |
-| Wallpaper accent | wall-clock cache change, 300 ms debounce; settings focus/resume/save/cache refresh | Only when source is wallpaper; settings asks the bar first, bounded settle when reachable but unusable, local sampler fallback; no interval poll |
+| Wallpaper accent | wall-clock cache change, 300 ms debounce; settings focus/resume/save/cache refresh | Only when source is wallpaper or explicit accent image; accent image skips the cache watcher and grim and samples once for all outputs; settings asks the bar first, bounded settle when reachable but unusable, local sampler fallback; no interval poll |
 | Visualizer | 33 ms PipeWire pump | Only playing and visible |
-| Sink volume | PipeWire watch | While the media module is configured |
+| Sink volume | PipeWire watch | While the media module is configured; one shared reference-counted core starts native on 0→1 and stops on 1→0, latest reading replayed |
 
 Rules that follow from the table:
 
@@ -306,7 +306,10 @@ Rules that follow from the table:
   the first sample, a counter reset, or an interface/link change.
 - The visualizer capture and FFT isolate exist only while playing and visible.
 - The sink volume is watched over one PipeWire connection, event-driven, never
-  through `wpctl` or a poll.
+  through `wpctl` or a poll. Production handles share a process-wide
+  reference-counted core: the native watcher starts on the first handle, stops
+  on the last, and replays its latest reading to new listeners, so a retiring
+  media bloc cannot stop a live replacement.
 - Battery is **not** UPower today. It is a 5 s asynchronous sysfs sampler,
   paused with the seat, with overlapping/post-pause reads generation-guarded
   and equal status deduplicated; the UPower migration is an open
@@ -366,8 +369,16 @@ at 1 s, then sends; a second control during that wait is refused rather than
 queued, so retries never stack. StatusNotifier's default is the worker
 path: it owns the only D-Bus client and watcher objects and crosses bounded
 snapshot/menu/command payloads, while icon files stay UI-decoded. The worker
-starts only with the configured tray module's `TrayStarted`; the local service
-remains for tests. Live tray verification remains deferred.
+starts only with the Apps module's `TrayStarted`; the local service remains
+for tests. Live tray verification remains deferred.
+
+**Sink volume lifetime.** Production `PipeWireVolume` handles share one
+process-wide core that owns the single method-channel handler and broadcast
+stream. `start`/`stop` reference-count it: `volumeStart` runs only on 0→1 and
+`volumeStop` only on 1→0, so an old media bloc closing during a provider swap
+leaves the new watcher intact, and a new listener gets the cached latest
+reading. `dispose` is idempotent; an explicit `channel` keeps an isolated core
+for tests. No interval poll and no `wpctl` invocation.
 
 **Workspaces.** Sway/i3 IPC, Hyprland sockets, and niri's event stream are
 event-driven. All three dedup snapshots against the last emission; niri's
@@ -387,15 +398,23 @@ invalidates the entry and dispose frees the table. Dart probes idle once with a
 1 s timeout before `runWidget`. The entrance animation starts with the first
 pills.
 
-**Current — startup thickness guard and first-frame watchdog.** A strip's
-layer surface starts 1 px wide, so the first Dart layout used to resize the
-`FlView` to 3840x200; every zone overgrew, text wrapped, and the strip asked
-for needed+10 px. Native now drops `surfaceThickness` requests until the
-measured axis is configured, removing that tall transient on every launch. A
-3 s first-frame watchdog logs an unpresented strip once instead of leaving it
-silent; in a clean cold start it emits nothing. The remaining invisible-strip
-risk is tracked in `.llm/suggestions.md` as the 3.50 subsurface presentation
-race.
+**Current — startup thickness guard and per-map first-frame watchdog.** A
+strip's layer surface starts 1 px wide, so the first Dart layout used to
+resize the `FlView` to 3840x200; every zone overgrew, text wrapped, and the
+strip asked for needed+10 px. Native now drops `surfaceThickness` requests
+until the measured axis is configured, removing that tall transient on every
+launch. A 3 s watchdog is armed on every map, not only the first: configure,
+monitor reattach, and visible show queue a resize down to the FlView leaves
+plus a draw; reattach resizes the window to 1×1 before showing; and
+`apply_layer_shell` syncs the FlView cross-axis request. Because the engine's
+`first-frame` signal fires once per FlView, native sends `frameRequested` with
+view id and map generation after the queued allocation; Dart forces a frame
+via `scheduleForcedFrame` and acknowledges `framePresented`, and native clears
+the watchdog only on a matching generation with window and FlView allocations
+both above 1 px. Hide and detach cancel the watchdog and reset
+`first_frame_seen`. A clean map logs nothing; a still-blank strip logs one
+watchdog line per map. The remaining first-launch risk is tracked in
+`.llm/suggestions.md`.
 
 **Current reload.** `_apply` reconciles native outputs on the first apply and
 whenever `OutputsConfig` changed; a settings-only reload applies blocs without
@@ -442,7 +461,8 @@ re-arm the empty click-through region because GTK makes a new `wl_surface` on
 re-map. Monitor removal hides and detaches only that output's strip and
 overlay surfaces (core 3786431: `monitor_removed_cb` destroying a strip FlView
 segfaulted `io.flutter.rast` on screen off); monitor add reattaches them by
-connector, and the retained arrays free at process exit. The OSD adds one
+connector and rearms the strip's per-map frame request and watchdog, and the
+retained arrays free at process exit. The OSD adds one
 retained click-through kind per output edge; its live memory delta has not been
 measured separately from the five menu kinds below.
 
@@ -512,8 +532,14 @@ Caps:
 discarded rather than retained. `WallpaperSourceLimits` rejects sources over
 16384 px on either side or 40 MP before a codec is instantiated; the codec
 decodes only the first frame and scales the longest side to 64 px for the pixel
-scan. The bloc debounces cache changes by 300 ms and caches eight paths by
-mtime.
+scan. `vibrantCandidates` runs deterministic farthest-point initialization and
+at most 10 bounded k-means iterations over 16 RGB centers, scores clusters by
+saturation/value vibrancy and contrast against the dominant background, and
+dedupes by weighted RGB distance 40; a cluster needs at least 0.2% of pixels.
+An explicit `appearance.accent_image` uses the same bounded
+reader/thumbnailer path for one file and replicates its candidates to every
+output, skipping the cache watcher and `grim`. The bloc debounces cache changes
+by 300 ms and caches eight paths by mtime.
 
 A source over the byte cap is not read into Dart. `ProcessWallpaperThumbnailer`
 asks `magick` for `"path[0]"` at 64x64 with 64 MiB memory/map limits, or falls
@@ -536,12 +562,14 @@ the source invalidates both. A wallpaper-cache event clears the per-output grim
 captures because the capture includes the wallpaper behind the strip; a
 geometry-only refresh reuses them.
 
-The runtime proof for `/home/daze/Personal/Pictures/night_city.gif` (268,902,170
-bytes, 3840x2160) in an isolated hidden bar produced wallpaper accent
-`#636ea6` (canonical seed from the muted blue/purple first frame) with VmHWM
-167,452 kB. The GIF was opened only by external decoder child PIDs, not the bar.
-This is a fixed scenario, not a memory budget; the earlier 269 MB/1.64 GiB
-observation remains the reason for the cap.
+The VmHWM proof for `/home/daze/Personal/Pictures/night_city.gif` (268,902,170
+bytes, 3840x2160) in an isolated hidden bar measured 167,452 kB with the GIF
+opened only by external decoder child PIDs, not the bar; that run predates the
+k-means palette and reported the single old seed `#636ea6`. The installed bar
+on the same file now reports three vibrant candidates, `#a66f6c` (warm coral),
+`#6473a6` (blue), and `#826ca6` (violet), strongest first. This is a fixed
+scenario, not a memory budget; the earlier 269 MB/1.64 GiB observation remains
+the reason for the cap.
 
 **Current — tray decode and property caps.** `_decodeIconFile` reads intrinsic
 dimensions through `ImageDescriptor.encoded`, rejects non-positive, over
@@ -648,7 +676,7 @@ same scenario and keep the numbers with their provenance.
 | Blur capability-gated, per-pill region | Current | Runner + `BlurRegionController`; settings RGBA/apply unconditional; host advertises the capability |
 | Blur region cache | Current | `(bounds, radius)` rows, dirty/structural flush; unchanged bounds do not rebuild |
 | Tray 64/256/8 MiB caps plus 4096 px/4.2 MP raster, known-property retention, digest equality | Current | `_StatusNotifierLimits`, `_decodeIconFile`, `retainStatusNotifierItemProperties`, `SystemTrayIconPixmap` |
-| Wallpaper caps plus external 64 px thumbnail for oversized sources | Current | `readWallpaperSource`, `WallpaperSourceLimits`, `ProcessWallpaperThumbnailer`; 269 MB GIF → `#636ea6`, VmHWM 167,452 kB |
+| Wallpaper caps, external 64 px thumbnail, and vibrant palette | Current | `readWallpaperSource`, `WallpaperSourceLimits`, `ProcessWallpaperThumbnailer`, `vibrantCandidates` (k-means/vibrancy); 269 MB GIF → `#a66f6c`/`#6473a6`/`#826ca6`; VmHWM 167,452 kB measured before k-means; `accent_image` skips cache watcher/grim |
 | Settings prefers the bar's wallpaper state | Current | `loadBarWallpaperAccentProbe`, `WallpaperAccentBloc(remoteProbe:)`; focus/save/cache refresh, 100/250/500 ms bounded settle, single-flight probes; headless A/B removes decoder/grim execs |
 | Settings initial reads are concurrent | Current | `_settle` in `SettingsAppBloc._onLoad`; gated transport test |
 | Settings save reuses the write response | Current | `NativeSettingsStore.write` returns `SettingsDocument` |
@@ -656,7 +684,7 @@ same scenario and keep the numbers with their provenance.
 | Same-slot drag previews do not emit | Current | `ModulesBloc.lastPointer` outside reactive state |
 | Connector lookup cached per monitor | Current | `connector_cache`; add/remove invalidation, dispose free |
 | 1 Hz samplers share one wall-clock tick | Current | `sample_clock.dart` across CPU/RAM/temperature/network/brightness/GPU; 11 tests |
-| Startup thickness guard and 3 s first-frame watchdog | Current | Native ignores thickness before the measured axis; clean cold start has zero 3840x200 lines and zero watchdog lines |
+| Startup thickness guard and per-map 3 s frame watchdog | Current | Native ignores thickness before the measured axis; reattach/visible show resize, refresh leaves, request a frame round-trip, and rearm the generation-checked watchdog; clean cold start emits zero 3840x200 lines and zero watchdog lines |
 | Settings glass requests the effect independently of the probe | Current | `my_application.cc` unconditional RGBA/apply; probe dispatches until capabilities; `--check` reports advertised |
 | Persistent runtime log for both processes | Current | `logging.dart` + `runner/trickster_log.cc`; 1 MiB + `.1`, XDG state path, runtime/tmp/stderr fallbacks, one `O_APPEND` write per record |
 | Clean release bundle 27,555,054 B; deployed 3.50.2 batch 27,588,022 B | Current | Dependency-upgrade bundle; 3.50.2 deployed `libapp.so` 8,422,360 B |
@@ -664,6 +692,7 @@ same scenario and keep the numbers with their provenance.
 | Lucide fonts tree-shaken | Current | 13,244 B after `forceCompileTimeTreeShaking`; six unused weights were 3,160,400 B |
 | Seat-active CPU 1.283%, idle 0.050% | Current | One 60 s sample, pid 1322545, 14 modules, PSS 238 MB, 0 swap; scenario, not a budget |
 | Overlays hide and reuse a retained view per (output, edge, kind) | Current | `trickster_overlay_reusable`; live pid 3786431 across two cycles each of bar menu, calendar, volume, tray, and apps, no new cores; volume OSD shares the click-through array with its own `"osd"` kind |
+| Sink volume shared watcher core | Current | Production `PipeWireVolume` handles reference-count one native start/stop; latest reading replayed; explicit channel isolated for tests |
 | Retained-overlay memory cost | Current | +32 MB RSS / +37 MB PSS for five menu kinds on one 4K/scale-2 output (~6 MB per kind); one snapshot, not a budget |
 | Settings application is single-instance | Current | `org.trickster.settings` registration; a second launch exits after presenting the live window |
 | `!strip` with runner-only strip | Current | Arch PKGBUILDs |
