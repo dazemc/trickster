@@ -31,20 +31,20 @@ The widget split mirrors Denial: the strip paints nothing, modules are borderles
 
 ## State
 
-`flutter_bloc` carries all state in both processes: explicit events and states, no Cubits, no `ChangeNotifier` application state. In the bar, `ModuleScope` builds one provider per configured module, so a disabled module owns no bloc, no subscription, and no timer; the settings application carries its own blocs under the same rule. Every state ships `toJson`/`fromJson` from day one (convention only, no HydratedBloc) so `tricksterctl status` reads real state later.
+`flutter_bloc` carries all state in both processes: explicit events and states, no Cubits, no `ChangeNotifier` application state. In the bar, `ModuleScope` builds one provider per configured module, so a disabled module owns no bloc, no subscription, and no timer; the settings application carries its own blocs under the same rule. The unified Apps module owns the system tray, idle pins, and running windows under one toggle; legacy `tray` module settings migrate to it on decode. Every state ships `toJson`/`fromJson` from day one (convention only, no HydratedBloc) so `tricksterctl status` reads real state later.
 
 ## Ported vs. replaced
 
 Ported from Denial's `dart_shell` (GPL-3.0-or-later, attribution preserved): pill cards, theme tokens, motion springs, clock behavior, UPower/MPRIS/SNI service shapes, CPU/GPU status, settings-store shape, `system_bar=` grammar, strip math.
 
-Honestly replaced: `denial_bridge` workspaces → per-compositor JSON-over-unix-socket backends; wallpaper accent → configured color plus the optional local sampler (the awww/swww cache, falling back to a `grim` screencopy of the strip band for outputs without a cache image); XEmbed tray → omitted; exclusive zone → layer-shell request.
+Honestly replaced: `denial_bridge` workspaces → per-compositor JSON-over-unix-socket backends; wallpaper accent → configured color plus the optional local sampler (the awww/swww cache, an explicit `appearance.accent_image`, or falling back to a `grim` screencopy of the strip band for outputs without a cache image); XEmbed tray → omitted (StatusNotifier tray items live in the unified Apps pill with pins and running windows); exclusive zone → layer-shell request.
 
 ## Performance rules
 
 - AOT release only. One engine, one UI isolate, one process; blocking OS work (compositor IPC, NVML, the visualizer's PipeWire capture and FFT) runs on widget-free worker isolates that die with their work.
 - Disabled modules start nothing. Event-driven D-Bus and IPC; bounded `/proc` sampling with reused buffers.
 - Seat idle is observed through `ext-idle-notify-v1` (inhibitor-aware, 60 s). CPU, GPU/VRAM, RAM, temperature, and disk samplers stop while idle and take one fresh sample on resume; the clock and event-driven modules keep running. Without the protocol, sampling keeps its normal cadence.
-- Exclusive zone equals the laid-out strip. Dead-output surfaces die immediately.
+- Exclusive zone equals the laid-out strip. A removed monitor hides and detaches its retained strip and overlay views without destroying them, and a returning connector reattaches them, queues a resize/draw, forces a frame round-trip, and re-arms the per-map watchdog; disruptive config reloads still destroy and recreate strips.
 - Backdrop blur only with `ext-background-effect`, and only over the pill bounds (a scanline region per card) — never the whole strip; without the protocol the cards fall back to translucent fills. The blurred fill is Denial's dark backing plus a painted rim; no fake backdrop copies. Overlay surfaces (menu, tooltip, calendar) composite translucent fills and never take the native effect.
 - Log on state changes and errors only. No per-frame or per-sample logging. Debug/profile builds trace every bloc event, transition, error, and lifecycle to stderr (`TricksterObserver`); release stays silent.
 
