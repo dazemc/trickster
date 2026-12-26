@@ -147,8 +147,16 @@ The document carries:
   strings: a missing key defaults to `knownModules`, an empty list stays
   empty, and a non-list value or a non-string entry throws `FormatException`
   instead of silently defaulting. Duplicates keep their first occurrence;
-  unknown names stay in the document but render and start nothing.
-- `module_placement`: leading/center/trailing zone per module;
+  unknown names stay in the document but render and start nothing. `apps` is
+  the single unifying module for system-tray items, idle pins, and running
+  windows; `tray` is retired from the catalog. Legacy documents listing `tray`
+  migrate on decode: if `apps` is absent it takes the tray position, and if
+  both appear `apps` stays once and `tray` is dropped. Canonical writes never
+  contain `tray`.
+- `module_placement`: leading/center/trailing zone per module. Defaults: Apps
+  leads, workspaces center, rest trailing. A legacy `tray` entry is dropped
+  and maps to `apps` only when `apps` has no explicit placement; invalid zone
+  values still reject the document.
 - `apps.pins`: the ordered pinned-launcher list, each entry
   `{desktop_id, name, icon, wm_class}`. The cached name and icon keep a pin
   readable when its desktop file disappears, and the settings pin editor
@@ -161,10 +169,21 @@ The document carries:
 - `appearance`, `workspaces`, `apps`, `cpu`, `ram`, `temperature`, `disk`,
   `clock`, `battery`, `network`, `gpu`, `vram`, `media`, `opencode`: nested
   module options;
+- `appearance.accent_image`: trimmed string path or null. When set while the
+  wallpaper source is active, every output samples that image through the
+  bounded reader/thumbnailer path and `WallpaperAccentBloc` skips the cache
+  watcher and grim; clearing returns to the wallpaper/screenshot path.
+  Animated GIFs decode their first frame. Candidates come from the same
+  deterministic RGB k-means palette scored by vibrancy and contrast, strongest
+  first.
 - `media.volume_osd`: bool, default `true` — show the click-through volume
   overlay on default-sink level or mute changes. It is wired only while the
   media module is configured and reuses that module's `SinkVolumeBloc`; no
-  second sink watcher is created;
+  second sink watcher is created. The card is a centered column with an
+  accent-colored glyph, percentage, optional muted label, and accent-filled
+  level track. Production `PipeWireVolume` handles share one reference-counted
+  process-wide core (native start on 0→1, stop on 1→0, latest reading
+  replayed), so a media-provider swap cannot stop or clear a live watcher;
 - `locale`: `en` or `zh`; null follows the system.
 
 Every write is revision-checked against a fresh read of the live document.
