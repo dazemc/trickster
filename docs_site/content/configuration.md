@@ -261,7 +261,11 @@ with an active layout) and falls back to the settings process environment.
   it. `media.bars` (3–12, default 4) sets how many bars the equalizer mark
   paints from the default sink's band levels, and `media.volume_step`
   (1–25, default 5) sets the percent each wheel notch over the volume
-  readout moves the sink.
+  readout moves the sink. `media.volume_osd` (bool, default `true`) shows a
+  non-modal click-through overlay with the sink glyph, percentage, mute state,
+  and level track whenever the default sink level or mute changes; it auto-hides
+  after about 1.5 s. The OSD exists only while the media module is configured
+  and reuses that module's sink watcher — no second volume watcher.
 - `opencode.meter` (`rolling`, `weekly`, or `monthly`, default `rolling`) —
   which OpenCode Go allowance window the pill headlines; the hover label
   always carries all three. `opencode.show_cost` (bool, default `true`) —
