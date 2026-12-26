@@ -522,7 +522,7 @@ void main() {
   });
 
   group('strip hit testing', () {
-    testWidgets('empty strip opens the menu; a tray module keeps its own', (
+    testWidgets('empty strip opens the menu; Apps keeps its own', (
       tester,
     ) async {
       final service = _FakeTrayService(_entries);
@@ -534,7 +534,7 @@ void main() {
       // awaiting close inside FakeAsync can hang on the event pipeline.
       await pumpBarHarness(
         tester,
-        settings: const BarSettings(modules: ['tray']),
+        settings: const BarSettings(modules: ['apps']),
         trayBuilder: () => tray,
       );
       await tester.pump(const Duration(milliseconds: 500));

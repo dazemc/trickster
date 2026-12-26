@@ -53,6 +53,18 @@ void main() {
     expect(calls, hasLength(2));
   });
 
+  test('dispose is idempotent after stop', () async {
+    final volume = PipeWireVolume(channel: _channel);
+    expect(await volume.start(), isTrue);
+    await volume.stop();
+
+    volume.dispose();
+    volume.dispose();
+
+    expect(volume.isRunning, isFalse);
+    expect(calls.map((call) => call.method), ['volumeStart', 'volumeStop']);
+  });
+
   test('a refused start leaves the watcher stopped', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_channel, (call) async {

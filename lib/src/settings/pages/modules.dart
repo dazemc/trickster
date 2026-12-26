@@ -22,7 +22,6 @@ import 'package:trickster/src/theme/tokens.dart';
 String moduleLabel(AppLocalizations l10n, String module) {
   return switch (module) {
     'workspaces' => l10n.moduleWorkspaces,
-    'tray' => l10n.moduleTray,
     'apps' => l10n.moduleApps,
     'media' => l10n.moduleMedia,
     'cpu' => l10n.moduleCpu,

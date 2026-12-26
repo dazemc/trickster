@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/locale.dart';
+import 'package:trickster/src/platform/layer_shell.dart';
 import 'package:trickster/src/settings/bloc.dart';
 import 'package:trickster/src/settings/color_format.dart';
 import 'package:trickster/src/settings/color_wheel.dart';
@@ -62,9 +63,8 @@ class _AppearancePageState extends State<AppearancePage> {
         ? (target == null ? 'appearance-accent' : 'display-accent-$target')
         : null;
     if (target == null) {
-      _saverFor(
-        controller,
-      ).apply((settings) => settings.withAccent(accent), coalesceKey: key);
+      _saverFor(controller)
+          .apply((settings) => settings.withAccent(accent), coalesceKey: key);
       return;
     }
     _applyAppearance(
@@ -81,9 +81,8 @@ class _AppearancePageState extends State<AppearancePage> {
   void _applySource(SettingsAppBloc controller, AccentSource source) {
     final target = _target;
     if (target == null) {
-      _saverFor(
-        controller,
-      ).apply((settings) => settings.copyWith(accentSource: source));
+      _saverFor(controller)
+          .apply((settings) => settings.copyWith(accentSource: source));
       return;
     }
     _applyAppearance(
@@ -99,9 +98,8 @@ class _AppearancePageState extends State<AppearancePage> {
   void _applyPick(SettingsAppBloc controller, String? pick) {
     final target = _target;
     if (target == null) {
-      _saverFor(
-        controller,
-      ).apply((settings) => settings.withAccentWallpaperPick(pick));
+      _saverFor(controller)
+          .apply((settings) => settings.withAccentWallpaperPick(pick));
       return;
     }
     _applyAppearance(
@@ -112,6 +110,26 @@ class _AppearancePageState extends State<AppearancePage> {
         accentWallpaperPick: pick,
       ),
     );
+  }
+
+  /// Samples the chosen image instead of the wallpaper/screenshot. Global:
+  /// every output uses the same candidates.
+  void _applyAccentImage(SettingsAppBloc controller, String? path) {
+    final trimmed = path?.trim();
+    final next = trimmed == null || trimmed.isEmpty ? null : trimmed;
+    _saverFor(controller).apply(
+      (settings) => settings.copyWith(
+        appearance: settings.appearance.copyWith(accentImage: next),
+      ),
+    );
+  }
+
+  Future<void> _chooseAccentImage(SettingsAppBloc controller) async {
+    final path = await LayerShell().pickImageFile();
+    if (!mounted || path == null) {
+      return;
+    }
+    _applyAccentImage(controller, path);
   }
 
   /// Drops the selected display's source override, falling back to global.
@@ -186,6 +204,7 @@ class _AppearancePageState extends State<AppearancePage> {
       globalPick,
       overrides,
       blur,
+      accentImage,
       outputs,
     ) = context.select(
       (SettingsAppBloc bloc) => (
@@ -194,6 +213,7 @@ class _AppearancePageState extends State<AppearancePage> {
         bloc.state.settings.accentWallpaperPick,
         bloc.state.settings.displayAppearance,
         bloc.state.settings.appearance.blur,
+        bloc.state.settings.appearance.accentImage,
         bloc.state.availableOutputs,
       ),
     );
@@ -338,9 +358,12 @@ class _AppearancePageState extends State<AppearancePage> {
                 _WallpaperAccents(
                   candidates: candidates,
                   picked: picked,
+                  accentImage: accentImage,
                   onPick: (color) =>
                       _applyPick(controller, formatOpaqueColorHex(color)),
                   onReset: () => _applyPick(controller, null),
+                  onChoose: () => unawaited(_chooseAccentImage(controller)),
+                  onClear: () => _applyAccentImage(controller, null),
                 )
               else ...[
                 Text(
@@ -417,12 +440,14 @@ class _AppearancePageState extends State<AppearancePage> {
             resetLabel: l10n.settingsResetOption(l10n.settingsAppearanceBlur),
             resetEnabled: !blur,
             onChanged: (value) => _saverFor(controller).apply(
-              (settings) =>
-                  settings.copyWith(appearance: AppearanceOptions(blur: value)),
+              (settings) => settings.copyWith(
+                appearance: settings.appearance.copyWith(blur: value),
+              ),
             ),
             onReset: () => _saverFor(controller).apply(
-              (settings) =>
-                  settings.copyWith(appearance: const AppearanceOptions()),
+              (settings) => settings.copyWith(
+                appearance: settings.appearance.copyWith(blur: true),
+              ),
             ),
           ),
         ),
@@ -438,14 +463,20 @@ class _WallpaperAccents extends StatelessWidget {
   const _WallpaperAccents({
     required this.candidates,
     required this.picked,
+    required this.accentImage,
     required this.onPick,
     required this.onReset,
+    required this.onChoose,
+    required this.onClear,
   });
 
   final List<Color> candidates;
   final Color? picked;
+  final String? accentImage;
   final ValueChanged<Color> onPick;
   final VoidCallback onReset;
+  final VoidCallback onChoose;
+  final VoidCallback onClear;
 
   @override
   Widget build(BuildContext context) {
@@ -478,6 +509,56 @@ class _WallpaperAccents extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
+        Text(
+          l10n.settingsAccentImage,
+          style: ShellText.systemBarCaption.copyWith(
+            color: ShellMediaColors.lightForegroundSecondary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          key: const ValueKey<String>('accent-image-row'),
+          children: [
+            Expanded(
+              child: Text(
+                accentImage ?? l10n.settingsAccentImageNone,
+                key: const ValueKey<String>('accent-image-value'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: ShellText.systemBarValue.copyWith(
+                  color: accentImage == null
+                      ? ShellMediaColors.lightForegroundSecondary.withValues(
+                          alpha: 0.6,
+                        )
+                      : null,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            SettingsButton(
+              key: const ValueKey<String>('accent-image-choose'),
+              label: l10n.settingsAccentImageChoose,
+              onPressed: onChoose,
+            ),
+            const SizedBox(width: 8),
+            SettingsResetButton(
+              key: const ValueKey<String>('accent-image-clear'),
+              label: l10n.settingsAccentImageClear,
+              enabled: accentImage != null,
+              onPressed: onClear,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          l10n.settingsAccentImageCaption,
+          style: ShellText.systemBarCaption.copyWith(
+            color: ShellMediaColors.lightForegroundSecondary.withValues(
+              alpha: 0.7,
+            ),
+          ),
+        ),
+        const SizedBox(height: 18),
         if (candidates.isEmpty) ...[
           Text(
             l10n.settingsAccentWallpaperEmpty,

@@ -20,7 +20,6 @@ import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/bar/ram.dart';
 import 'package:trickster/src/bar/temperature.dart';
-import 'package:trickster/src/bar/tray.dart';
 import 'package:trickster/src/bar/volume_osd.dart';
 import 'package:trickster/src/bar/vram.dart';
 import 'package:trickster/src/bar/workspaces.dart';
@@ -153,41 +152,30 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
     final horizontal = side.isHorizontal;
     final vertical = !horizontal;
 
+    Widget appsModule(Widget pill, int position) {
+      if (vertical) {
+        pill = ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: thickness - 2 * TricksterBarStrip._cardMargin,
+          ),
+          child: FittedBox(fit: BoxFit.scaleDown, child: pill),
+        );
+      }
+      return SystemBarEntrance(
+        index: position,
+        horizontal: horizontal,
+        child: Padding(
+          padding: vertical
+              ? const EdgeInsets.only(bottom: TricksterBarStrip._cardGap)
+              : const EdgeInsets.only(right: TricksterBarStrip._cardGap),
+          child: pill,
+        ),
+      );
+    }
+
     // One builder per module; the strip walks settings.modules so the
     // configured order is the rendered order.
     final builders = <String, Widget Function(int position)>{
-      'tray': (position) => BlocBuilder<TrayBloc, TrayState>(
-        builder: (context, state) {
-          if (state.items.isEmpty) {
-            return const SizedBox.shrink();
-          }
-          return SystemBarEntrance(
-            index: position,
-            horizontal: horizontal,
-            child: Padding(
-              padding: vertical
-                  ? const EdgeInsets.only(bottom: TricksterBarStrip._cardGap)
-                  : const EdgeInsets.only(right: TricksterBarStrip._cardGap),
-              child: RepaintBoundary(
-                child: TrayPill(
-                  accent: accent,
-                  items: state.items,
-                  side: side,
-                  thickness: thickness,
-                  vertical: vertical,
-                  onActivate: (item, position2) => unawaited(
-                    context.read<TrayBloc>().invoke(
-                      item,
-                      SystemTrayAction.activate,
-                      position2,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
-      ),
       'media': (position) => Builder(
         builder: (context) {
           final available = context.select(
@@ -230,38 +218,36 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
       ),
       'apps': (position) => BlocBuilder<AppsBloc, AppsState>(
         builder: (context, apps) => BlocBuilder<WindowsBloc, WindowsState>(
-          builder: (context, windows) {
-            if (apps.pins.isEmpty && windows.windows.isEmpty) {
-              return const SizedBox.shrink();
-            }
-            Widget pill = RepaintBoundary(
-              child: AppsPill(
-                accent: accent,
-                apps: apps,
-                windows: windows,
-                side: side,
-                thickness: thickness,
-              ),
-            );
-            if (vertical) {
-              pill = ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: thickness - 2 * TricksterBarStrip._cardMargin,
+          builder: (context, windows) => BlocBuilder<TrayBloc, TrayState>(
+            builder: (context, tray) {
+              if (tray.items.isEmpty &&
+                  apps.pins.isEmpty &&
+                  windows.windows.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              return appsModule(
+                RepaintBoundary(
+                  child: AppsTrayPill(
+                    accent: accent,
+                    apps: apps,
+                    windows: windows,
+                    trayItems: tray.items,
+                    side: side,
+                    thickness: thickness,
+                    vertical: vertical,
+                    onActivateTray: (item, position2) => unawaited(
+                      context.read<TrayBloc>().invoke(
+                        item,
+                        SystemTrayAction.activate,
+                        position2,
+                      ),
+                    ),
+                  ),
                 ),
-                child: FittedBox(fit: BoxFit.scaleDown, child: pill),
+                position,
               );
-            }
-            return SystemBarEntrance(
-              index: position,
-              horizontal: horizontal,
-              child: Padding(
-                padding: vertical
-                    ? const EdgeInsets.only(bottom: TricksterBarStrip._cardGap)
-                    : const EdgeInsets.only(right: TricksterBarStrip._cardGap),
-                child: pill,
-              ),
-            );
-          },
+            },
+          ),
         ),
       ),
       'gpu': (position) => BlocBuilder<GpuBloc, GpuState>(

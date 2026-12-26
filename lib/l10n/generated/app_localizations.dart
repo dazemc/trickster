@@ -864,12 +864,6 @@ abstract class AppLocalizations {
   /// **'Workspaces'**
   String get moduleWorkspaces;
 
-  /// Display name of the tray module.
-  ///
-  /// In en, this message translates to:
-  /// **'System tray'**
-  String get moduleTray;
-
   /// Display name of the media module.
   ///
   /// In en, this message translates to:
@@ -1415,6 +1409,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'With grim installed, Trickster can sample the actual backdrop.'**
   String get settingsAccentWallpaperGrim;
+
+  /// Label for the optional image sampled for the wallpaper accent source.
+  ///
+  /// In en, this message translates to:
+  /// **'Accent image'**
+  String get settingsAccentImage;
+
+  /// Shown when no explicit accent image is selected.
+  ///
+  /// In en, this message translates to:
+  /// **'Using wallpaper/screenshot'**
+  String get settingsAccentImageNone;
+
+  /// Button that opens the host image chooser for the accent image.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose image'**
+  String get settingsAccentImageChoose;
+
+  /// Accessible label for clearing the explicit accent image.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear image'**
+  String get settingsAccentImageClear;
+
+  /// Caption explaining the optional accent image and GIF support.
+  ///
+  /// In en, this message translates to:
+  /// **'Sample colors from this image instead of the wallpaper or screenshot. GIF images are supported.'**
+  String get settingsAccentImageCaption;
 
   /// Accessible label for copying an accent hex value.
   ///

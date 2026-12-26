@@ -28,10 +28,13 @@ typedef struct {
   FlValue* blur_regions;
   gint thickness;
   gboolean horizontal;
-  // One-shot startup diagnosis: a strip whose view never presents a frame is
-  // mapped with no buffer and looks invisible. See trickster_surface_configure.
+  // Per-map diagnosis: a strip whose view never presents a frame after a map
+  // is mapped with no buffer and looks invisible. See
+  // trickster_surface_after_map_show.
   guint first_frame_source;
   gboolean first_frame_seen;
+  guint frame_request_source;
+  guint64 frame_generation;
   // Whether the window was mapped when its monitor disappeared; a returning
   // monitor restores the same FlView's map state on the new output.
   gboolean detached_shown;
@@ -91,6 +94,10 @@ static void trickster_surface_free(gpointer data) {
   if (surface->first_frame_source != 0) {
     g_source_remove(surface->first_frame_source);
     surface->first_frame_source = 0;
+  }
+  if (surface->frame_request_source != 0) {
+    g_source_remove(surface->frame_request_source);
+    surface->frame_request_source = 0;
   }
   g_free(surface->connector);
   g_free(surface->overlay_side);
@@ -161,8 +168,14 @@ static void apply_layer_shell(TricksterSurface* surface, const gchar* side,
   surface->horizontal = horizontal;
   if (!horizontal) {
     gtk_widget_set_size_request(GTK_WIDGET(window), thickness, -1);
+    if (surface->view != nullptr) {
+      gtk_widget_set_size_request(GTK_WIDGET(surface->view), thickness, -1);
+    }
   } else {
     gtk_widget_set_size_request(GTK_WIDGET(window), -1, thickness);
+    if (surface->view != nullptr) {
+      gtk_widget_set_size_request(GTK_WIDGET(surface->view), -1, thickness);
+    }
   }
 }
 
@@ -315,6 +328,14 @@ static TricksterSurface* trickster_surface_new(MyApplication* self,
                                                GdkMonitor* monitor);
 static void trickster_surface_configure(TricksterSurface* surface,
                                         FlView* view);
+static gboolean trickster_first_frame_watchdog(gpointer data);
+static void trickster_surface_cancel_watchdog(TricksterSurface* surface);
+static void trickster_surface_arm_watchdog(TricksterSurface* surface);
+static void trickster_surface_mark_frame_presented(TricksterSurface* surface);
+static gboolean trickster_surface_band_ready(TricksterSurface* surface);
+static void trickster_surface_refresh_after_map(TricksterSurface* surface);
+static void trickster_surface_schedule_frame_request(TricksterSurface* surface);
+static void trickster_surface_after_map_show(TricksterSurface* surface);
 
 static void trickster_emit_blur_changed(MyApplication* self,
                                         gboolean supported) {
@@ -846,10 +867,8 @@ static void trickster_surface_detach(TricksterSurface* surface) {
     ext_background_effect_surface_v1_destroy(surface->blur);
     surface->blur = nullptr;
   }
-  if (surface->first_frame_source != 0) {
-    g_source_remove(surface->first_frame_source);
-    surface->first_frame_source = 0;
-  }
+  trickster_surface_cancel_watchdog(surface);
+  surface->first_frame_seen = FALSE;
   if (surface->window != nullptr) {
     gtk_widget_hide(GTK_WIDGET(surface->window));
   }
@@ -874,10 +893,18 @@ static void trickster_surface_reattach(MyApplication* self,
                       self->layer_namespace, self->keyboard);
   }
   if (surface->detached_shown) {
+    // gtk-layer-shell only adopts the new size request once GTK is told to
+    // resize (the overlays already do this on reattach). Without it the reused
+    // strip can stay allocated 1x<cross> and the engine waits for a frame at
+    // the unconfigured size with no subsurface.
+    if (gtk_layer_is_supported()) {
+      gtk_window_resize(GTK_WINDOW(surface->window), 1, 1);
+    }
     gtk_widget_show(GTK_WIDGET(surface->window));
     if (surface->blur_enabled && surface->blur_regions != nullptr) {
       trickster_apply_blur(self, surface, surface->blur_regions);
     }
+    trickster_surface_after_map_show(surface);
   }
   surface->detached_shown = FALSE;
 }
@@ -1116,6 +1143,8 @@ static gchar* trickster_pick_image(MyApplication* self) {
   gtk_file_filter_set_name(filter, "Images");
   gtk_file_filter_add_pixbuf_formats(filter);
   gtk_file_filter_add_pattern(filter, "*.svg");
+  gtk_file_filter_add_pattern(filter, "*.gif");
+  gtk_file_filter_add_pattern(filter, "*.GIF");
   gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dialog), filter);
   gchar* path = nullptr;
   if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
@@ -1307,6 +1336,9 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
         continue;
       }
       if (visible) {
+        if (gtk_layer_is_supported()) {
+          gtk_window_resize(GTK_WINDOW(surface->window), 1, 1);
+        }
         gtk_widget_show(GTK_WIDGET(surface->window));
         if (surface->blur_enabled) {
           // Unmapping destroys the window's wl_surface, so the effect bound
@@ -1314,11 +1346,14 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
           // rectangles.
           trickster_apply_blur(self, surface, surface->blur_regions);
         }
+        trickster_surface_after_map_show(surface);
       } else {
         if (surface->blur != nullptr) {
           ext_background_effect_surface_v1_destroy(surface->blur);
           surface->blur = nullptr;
         }
+        trickster_surface_cancel_watchdog(surface);
+        surface->first_frame_seen = FALSE;
         gtk_widget_hide(GTK_WIDGET(surface->window));
         surface->detached_shown = FALSE;
       }
@@ -1630,6 +1665,30 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
       break;
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(method, "framePresented") == 0) {
+    // A per-map frame acknowledgement from Dart. The engine's FlView
+    // "first-frame" signal is emitted once per renderer lifetime, so a reused
+    // strip must confirm each new map through the frame request round-trip.
+    const gint64 view_id = method_arg_int(method_call, "viewId");
+    const gint64 generation = method_arg_int(method_call, "generation");
+    for (guint i = 0; i < self->surfaces->len; i++) {
+      TricksterSurface* surface =
+          (TricksterSurface*)g_ptr_array_index(self->surfaces, i);
+      if (surface->view == nullptr || surface->window == nullptr ||
+          fl_view_get_id(surface->view) != view_id) {
+        continue;
+      }
+      if (generation != (gint64)surface->frame_generation) {
+        break;
+      }
+      if (!gtk_widget_get_mapped(GTK_WIDGET(surface->window)) ||
+          !trickster_surface_band_ready(surface)) {
+        break;
+      }
+      trickster_surface_mark_frame_presented(surface);
+      break;
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
   }
@@ -1676,12 +1735,60 @@ static TricksterSurface* trickster_surface_new(MyApplication* self,
 }
 
 // A strip whose view never presents a frame stays mapped without a buffer, so
-// the compositor draws an empty layer surface and the bar is silently
-// invisible. Flutter 3.50's subsurface renderer can drop a first frame while
-// the window is being resized (upstream #196529); the only visible symptom is
-// the missing bar. Report it once, after a bounded wait, so the next
-// occurrence leaves a log line instead of a silent no-op.
+// the compositor draws an empty layer surface (or only the cached blur
+// regions) and the bar is silently invisible. Flutter's subsurface renderer
+// can drop a frame while the window is being resized (upstream #196529) and a
+// reused FlView gets a new toplevel wl_surface on every monitor reattach
+// (upstream #197519); the only visible symptom is the missing bar. Report it
+// after a bounded wait on every map, so the next occurrence leaves a log line
+// instead of a silent no-op.
 static const guint kFirstFrameTimeoutMs = 3000;
+
+static void trickster_surface_cancel_watchdog(TricksterSurface* surface) {
+  if (surface->first_frame_source != 0) {
+    g_source_remove(surface->first_frame_source);
+    surface->first_frame_source = 0;
+  }
+  if (surface->frame_request_source != 0) {
+    g_source_remove(surface->frame_request_source);
+    surface->frame_request_source = 0;
+  }
+}
+
+static void trickster_surface_arm_watchdog(TricksterSurface* surface) {
+  trickster_surface_cancel_watchdog(surface);
+  surface->first_frame_seen = FALSE;
+  surface->frame_generation += 1;
+  surface->first_frame_source = g_timeout_add(
+      kFirstFrameTimeoutMs, trickster_first_frame_watchdog, surface);
+}
+
+static gboolean trickster_surface_band_ready(TricksterSurface* surface) {
+  if (surface->window == nullptr) {
+    return FALSE;
+  }
+  GtkWidget* widgets[] = {
+      GTK_WIDGET(surface->window),
+      surface->view != nullptr ? GTK_WIDGET(surface->view) : nullptr,
+  };
+  for (guint i = 0; i < G_N_ELEMENTS(widgets); i++) {
+    if (widgets[i] == nullptr) {
+      continue;
+    }
+    if (gtk_widget_get_allocated_width(widgets[i]) <= 1 ||
+        gtk_widget_get_allocated_height(widgets[i]) <= 1) {
+      // A pre-configure horizontal strip is 1x<cross>; accepting its frame
+      // would let the watchdog clear while the bar is still blank.
+      return FALSE;
+    }
+  }
+  return TRUE;
+}
+
+static void trickster_surface_mark_frame_presented(TricksterSurface* surface) {
+  surface->first_frame_seen = TRUE;
+  trickster_surface_cancel_watchdog(surface);
+}
 
 static gboolean trickster_first_frame_watchdog(gpointer data) {
   TricksterSurface* surface = (TricksterSurface*)data;
@@ -1703,11 +1810,81 @@ static gboolean trickster_first_frame_watchdog(gpointer data) {
 
 static void trickster_surface_first_frame(FlView* view, gpointer data) {
   TricksterSurface* surface = (TricksterSurface*)data;
-  surface->first_frame_seen = TRUE;
-  if (surface->first_frame_source != 0) {
-    g_source_remove(surface->first_frame_source);
-    surface->first_frame_source = 0;
+  trickster_surface_mark_frame_presented(surface);
+}
+
+// Queues a resize down to the FlView's leaves. A reused view whose toplevel
+// keeps the same allocation would otherwise skip size-allocate, so the
+// subsurface renderer never runs update_parent_surface on the new wl_surface
+// GTK creates for a remap.
+static void trickster_queue_resize_leaves(GtkWidget* widget, gpointer data) {
+  (void)data;
+  if (widget == nullptr) {
+    return;
   }
+  if (GTK_IS_CONTAINER(widget)) {
+    gtk_container_forall(GTK_CONTAINER(widget),
+                         trickster_queue_resize_leaves, nullptr);
+  }
+  gtk_widget_queue_resize(widget);
+}
+
+static void trickster_surface_refresh_after_map(TricksterSurface* surface) {
+  if (surface->window == nullptr) {
+    return;
+  }
+  gtk_widget_queue_resize(GTK_WIDGET(surface->window));
+  if (surface->view != nullptr) {
+    trickster_queue_resize_leaves(GTK_WIDGET(surface->view), nullptr);
+    gtk_widget_queue_draw(GTK_WIDGET(surface->view));
+  }
+}
+
+static gboolean trickster_surface_request_frame_idle(gpointer data) {
+  TricksterSurface* surface = (TricksterSurface*)data;
+  surface->frame_request_source = 0;
+  if (surface->window == nullptr || surface->view == nullptr ||
+      !gtk_widget_get_mapped(GTK_WIDGET(surface->window))) {
+    return G_SOURCE_REMOVE;
+  }
+  GtkApplication* app = gtk_window_get_application(GTK_WINDOW(surface->window));
+  if (app == nullptr) {
+    return G_SOURCE_REMOVE;
+  }
+  MyApplication* self = MY_APPLICATION(app);
+  if (self->method_channel == nullptr) {
+    return G_SOURCE_REMOVE;
+  }
+  // The engine's FlView "first-frame" signal fires once per renderer, so a
+  // reused view must be asked for a frame per map and acknowledged by Dart.
+  g_autoptr(FlValue) args = fl_value_new_map();
+  fl_value_set_string_take(args, "viewId",
+                           fl_value_new_int(fl_view_get_id(surface->view)));
+  fl_value_set_string_take(
+      args, "generation", fl_value_new_int((gint64)surface->frame_generation));
+  fl_method_channel_invoke_method(self->method_channel, "frameRequested", args,
+                                  nullptr, nullptr, nullptr);
+  return G_SOURCE_REMOVE;
+}
+
+static void trickster_surface_schedule_frame_request(TricksterSurface* surface) {
+  if (surface->frame_request_source != 0) {
+    g_source_remove(surface->frame_request_source);
+    surface->frame_request_source = 0;
+  }
+  if (surface->window == nullptr || surface->view == nullptr) {
+    return;
+  }
+  // Runs after GTK's higher-priority resize/redraw idle so the forced
+  // allocation has already created the subsurface on the new wl_surface.
+  surface->frame_request_source =
+      g_idle_add(trickster_surface_request_frame_idle, surface);
+}
+
+static void trickster_surface_after_map_show(TricksterSurface* surface) {
+  trickster_surface_refresh_after_map(surface);
+  trickster_surface_arm_watchdog(surface);
+  trickster_surface_schedule_frame_request(surface);
 }
 
 static void trickster_surface_configure(TricksterSurface* surface,
@@ -1723,10 +1900,7 @@ static void trickster_surface_configure(TricksterSurface* surface,
                    G_CALLBACK(trickster_surface_first_frame), surface);
   // The view can produce frames now; map the strip.
   gtk_widget_show(GTK_WIDGET(surface->window));
-  if (!surface->first_frame_seen && surface->first_frame_source == 0) {
-    surface->first_frame_source = g_timeout_add(
-        kFirstFrameTimeoutMs, trickster_first_frame_watchdog, surface);
-  }
+  trickster_surface_after_map_show(surface);
 }
 
 static void monitor_added_cb(GdkDisplay* display, GdkMonitor* monitor,

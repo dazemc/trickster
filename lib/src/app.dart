@@ -146,6 +146,24 @@ class AppStartupGate {
   }
 }
 
+/// The settings transition that must reach the wallpaper accent bloc.
+///
+/// A source or explicit accent-image change starts, stops, or resamples the
+/// sampler. Other appearance fields and the accent color never touch it.
+@visibleForTesting
+bool wallpaperAccentSettingsChanged(BarSettings previous, BarSettings next) =>
+    previous.accentSource != next.accentSource ||
+    previous.displayAppearance != next.displayAppearance ||
+    previous.appearance.accentImage != next.appearance.accentImage;
+
+/// The wallpaper accent event for [settings].
+@visibleForTesting
+WallpaperAccentEnabled wallpaperAccentSettingsEvent(BarSettings settings) =>
+    WallpaperAccentEnabled(
+      enabled: settings.usesWallpaperAccent,
+      accentImage: settings.appearance.accentImage,
+    );
+
 ConfigWatcher _buildConfigWatcher({
   required Directory directory,
   required void Function() onChanged,
@@ -269,9 +287,7 @@ class _TricksterAppState extends State<TricksterApp>
       prepare: () {
         _apply(widget.initial);
         _wallpaperAccent.add(
-          WallpaperAccentEnabled(
-            enabled: widget.initial.settings.usesWallpaperAccent,
-          ),
+          wallpaperAccentSettingsEvent(widget.initial.settings),
         );
       },
       startWatcher: () {
@@ -531,12 +547,9 @@ class _TricksterAppState extends State<TricksterApp>
     }
     final locale = context.select((SettingsBloc bloc) => bloc.state.locale);
     return BlocListener<SettingsBloc, BarSettings>(
-      listenWhen: (previous, next) =>
-          previous.accentSource != next.accentSource ||
-          previous.displayAppearance != next.displayAppearance,
-      listener: (context, settings) => _wallpaperAccent.add(
-        WallpaperAccentEnabled(enabled: settings.usesWallpaperAccent),
-      ),
+      listenWhen: wallpaperAccentSettingsChanged,
+      listener: (context, settings) =>
+          _wallpaperAccent.add(wallpaperAccentSettingsEvent(settings)),
       child: BlocProvider.value(
         value: _wallpaperAccent,
         child: TricksterLocalizationScope(

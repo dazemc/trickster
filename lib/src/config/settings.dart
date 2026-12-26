@@ -107,12 +107,11 @@ enum ModuleZone {
 }
 
 /// The zone a module takes when `module_placement` does not name it,
-/// mirroring Denial's bar: tray leading, workspaces centered, rest trailing.
+/// mirroring Denial's bar: Apps leading, workspaces centered, rest trailing.
 ModuleZone defaultModuleZone(String module) {
   return switch (module) {
-    'tray' => ModuleZone.leading,
+    'apps' => ModuleZone.leading,
     'workspaces' => ModuleZone.center,
-    'apps' => ModuleZone.trailing,
     _ => ModuleZone.trailing,
   };
 }
@@ -946,16 +945,32 @@ class ClockOptions extends Equatable {
 
 /// Typed options for the strip's material.
 class AppearanceOptions extends Equatable {
-  const AppearanceOptions({this.blur = true});
+  const AppearanceOptions({this.blur = true, this.accentImage});
 
   /// Whether the pills may sit on the compositor's blur when the host
   /// advertises it; false forces the opaque fill.
   final bool blur;
 
-  @override
-  List<Object?> get props => [blur];
+  /// Local image sampled for the accent when the wallpaper source is active;
+  /// null samples the host wallpaper or the grim screenshot fallback.
+  final String? accentImage;
 
-  Map<String, Object?> toJson() => {'blur': blur};
+  @override
+  List<Object?> get props => [blur, accentImage];
+
+  AppearanceOptions copyWith({bool? blur, Object? accentImage = _unset}) {
+    return AppearanceOptions(
+      blur: blur ?? this.blur,
+      accentImage: identical(accentImage, _unset)
+          ? this.accentImage
+          : accentImage as String?,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'blur': blur,
+    if (accentImage != null) 'accent_image': accentImage,
+  };
 
   static AppearanceOptions fromJson(Object? json) {
     if (json == null) {
@@ -964,7 +979,17 @@ class AppearanceOptions extends Equatable {
     if (json is! Map<String, dynamic>) {
       throw const FormatException('settings.appearance must be an object');
     }
-    return AppearanceOptions(blur: (json['blur'] as bool?) ?? true);
+    final accentImage = json['accent_image'];
+    if (accentImage != null && accentImage is! String) {
+      throw const FormatException(
+        'settings.appearance.accent_image must be a string or null',
+      );
+    }
+    final trimmed = accentImage is String ? accentImage.trim() : null;
+    return AppearanceOptions(
+      blur: (json['blur'] as bool?) ?? true,
+      accentImage: trimmed == null || trimmed.isEmpty ? null : trimmed,
+    );
   }
 }
 
@@ -1541,7 +1566,6 @@ class BarSettings extends Equatable {
   /// Every module the bar can run, in the default strip order.
   static const List<String> knownModules = [
     'workspaces',
-    'tray',
     'apps',
     'media',
     'cpu',
@@ -1915,6 +1939,10 @@ class BarSettings extends Equatable {
   /// page; order is the strip order, so the first occurrence wins. A missing
   /// key defaults to [knownModules]; a non-list value or a non-string entry is
   /// invalid and rejected instead of silently enabling every module.
+  ///
+  /// The retired `tray` module is folded into `apps`: a legacy document with
+  /// only `tray` gets `apps` at the tray position, while a document listing
+  /// both keeps `apps` once and drops `tray`.
   static List<String> _configuredModules(Object? value) {
     if (value is! List) {
       throw const FormatException(
@@ -1922,14 +1950,26 @@ class BarSettings extends Equatable {
       );
     }
     final seen = <String>{};
-    final modules = <String>[];
+    final configured = <String>[];
     for (var index = 0; index < value.length; index += 1) {
       final module = value[index];
       if (module is! String) {
         throw FormatException('settings.modules[$index] must be a string');
       }
       if (seen.add(module)) {
-        modules.add(module);
+        configured.add(module);
+      }
+    }
+    if (!configured.contains('tray')) {
+      return configured;
+    }
+    final hasApps = configured.contains('apps');
+    final modules = <String>[];
+    final migrated = <String>{};
+    for (final module in configured) {
+      final target = module == 'tray' ? (hasApps ? null : 'apps') : module;
+      if (target != null && migrated.add(target)) {
+        modules.add(target);
       }
     }
     return modules;
@@ -1955,10 +1995,16 @@ class BarSettings extends Equatable {
         'settings.module_placement must be an object',
       );
     }
-    return {
+    final parsed = {
       for (final entry in value.entries)
         entry.key: ModuleZone.parse(entry.value),
     };
+    final placement = Map<String, ModuleZone>.of(parsed)..remove('tray');
+    final legacyTray = parsed['tray'];
+    if (legacyTray != null && !placement.containsKey('apps')) {
+      placement['apps'] = legacyTray;
+    }
+    return placement;
   }
 
   static Map<String, DisplayAppearance> _displayAppearance(Object? value) {

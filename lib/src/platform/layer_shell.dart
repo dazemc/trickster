@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart';
 
 import 'package:trickster/src/config/session.dart';
@@ -27,9 +28,36 @@ class LayerShell {
           _seatIdleChanges.add(call.arguments as bool);
         } else if (call.method == 'settingsCloseRequested') {
           _settingsCloseRequests.add(null);
+        } else if (call.method == 'frameRequested') {
+          _acknowledgeFrameRequest(call.arguments);
         }
       });
     }
+  }
+
+  /// Native asks for a frame after remapping a retained strip, because the
+  /// engine's `first-frame` signal fires once per FlView lifetime. A forced
+  /// frame runs even when the lifecycle reports no frames (screen off/on),
+  /// and its post-frame callback acknowledges the map generation back to the
+  /// per-map watchdog.
+  void _acknowledgeFrameRequest(Object? arguments) {
+    if (arguments is! Map) {
+      return;
+    }
+    final viewId = arguments['viewId'];
+    final generation = arguments['generation'];
+    if (viewId is! int || generation is! int) {
+      return;
+    }
+    SchedulerBinding.instance.scheduleForcedFrame();
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      unawaited(
+        _channel.invokeMethod<void>('framePresented', {
+          'viewId': viewId,
+          'generation': generation,
+        }),
+      );
+    });
   }
 
   static final StreamController<bool> _blurChanges =

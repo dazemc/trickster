@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -58,6 +59,43 @@ ByteData _solid(int r, int g, int b, {int pixels = 100}) {
   return ByteData.sublistView(bytes);
 }
 
+ByteData _hsvClusters(
+  List<({int count, double hue, double saturation, double value})> clusters, {
+  int gray = 0,
+}) {
+  final total =
+      gray + clusters.fold<int>(0, (sum, cluster) => sum + cluster.count);
+  final bytes = Uint8List(total * 4);
+  var pixel = 0;
+  void put(int r, int g, int b) {
+    final offset = pixel * 4;
+    bytes[offset] = r;
+    bytes[offset + 1] = g;
+    bytes[offset + 2] = b;
+    bytes[offset + 3] = 255;
+    pixel += 1;
+  }
+
+  for (final cluster in clusters) {
+    final argb = HSVColor.fromAHSV(
+      1.0,
+      cluster.hue,
+      cluster.saturation,
+      cluster.value,
+    ).toColor().toARGB32();
+    final r = (argb >> 16) & 0xff;
+    final g = (argb >> 8) & 0xff;
+    final b = argb & 0xff;
+    for (var i = 0; i < cluster.count; i += 1) {
+      put(r, g, b);
+    }
+  }
+  for (var i = 0; i < gray; i += 1) {
+    put(128, 128, 128);
+  }
+  return ByteData.sublistView(bytes);
+}
+
 class _FakeThumbnailer implements WallpaperThumbnailer {
   _FakeThumbnailer(this.bytes);
 
@@ -69,6 +107,15 @@ class _FakeThumbnailer implements WallpaperThumbnailer {
     calls += 1;
     return bytes;
   }
+}
+
+double _weightedRgbDistance(Color a, Color b) {
+  final left = a.toARGB32();
+  final right = b.toARGB32();
+  final dr = ((left >> 16) & 0xff) - ((right >> 16) & 0xff);
+  final dg = ((left >> 8) & 0xff) - ((right >> 8) & 0xff);
+  final db = (left & 0xff) - (right & 0xff);
+  return math.sqrt(2.0 * dr * dr + 4.0 * dg * dg + 3.0 * db * db);
 }
 
 Future<Uint8List> _png(int width, int height) async {
@@ -100,6 +147,8 @@ void main() {
       expect(hsv.hue, anyOf(closeTo(354, 6), closeTo(0, 6)));
       expect(hsv.saturation, inInclusiveRange(0.35, 0.75));
       expect(hsv.value, closeTo(0.65, 0.01));
+      // A genuine one-bucket color honestly yields one candidate.
+      expect(vibrantCandidates(_solid(224, 48, 64)), hasLength(1));
     });
 
     test('returns null for monochrome images', () {
@@ -146,6 +195,86 @@ void main() {
     ];
     expect(hues.any((hue) => hue < 30 || hue > 330), isTrue);
     expect(hues.any((hue) => hue > 200 && hue < 260), isTrue);
+  });
+
+  test('night-city-like palette yields distinct minority accents', () {
+    // Dominant dull blue background plus minority bright blue, violet, and
+    // coral highlights like the real night_city thumbnail.
+    final candidates = vibrantCandidates(
+      _hsvClusters(const [
+        (count: 1700, hue: 228, saturation: 0.38, value: 0.34),
+        (count: 20, hue: 214, saturation: 0.44, value: 0.48),
+        (count: 150, hue: 254, saturation: 0.26, value: 0.41),
+        (count: 8, hue: 3, saturation: 0.38, value: 0.60),
+      ], gray: 426),
+    );
+    expect(candidates.length, greaterThanOrEqualTo(3));
+    expect(candidates.length, lessThanOrEqualTo(5));
+    final hues = [
+      for (final candidate in candidates) HSVColor.fromColor(candidate).hue,
+    ];
+    // The strongest accent is the vivid minority coral, not the dominant blue.
+    expect(hues.first, anyOf(lessThan(30), greaterThan(330)));
+    expect(hues.any((hue) => hue >= 200 && hue <= 230), isTrue);
+    expect(hues.any((hue) => hue >= 240 && hue <= 275), isTrue);
+    // Returned swatches are visibly distinct under weighted RGB distance.
+    for (var i = 0; i < candidates.length; i += 1) {
+      for (var j = i + 1; j < candidates.length; j += 1) {
+        expect(
+          _weightedRgbDistance(candidates[i], candidates[j]),
+          greaterThanOrEqualTo(40.0),
+        );
+      }
+    }
+  });
+
+  test('one blue hue family does not become several near-identical seeds', () {
+    final candidates = vibrantCandidates(
+      _hsvClusters(const [
+        (count: 900, hue: 228, saturation: 0.38, value: 0.34),
+        (count: 500, hue: 221, saturation: 0.44, value: 0.35),
+        (count: 350, hue: 245, saturation: 0.35, value: 0.35),
+      ], gray: 554),
+    );
+    expect(candidates, hasLength(1));
+  });
+
+  test('noisy grayscale pixels still yield no candidates', () {
+    final bytes = Uint8List(2304 * 4);
+    for (var i = 0; i < 2304; i += 1) {
+      final base = 100 + (i % 61);
+      final r = base + ((i * 7) % 15);
+      final g = base + ((i * 13) % 10);
+      final b = base + (i % 3);
+      final offset = i * 4;
+      bytes[offset] = r;
+      bytes[offset + 1] = g;
+      bytes[offset + 2] = b;
+      bytes[offset + 3] = 255;
+    }
+    expect(vibrantCandidates(ByteData.sublistView(bytes)), isEmpty);
+  });
+
+  test('candidate extraction keeps max and strongest-first ordering', () {
+    final bytes = _hsvClusters(const [
+      (count: 700, hue: 10, saturation: 0.60, value: 0.40),
+      (count: 600, hue: 61, saturation: 0.60, value: 0.40),
+      (count: 500, hue: 112, saturation: 0.60, value: 0.40),
+      (count: 400, hue: 163, saturation: 0.60, value: 0.40),
+      (count: 300, hue: 214, saturation: 0.60, value: 0.40),
+      (count: 200, hue: 265, saturation: 0.60, value: 0.40),
+      (count: 100, hue: 316, saturation: 0.60, value: 0.40),
+    ]);
+    final all = vibrantCandidates(bytes, max: 10);
+    expect(all, hasLength(7));
+    final candidates = vibrantCandidates(bytes);
+    expect(candidates, hasLength(5));
+    expect(candidates, all.take(5).toList());
+    final limited = vibrantCandidates(bytes, max: 2);
+    expect(limited, hasLength(2));
+    expect(limited, all.take(2).toList());
+    expect(dominantVibrantColor(bytes), candidates.first);
+    expect(vibrantCandidates(bytes, max: 0), isEmpty);
   });
 
   group('parseWallpaperPath', () {
@@ -1055,5 +1184,237 @@ void main() {
 
     expect(thumbnailer.calls, 1);
     expect(captures, 1);
+  });
+
+  test(
+    'an accent image overrides wallpaper, grim, and the cache watcher',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'trickster-image',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final root = Directory('${directory.path}/awww')..createSync();
+      final wallpaper = File('${directory.path}/wall.png')
+        ..writeAsBytesSync(base64Decode(_redPng));
+      File('${root.path}/HDMI-A-1')
+          .writeAsStringSync('\u0000crop\u0000${wallpaper.path}');
+      final image = File('${directory.path}/one.gif')
+        ..writeAsBytesSync(base64Decode(_redGif));
+      final other = File('${directory.path}/two.gif')
+        ..writeAsBytesSync(base64Decode(_redBlueGif));
+
+      final sampled = <String>[];
+      var grimRuns = 0;
+      var subscriptions = 0;
+      final streams = <StreamController<FileSystemEvent>>[];
+      final controller = WallpaperAccentBloc(
+        cache: WallpaperCache(root: root),
+        outputs: () => const [
+          LayerOutput(name: 'HDMI-A-1', width: 1920, height: 1080),
+          LayerOutput(name: 'HDMI-A-2', width: 2560, height: 1440),
+        ],
+        strip: () => (side: SystemBarSide.top, thickness: 32),
+        sampleCandidates: (path) async {
+          sampled.add(path);
+          if (path == image.path) {
+            return const <Color>[Color(0xffe03040), Color(0xff2050e0)];
+          }
+          if (path == other.path) {
+            return const <Color>[Color(0xff20c060)];
+          }
+          return const <Color>[Color(0xff808080)];
+        },
+        grim: GrimSampler(
+          available: true,
+          run: (_) async {
+            grimRuns += 1;
+            return base64Decode(_redPng);
+          },
+          extract: (_) async => const <Color>[Color(0xff00aa88)],
+        ),
+        watchFactory: (_) {
+          subscriptions += 1;
+          final stream = StreamController<FileSystemEvent>();
+          streams.add(stream);
+          addTearDown(stream.close);
+          return stream.stream;
+        },
+      );
+      addTearDown(controller.close);
+
+      controller.add(
+        WallpaperAccentEnabled(enabled: true, accentImage: image.path),
+      );
+      await _waitFor(
+        () => controller.state.candidatesFor('HDMI-A-1').isNotEmpty,
+      );
+      expect(sampled, <String>[image.path]);
+      expect(grimRuns, 0);
+      expect(subscriptions, 0);
+      expect(controller.state.candidatesFor('HDMI-A-1'), const <Color>[
+        Color(0xffe03040),
+        Color(0xff2050e0),
+      ]);
+      expect(
+        controller.state.candidatesFor('HDMI-A-2'),
+        controller.state.candidatesFor('HDMI-A-1'),
+      );
+      expect(controller.state.color, const Color(0xffe03040));
+
+      // A path change resamples the new image without touching the watcher.
+      controller.add(
+        WallpaperAccentEnabled(enabled: true, accentImage: other.path),
+      );
+      await _waitFor(() => controller.state.color == const Color(0xff20c060));
+      expect(sampled, <String>[image.path, other.path]);
+      expect(grimRuns, 0);
+      expect(subscriptions, 0);
+
+      // Clearing returns to the wallpaper, restarts the cache watcher, and
+      // leaves the output without a daemon image to the grim capture again.
+      controller.add(const WallpaperAccentEnabled(enabled: true));
+      await _waitFor(() => controller.state.color == const Color(0xff808080));
+      expect(sampled.last, wallpaper.path);
+      expect(subscriptions, 1);
+      expect(grimRuns, 1);
+      expect(controller.state.candidatesFor('HDMI-A-1'), const <Color>[
+        Color(0xff808080),
+      ]);
+      expect(controller.state.candidatesFor('HDMI-A-2'), const <Color>[
+        Color(0xff00aa88),
+      ]);
+    },
+  );
+
+  test(
+    'an accent image GIF is decoded through the bounded source path',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('trickster-gif');
+      addTearDown(() => directory.delete(recursive: true));
+      final gif = File('${directory.path}/accent.gif')
+        ..writeAsBytesSync(base64Decode(_redGif));
+      final controller = WallpaperAccentBloc(
+        cache: WallpaperCache(root: Directory('${directory.path}/awww')),
+        outputs: () => const [
+          LayerOutput(name: 'HDMI-A-1', width: 1920, height: 1080),
+          LayerOutput(name: 'HDMI-A-2', width: 2560, height: 1440),
+        ],
+        watch: false,
+      );
+      addTearDown(controller.close);
+
+      controller.add(
+        WallpaperAccentEnabled(enabled: true, accentImage: gif.path),
+      );
+      await _waitFor(
+        () => controller.state.candidatesFor('HDMI-A-1').isNotEmpty,
+      );
+      final red = controller.state.candidatesFor('HDMI-A-1');
+      expect(red, isNotEmpty);
+      final hue = HSVColor.fromColor(red.first).hue;
+      expect(hue, anyOf(closeTo(354, 8), closeTo(0, 8)));
+      expect(controller.state.candidatesFor('HDMI-A-2'), red);
+      expect(controller.state.color, red.first);
+    },
+  );
+
+  test('an oversized accent image samples through the thumbnailer', () async {
+    final directory = await Directory.systemTemp.createTemp('trickster-bigimg');
+    addTearDown(() => directory.delete(recursive: true));
+    final huge = File('${directory.path}/huge.gif');
+    final handle = await huge.open(mode: FileMode.write);
+    await handle.setPosition(const WallpaperSourceLimits().maxBytes + 1);
+    await handle.writeByte(0);
+    await handle.close();
+    final thumbnailer = _FakeThumbnailer(base64Decode(_redGif));
+    final controller = WallpaperAccentBloc(
+      cache: WallpaperCache(root: Directory('${directory.path}/awww')),
+      outputs: () => const [
+        LayerOutput(name: 'HDMI-A-1', width: 1920, height: 1080),
+      ],
+      thumbnailer: thumbnailer,
+      watch: false,
+    );
+    addTearDown(controller.close);
+
+    controller.add(
+      WallpaperAccentEnabled(enabled: true, accentImage: huge.path),
+    );
+    await _waitFor(() => controller.state.candidatesFor('HDMI-A-1').isNotEmpty);
+    expect(thumbnailer.calls, 1);
+    expect(controller.state.color, isNotNull);
+  });
+
+  test(
+    'an accent image local fallback runs when the bar is unreachable',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'trickster-fallback',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final gif = File('${directory.path}/accent.gif')
+        ..writeAsBytesSync(base64Decode(_redGif));
+      var remoteCalls = 0;
+      final controller = WallpaperAccentBloc(
+        cache: WallpaperCache(root: Directory('${directory.path}/awww')),
+        remoteProbe: () async {
+          remoteCalls += 1;
+          return const WallpaperAccentRemoteResult.unreachable();
+        },
+        outputs: () => const [
+          LayerOutput(name: 'HDMI-A-1', width: 1920, height: 1080),
+          LayerOutput(name: 'HDMI-A-2', width: 2560, height: 1440),
+        ],
+        watch: false,
+      );
+      addTearDown(controller.close);
+
+      controller.add(
+        WallpaperAccentEnabled(enabled: true, accentImage: gif.path),
+      );
+      await _waitFor(
+        () => controller.state.candidatesFor('HDMI-A-1').isNotEmpty,
+      );
+      expect(remoteCalls, 1);
+      expect(
+        controller.state.candidatesFor('HDMI-A-2'),
+        controller.state.candidatesFor('HDMI-A-1'),
+      );
+      expect(controller.state.color, isNotNull);
+    },
+  );
+
+  test('a usable bar state stays remote-first for an accent image', () async {
+    const blue = Color(0xff2050e0);
+    final controller = WallpaperAccentBloc(
+      remoteProbe: () async => const WallpaperAccentRemoteResult.usable(
+        WallpaperAccentState(
+          enabled: true,
+          color: blue,
+          accents: <String, Color?>{'HDMI-A-1': blue},
+          candidates: <String, List<Color>>{
+            'HDMI-A-1': <Color>[blue],
+          },
+        ),
+      ),
+      sampleCandidates: (_) async {
+        fail('the local decoder must not run when the bar is usable');
+      },
+      outputs: () => const [
+        LayerOutput(name: 'HDMI-A-1', width: 1920, height: 1080),
+      ],
+      watch: false,
+    );
+    addTearDown(controller.close);
+
+    controller.add(
+      const WallpaperAccentEnabled(
+        enabled: true,
+        accentImage: '/tmp/unused.gif',
+      ),
+    );
+    await _waitFor(() => controller.state.hasCandidates);
+    expect(controller.state.candidatesFor('HDMI-A-1'), const <Color>[blue]);
+    expect(controller.state.color, blue);
   });
 }

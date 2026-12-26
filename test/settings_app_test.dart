@@ -716,7 +716,7 @@ void main() {
     await _dragModuleTo(
       tester,
       'clock',
-      find.byKey(const ValueKey<String>('module-tray')),
+      find.byKey(const ValueKey<String>('module-apps')),
     );
     expect(bloc.settings.zoneFor('clock'), ModuleZone.leading);
 
@@ -1103,6 +1103,10 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const ValueKey<String>('module-apps')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('module-tray')), findsNothing);
+    expect(find.text('System tray'), findsNothing);
+
     final l10n = AppLocalizationsEn();
     for (final module in BarSettings.knownModules) {
       expect(
@@ -1310,12 +1314,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(scroll.position.pixels, lessThan(before));
-    final tray = find.byKey(const ValueKey<String>('module-tray'));
-    final trayCenter = tester.getCenter(tray);
-    expect(trayCenter.dy, inInclusiveRange(0, 600));
-    expect(trayCenter.dx, inInclusiveRange(0, 900));
+    final apps = find.byKey(const ValueKey<String>('module-apps'));
+    final appsCenter = tester.getCenter(apps);
+    expect(appsCenter.dy, inInclusiveRange(0, 600));
+    expect(appsCenter.dx, inInclusiveRange(0, 900));
 
-    await gesture.moveTo(trayCenter);
+    await gesture.moveTo(appsCenter);
     await tester.pump(const Duration(milliseconds: 60));
     await gesture.up();
     await tester.pumpAndSettle();
@@ -2527,6 +2531,36 @@ void main() {
     }
   });
 
+  testWidgets('legacy tray module shows as one Apps row', (tester) async {
+    file.writeAsStringSync(
+      '{"revision": 1, "modules": ["clock", "tray"], '
+      '"module_placement": {"tray": "center"}}',
+    );
+    final bloc = await _bloc(file);
+    addTearDown(bloc.close);
+    await _pump(tester, bloc);
+    await _openModules(tester);
+    await tester.pumpAndSettle();
+
+    expect(bloc.settings.modules, ['clock', 'apps']);
+    expect(bloc.settings.zoneFor('apps'), ModuleZone.center);
+    expect(find.byKey(const ValueKey<String>('module-apps')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('module-tray')), findsNothing);
+    expect(find.byKey(const ValueKey<String>('module-toggle-apps')), findsOneWidget);
+    expect(find.text('System tray'), findsNothing);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('module-toggle-apps')),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+
+    final decoded = BarSettings.decode(file.readAsStringSync());
+    expect(decoded.modules, ['clock']);
+    expect(decoded.includes('tray'), isFalse);
+    expect(find.byKey(const ValueKey<String>('module-apps')), findsOneWidget);
+  });
+
   testWidgets('duplicate and unknown modules never multiply rows', (
     tester,
   ) async {
@@ -2563,23 +2597,23 @@ void main() {
 
     final leadingY = tester.getCenter(leading).dy;
     final centerY = tester.getCenter(center).dy;
-    final trayY = tester
-        .getCenter(find.byKey(const ValueKey<String>('module-tray')))
+    final appsY = tester
+        .getCenter(find.byKey(const ValueKey<String>('module-apps')))
         .dy;
-    expect(trayY, greaterThan(leadingY));
-    expect(trayY, lessThan(centerY));
+    expect(appsY, greaterThan(leadingY));
+    expect(appsY, lessThan(centerY));
 
-    // Dragging the tray onto the center segment re-segments it.
+    // Dragging Apps onto the center segment re-segments it.
     await _dragModuleTo(
       tester,
-      'tray',
+      'apps',
       find.byKey(const ValueKey<String>('module-workspaces')),
     );
-    final movedTray = tester
-        .getCenter(find.byKey(const ValueKey<String>('module-tray')))
+    final movedApps = tester
+        .getCenter(find.byKey(const ValueKey<String>('module-apps')))
         .dy;
     final movedCenterY = tester.getCenter(center).dy;
-    expect(movedTray, greaterThan(movedCenterY));
+    expect(movedApps, greaterThan(movedCenterY));
 
     // Turning a module off moves it to the Disabled segment.
     await tester.ensureVisible(
@@ -2870,15 +2904,15 @@ void main() {
     );
     await _dragModuleTo(
       tester,
-      'tray',
+      'apps',
       find.byKey(const ValueKey<String>('module-workspaces')),
     );
     expect(bloc.settings.modules, isNot(BarSettings.knownModules));
-    expect(bloc.settings.zoneFor('tray'), ModuleZone.center);
+    expect(bloc.settings.zoneFor('apps'), ModuleZone.center);
 
     await reset('reset-modules');
     expect(bloc.settings.modules, BarSettings.knownModules);
-    expect(bloc.settings.zoneFor('tray'), ModuleZone.leading);
+    expect(bloc.settings.zoneFor('apps'), ModuleZone.leading);
 
     final decoded = BarSettings.decode(file.readAsStringSync());
     expect(decoded.modules, BarSettings.knownModules);
@@ -3507,6 +3541,89 @@ void main() {
     expect(find.text('Copied'), findsOneWidget);
     await tester.pump(const Duration(seconds: 2));
     expect(find.text('#E01020'), findsOneWidget);
+  });
+
+  testWidgets('appearance accent image picks a GIF and clears back', (
+    tester,
+  ) async {
+    final settingsFile = File('${directory.path}/accent-image-settings.json')
+      ..writeAsStringSync(
+        const BarSettings(
+          revision: 2,
+          accentSource: AccentSource.wallpaper,
+        ).encode(),
+      );
+    final bloc = await _bloc(settingsFile);
+    addTearDown(bloc.close);
+    await _pump(tester, bloc);
+
+    expect(find.text('Using wallpaper/screenshot'), findsOneWidget);
+    expect(find.textContaining('GIF images are supported'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('accent-image-row')),
+      findsOneWidget,
+    );
+
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('org.trickster.bar/layer_shell'),
+      (call) async =>
+          call.method == 'pickImageFile' ? '/tmp/night accent.gif' : null,
+    );
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(
+        const MethodChannel('org.trickster.bar/layer_shell'),
+        null,
+      ),
+    );
+
+    final choose = find.byKey(const ValueKey<String>('accent-image-choose'));
+    await tester.ensureVisible(choose);
+    await tester.pumpAndSettle();
+    await tester.tap(choose);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+
+    expect(bloc.settings.appearance.accentImage, '/tmp/night accent.gif');
+    expect(find.text('/tmp/night accent.gif'), findsOneWidget);
+    expect(
+      settingsFile.readAsStringSync(),
+      contains('"accent_image": "/tmp/night accent.gif"'),
+    );
+
+    // The blur control keeps the chosen image when it writes appearance.
+    final blur = find.byKey(const ValueKey<String>('appearance-blur'));
+    await tester.ensureVisible(blur);
+    await tester.pumpAndSettle();
+    await tester.tap(blur);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(bloc.settings.appearance.blur, isFalse);
+    expect(bloc.settings.appearance.accentImage, '/tmp/night accent.gif');
+
+    final clear = find.byKey(const ValueKey<String>('accent-image-clear'));
+    await tester.ensureVisible(clear);
+    await tester.pumpAndSettle();
+    await tester.tap(clear);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(bloc.settings.appearance.accentImage, isNull);
+    expect(bloc.settings.appearance.blur, isFalse);
+    expect(find.text('Using wallpaper/screenshot'), findsOneWidget);
+    expect(settingsFile.readAsStringSync(), isNot(contains('accent_image')));
+
+    // The image control belongs to the wallpaper source, not the configured
+    // accent presets.
+    await tester.tap(
+      find.byKey(const ValueKey<String>('accent-source-custom')),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey<String>('accent-image-row')),
+      findsNothing,
+    );
   });
 
   test('the blur key gates the settings window glass', () {

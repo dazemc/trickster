@@ -22,12 +22,16 @@ sealed class WallpaperAccentEvent extends Equatable {
 }
 
 class WallpaperAccentEnabled extends WallpaperAccentEvent {
-  const WallpaperAccentEnabled({required this.enabled});
+  const WallpaperAccentEnabled({required this.enabled, this.accentImage});
 
   final bool enabled;
 
+  /// Local image sampled for every output instead of the wallpaper cache or
+  /// grim fallback; null keeps the wallpaper/screenshot behavior.
+  final String? accentImage;
+
   @override
-  List<Object?> get props => [enabled];
+  List<Object?> get props => [enabled, accentImage];
 }
 
 /// Internal: the debounce elapsed, a cache file changed, or the display set
@@ -324,6 +328,7 @@ class WallpaperAccentBloc
   Timer? _timer;
   Timer? _watchRetry;
   var _watchAttempt = 0;
+  String? _accentImage;
 
   /// Enable/disable token. A remote or local reply from an older enable must
   /// never land after a disable or a new enable.
@@ -350,16 +355,23 @@ class WallpaperAccentBloc
     WallpaperAccentEnabled event,
     Emitter<WallpaperAccentState> emit,
   ) async {
-    if (event.enabled == state.enabled) {
-      return;
-    }
-    // A new enable/disable owns the generation; a remote reply from an older
-    // request must never overwrite the state that replaced it.
-    _stop();
     if (!event.enabled) {
+      if (!state.enabled) {
+        _accentImage = event.accentImage;
+        return;
+      }
+      _stop();
+      _accentImage = event.accentImage;
       emit(const WallpaperAccentState());
       return;
     }
+    if (state.enabled && event.accentImage == _accentImage) {
+      return;
+    }
+    // A new enable/disable/image owns the generation; a remote reply from an
+    // older request must never overwrite the state that replaced it.
+    _stop();
+    _accentImage = event.accentImage;
     emit(
       WallpaperAccentState(
         enabled: true,
@@ -370,7 +382,7 @@ class WallpaperAccentBloc
     );
     // The cache watcher is useful in both modes: locally it schedules a
     // decode, and while the bar owns the state it only refreshes remote
-    // candidates. It never decodes by itself.
+    // candidates. An explicit accent image skips the cache watcher entirely.
     _startWatch();
     if (!_hasRemote) {
       _startLocal();
@@ -460,53 +472,73 @@ class WallpaperAccentBloc
     try {
       final entries = _cache.wallpaperEntries();
       final candidates = <String, List<Color>>{};
-      for (final entry in entries) {
-        if (!_localCurrent(generation)) {
-          return;
-        }
-        final sampled = await _samplePath(entry.path);
+      final accentImage = _accentImage;
+      if (accentImage != null) {
+        final sampled = await _samplePath(accentImage);
         if (!_localCurrent(generation)) {
           return;
         }
         if (sampled != null) {
-          candidates[entry.output] = sampled;
+          final names = <String>[
+            for (final output in _outputs?.call() ?? const <LayerOutput>[])
+              output.name,
+          ];
+          if (names.isEmpty) {
+            names.addAll(entries.map((entry) => entry.output));
+          }
+          for (final name in names) {
+            candidates[name] = sampled;
+          }
         }
-      }
-      for (final output in _outputs?.call() ?? const <LayerOutput>[]) {
-        if (!_localCurrent(generation)) {
-          return;
+      } else {
+        for (final entry in entries) {
+          if (!_localCurrent(generation)) {
+            return;
+          }
+          final sampled = await _samplePath(entry.path);
+          if (!_localCurrent(generation)) {
+            return;
+          }
+          if (sampled != null) {
+            candidates[entry.output] = sampled;
+          }
         }
-        if (candidates.containsKey(output.name)) {
-          continue;
+        for (final output in _outputs?.call() ?? const <LayerOutput>[]) {
+          if (!_localCurrent(generation)) {
+            return;
+          }
+          if (candidates.containsKey(output.name)) {
+            continue;
+          }
+          final strip = _strip?.call();
+          if (strip == null) {
+            break;
+          }
+          final key =
+              '${output.width}x${output.height}-${strip.side.name}-'
+              '${strip.thickness}';
+          final cached = _grimSamples[output.name];
+          if (cached != null && cached.$1 == key) {
+            candidates[output.name] = cached.$2;
+            continue;
+          }
+          if (!await _grim.available()) {
+            break;
+          }
+          if (!_localCurrent(generation)) {
+            return;
+          }
+          final sampled = await _grim.sample(
+            output: output,
+            side: strip.side,
+            thickness: strip.thickness,
+          );
+          if (!_localCurrent(generation)) {
+            return;
+          }
+          _grimSamples[output.name] = (key, sampled);
+          candidates[output.name] = sampled;
         }
-        final strip = _strip?.call();
-        if (strip == null) {
-          break;
-        }
-        final key =
-            '${output.width}x${output.height}-${strip.side.name}-'
-            '${strip.thickness}';
-        final cached = _grimSamples[output.name];
-        if (cached != null && cached.$1 == key) {
-          candidates[output.name] = cached.$2;
-          continue;
-        }
-        if (!await _grim.available()) {
-          break;
-        }
-        if (!_localCurrent(generation)) {
-          return;
-        }
-        final sampled = await _grim.sample(
-          output: output,
-          side: strip.side,
-          thickness: strip.thickness,
-        );
-        if (!_localCurrent(generation)) {
-          return;
-        }
-        _grimSamples[output.name] = (key, sampled);
-        candidates[output.name] = sampled;
       }
       if (!_localCurrent(generation)) {
         return;
@@ -515,9 +547,17 @@ class WallpaperAccentBloc
         for (final entry in candidates.entries)
           entry.key: entry.value.isEmpty ? null : entry.value.first,
       };
-      final color = entries
+      var color = entries
           .map((entry) => accents[entry.output])
           .firstWhere((sampled) => sampled != null, orElse: () => null);
+      if (color == null) {
+        for (final sampled in candidates.values) {
+          if (sampled.isNotEmpty) {
+            color = sampled.first;
+            break;
+          }
+        }
+      }
       emit(
         WallpaperAccentState(
           enabled: true,
@@ -632,7 +672,7 @@ class WallpaperAccentBloc
       generation == _localGeneration && state.enabled && !isClosed;
 
   void _startWatch() {
-    if (!_watchEnabled || _watch != null) {
+    if (_accentImage != null || !_watchEnabled || _watch != null) {
       return;
     }
     final root = _cache.root;

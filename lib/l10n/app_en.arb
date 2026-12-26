@@ -694,10 +694,6 @@
   "@moduleWorkspaces": {
     "description": "Display name of the workspaces module."
   },
-  "moduleTray": "System tray",
-  "@moduleTray": {
-    "description": "Display name of the tray module."
-  },
   "moduleMedia": "Media",
   "@moduleMedia": {
     "description": "Display name of the media module."
@@ -1061,6 +1057,26 @@
   "settingsAccentWallpaperGrim": "With grim installed, Trickster can sample the actual backdrop.",
   "@settingsAccentWallpaperGrim": {
     "description": "Hint beside the waiting message when no wallpaper sample exists."
+  },
+  "settingsAccentImage": "Accent image",
+  "@settingsAccentImage": {
+    "description": "Label for the optional image sampled for the wallpaper accent source."
+  },
+  "settingsAccentImageNone": "Using wallpaper/screenshot",
+  "@settingsAccentImageNone": {
+    "description": "Shown when no explicit accent image is selected."
+  },
+  "settingsAccentImageChoose": "Choose image",
+  "@settingsAccentImageChoose": {
+    "description": "Button that opens the host image chooser for the accent image."
+  },
+  "settingsAccentImageClear": "Clear image",
+  "@settingsAccentImageClear": {
+    "description": "Accessible label for clearing the explicit accent image."
+  },
+  "settingsAccentImageCaption": "Sample colors from this image instead of the wallpaper or screenshot. GIF images are supported.",
+  "@settingsAccentImageCaption": {
+    "description": "Caption explaining the optional accent image and GIF support."
   },
   "settingsCopyHex": "Copy {hex}",
   "@settingsCopyHex": {

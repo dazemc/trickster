@@ -82,6 +82,17 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
 }
 
+Color? _fillColor(WidgetTester tester) {
+  return tester
+      .widget<ColoredBox>(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('volume-osd-fill')),
+          matching: find.byType(ColoredBox),
+        ),
+      )
+      .color;
+}
+
 void main() {
   testWidgets('request opens, refreshes, and auto-hides one reused surface', (
     tester,
@@ -390,6 +401,16 @@ void main() {
         find.byKey(const ValueKey<String>('volume-osd-fill')),
       );
       expect(fill.widthFactor, closeTo(0.5, 0.0001));
+      expect(_fillColor(tester), _accent.color);
+
+      final icon = tester.widget<Icon>(
+        find.byKey(const ValueKey<String>('volume-osd-icon')),
+      );
+      expect(icon.color, _accent.color);
+      final value = tester.widget<Text>(
+        find.byKey(const ValueKey<String>('volume-osd-value')),
+      );
+      expect(value.style!.color, _accent.color);
 
       final panel = tester.getRect(
         find.byKey(const ValueKey<String>('volume-osd-panel')),
@@ -397,6 +418,22 @@ void main() {
       expect(panel.center.dx, closeTo(400, 0.5));
       expect(600 - panel.bottom, closeTo(VolumeOsdLayout.bottomGap, 0.5));
       expect(panel.width, 260);
+
+      final iconRect = tester.getRect(
+        find.byKey(const ValueKey<String>('volume-osd-icon')),
+      );
+      final valueRect = tester.getRect(
+        find.byKey(const ValueKey<String>('volume-osd-value')),
+      );
+      final trackRect = tester.getRect(
+        find.byKey(const ValueKey<String>('volume-osd-track')),
+      );
+      expect(iconRect.center.dx, closeTo(panel.center.dx, 0.5));
+      expect(valueRect.center.dx, closeTo(panel.center.dx, 0.5));
+      expect(trackRect.center.dx, closeTo(panel.center.dx, 0.5));
+      expect(trackRect.width, closeTo(panel.width - 32, 0.5));
+      expect(iconRect.top, lessThan(valueRect.top));
+      expect(valueRect.bottom, lessThan(trackRect.top));
 
       final surface = find.byType(VolumeOsdSurface);
       final ignore = tester.widget<IgnorePointer>(
@@ -426,10 +463,37 @@ void main() {
       );
       expect(find.text('Muted'), findsOneWidget);
       expect(find.byIcon(LucideIcons.volumeX), findsOneWidget);
+      expect(
+        tester
+            .widget<Icon>(find.byKey(const ValueKey<String>('volume-osd-icon')))
+            .color,
+        _accent.color,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey<String>('volume-osd-value')),
+            )
+            .style
+            ?.color,
+        _accent.color,
+      );
+      final mutedLabel = tester.widget<Text>(
+        find.byKey(const ValueKey<String>('volume-osd-muted')),
+      );
+      expect(mutedLabel.style?.color, _accent.color);
+      expect(
+        tester
+            .getRect(find.byKey(const ValueKey<String>('volume-osd-muted')))
+            .center
+            .dx,
+        closeTo(panel.center.dx, 0.5),
+      );
       final mutedFill = tester.widget<FractionallySizedBox>(
         find.byKey(const ValueKey<String>('volume-osd-fill')),
       );
       expect(mutedFill.widthFactor, 0);
+      expect(_fillColor(tester), _accent.color);
     },
   );
 }

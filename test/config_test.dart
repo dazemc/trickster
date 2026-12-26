@@ -354,20 +354,26 @@ void main() {
       const settings = BarSettings(
         revision: 2,
         modulePlacement: {
-          'tray': ModuleZone.trailing,
+          'apps': ModuleZone.trailing,
           'clock': ModuleZone.leading,
         },
       );
       final decoded = BarSettings.decode(settings.encode());
       expect(decoded.modulePlacement, {
-        'tray': ModuleZone.trailing,
+        'apps': ModuleZone.trailing,
         'clock': ModuleZone.leading,
       });
-      expect(decoded.zoneFor('tray'), ModuleZone.trailing);
+      expect(decoded.zoneFor('apps'), ModuleZone.trailing);
       const bare = BarSettings();
-      expect(bare.zoneFor('tray'), ModuleZone.leading);
+      expect(bare.zoneFor('apps'), ModuleZone.leading);
       expect(bare.zoneFor('workspaces'), ModuleZone.center);
       expect(bare.zoneFor('clock'), ModuleZone.trailing);
+      expect(
+        () => BarSettings.decode(
+          '{"revision": 1, "module_placement": {"apps": "left"}}',
+        ),
+        throwsFormatException,
+      );
       expect(
         () => BarSettings.decode(
           '{"revision": 1, "module_placement": {"tray": "left"}}',
@@ -377,6 +383,68 @@ void main() {
       expect(
         () => BarSettings.decode('{"revision": 1, "module_placement": []}'),
         throwsFormatException,
+      );
+    });
+
+    test('legacy tray module folds into apps at the same position', () {
+      final trayOnly = BarSettings.decode(
+        '{"revision": 1, "modules": ["clock", "tray", "cpu"], '
+        '"module_placement": {"tray": "center"}}',
+      );
+      expect(trayOnly.modules, ['clock', 'apps', 'cpu']);
+      expect(trayOnly.modulePlacement, {'apps': ModuleZone.center});
+      expect(trayOnly.includes('tray'), isFalse);
+      expect(trayOnly.includes('apps'), isTrue);
+      expect(trayOnly.zoneFor('apps'), ModuleZone.center);
+      final canonical = trayOnly.encode();
+      expect(canonical, isNot(contains('"tray"')));
+      expect(BarSettings.decode(canonical), trayOnly);
+    });
+
+    test('legacy tray plus apps keeps apps once and drops tray', () {
+      final both = BarSettings.decode(
+        '{"revision": 1, "modules": ["tray", "clock", "apps", "cpu"], '
+        '"module_placement": {"tray": "center", "apps": "leading"}}',
+      );
+      expect(both.modules, ['clock', 'apps', 'cpu']);
+      expect(both.modulePlacement, {'apps': ModuleZone.leading});
+      expect(both.zoneFor('apps'), ModuleZone.leading);
+
+      final trayPlacementOnly = BarSettings.decode(
+        '{"revision": 1, "modules": ["tray", "apps"], '
+        '"module_placement": {"tray": "center"}}',
+      );
+      expect(trayPlacementOnly.modules, ['apps']);
+      expect(trayPlacementOnly.modulePlacement, {'apps': ModuleZone.center});
+    });
+
+    test('legacy tray-only and repeated tray decode to one apps', () {
+      final trayOnly = BarSettings.decode(
+        '{"revision": 1, "modules": ["tray"]}',
+      );
+      expect(trayOnly.modules, ['apps']);
+      expect(trayOnly.modulePlacement, isEmpty);
+
+      final repeated = BarSettings.decode(
+        '{"revision": 1, "modules": ["tray", "clock", "tray"]}',
+      );
+      expect(repeated.modules, ['apps', 'clock']);
+    });
+
+    test('documents without tray keep modules and placement unchanged', () {
+      final decoded = BarSettings.decode(
+        '{"revision": 1, "modules": ["clock", "apps", "cpu"], '
+        '"module_placement": {"apps": "trailing", "clock": "leading"}}',
+      );
+      expect(decoded.modules, ['clock', 'apps', 'cpu']);
+      expect(decoded.modulePlacement, {
+        'apps': ModuleZone.trailing,
+        'clock': ModuleZone.leading,
+      });
+      expect(BarSettings.knownModules, isNot(contains('tray')));
+      expect(
+        BarSettings.renderableModules(const ['tray', 'apps']),
+        ['apps'],
       );
     });
 
@@ -626,6 +694,77 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test(
+      'appearance accent image round-trips, trims, and rejects non-strings',
+      () {
+        const defaults = AppearanceOptions();
+        expect(defaults.blur, isTrue);
+        expect(defaults.accentImage, isNull);
+
+        const configured = AppearanceOptions(
+          blur: false,
+          accentImage: '/tmp/accent.gif',
+        );
+        final encoded = BarSettings(
+          revision: 3,
+          appearance: configured,
+        ).encode();
+        expect(encoded, contains('"accent_image": "/tmp/accent.gif"'));
+        final decoded = BarSettings.decode(encoded);
+        expect(decoded.appearance, configured);
+        expect(decoded.appearance.blur, isFalse);
+        expect(decoded.appearance.accentImage, '/tmp/accent.gif');
+
+        expect(
+          BarSettings.decode(
+            '{"revision": 1, "appearance": {"accent_image": "  /tmp/a.gif  "}}',
+          ).appearance.accentImage,
+          '/tmp/a.gif',
+        );
+        expect(
+          BarSettings.decode(
+            '{"revision": 1, "appearance": {"accent_image": "   "}}',
+          ).appearance.accentImage,
+          isNull,
+        );
+        expect(
+          BarSettings.decode(
+            '{"revision": 1, "appearance": {"accent_image": null}}',
+          ).appearance.accentImage,
+          isNull,
+        );
+        expect(
+          () => BarSettings.decode(
+            '{"revision": 1, "appearance": {"accent_image": 3}}',
+          ),
+          throwsFormatException,
+        );
+        expect(
+          () => BarSettings.decode(
+            '{"revision": 1, "appearance": {"accent_image": true}}',
+          ),
+          throwsFormatException,
+        );
+        expect(
+          () => BarSettings.decode(
+            '{"revision": 1, "appearance": {"accent_image": ["/tmp/a.gif"]}}',
+          ),
+          throwsFormatException,
+        );
+
+        expect(configured.copyWith().accentImage, '/tmp/accent.gif');
+        expect(configured.copyWith(blur: true).accentImage, '/tmp/accent.gif');
+        expect(configured.copyWith(accentImage: null).accentImage, isNull);
+        expect(configured.copyWith(accentImage: null).blur, isFalse);
+        expect(
+          const AppearanceOptions()
+              .copyWith(accentImage: '/tmp/b.png')
+              .accentImage,
+          '/tmp/b.png',
+        );
+      },
+    );
 
     test('pip styles round-trip and reject unknown values', () {
       for (final style in PipStyle.values) {
@@ -984,7 +1123,7 @@ void main() {
       expect(decoded.apps.pins, const [firefox, terminal]);
       expect(decoded.apps.isEmpty, isFalse);
       expect(decoded.includes('apps'), isTrue);
-      expect(decoded.zoneFor('apps'), ModuleZone.trailing);
+      expect(decoded.zoneFor('apps'), ModuleZone.leading);
       expect(decoded.withLocale('en').apps, decoded.apps);
       expect(decoded.withAccent(const Color(0xff123456)).apps, decoded.apps);
       expect(decoded.withAccentWallpaperPick('#654321').apps, decoded.apps);

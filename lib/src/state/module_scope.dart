@@ -256,11 +256,6 @@ class ModuleScope extends StatelessWidget {
                     ));
               },
             ),
-          if (settings.includes('tray'))
-            BlocProvider<TrayBloc>(
-              create: (_) =>
-                  trayBuilder?.call() ?? (TrayBloc()..add(const TrayStarted())),
-            ),
           if (settings.includes('battery'))
             BlocProvider<BatteryBloc>(
               create: (context) =>
@@ -279,6 +274,10 @@ class ModuleScope extends StatelessWidget {
                     ..add(const WorkspacesStarted())),
             ),
           if (settings.includes('apps')) ...[
+            BlocProvider<TrayBloc>(
+              create: (_) =>
+                  trayBuilder?.call() ?? (TrayBloc()..add(const TrayStarted())),
+            ),
             BlocProvider<AppsBloc>(
               create: (_) =>
                   appsBuilder?.call() ??

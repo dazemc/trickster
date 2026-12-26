@@ -70,10 +70,24 @@ WallpaperAccentEvent? wallpaperAccentEventFor(
   final wasWallpaper = previous.settings.usesWallpaperAccent;
   final isWallpaper = next.settings.usesWallpaperAccent;
   if (wasWallpaper != isWallpaper) {
-    return WallpaperAccentEnabled(enabled: isWallpaper);
+    return WallpaperAccentEnabled(
+      enabled: isWallpaper,
+      accentImage: isWallpaper ? next.settings.appearance.accentImage : null,
+    );
   }
-  if (isWallpaper && previous.settings.revision != next.settings.revision) {
-    return const WallpaperAccentRefreshRequested();
+  if (isWallpaper) {
+    final imageChanged =
+        previous.settings.appearance.accentImage !=
+        next.settings.appearance.accentImage;
+    if (imageChanged) {
+      return WallpaperAccentEnabled(
+        enabled: true,
+        accentImage: next.settings.appearance.accentImage,
+      );
+    }
+    if (previous.settings.revision != next.settings.revision) {
+      return const WallpaperAccentRefreshRequested();
+    }
   }
   return null;
 }

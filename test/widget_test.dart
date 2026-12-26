@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:trickster/src/bar/apps.dart';
 import 'package:trickster/src/bar/bar.dart';
 import 'package:trickster/src/bar/brightness.dart';
 import 'package:trickster/src/bar/clock.dart';
@@ -17,7 +18,6 @@ import 'package:trickster/src/bar/network.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/ram.dart';
 import 'package:trickster/src/bar/temperature.dart';
-import 'package:trickster/src/bar/tray.dart';
 import 'package:trickster/src/bar/vram.dart';
 import 'package:trickster/src/bar/workspaces.dart';
 import 'package:trickster/src/config/settings.dart';
@@ -625,14 +625,14 @@ void main() {
     );
   });
 
-  testWidgets('tray pins to the leading edge', (tester) async {
+  testWidgets('apps cluster pins to the leading edge', (tester) async {
     tester.view.physicalSize = const Size(1200, 200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await pumpBarHarness(
       tester,
-      settings: const BarSettings(modules: ['clock', 'tray']),
+      settings: const BarSettings(modules: ['clock', 'apps']),
       trayBuilder: () => TrayBloc(
         initial: const TrayState([
           SystemTrayItem(
@@ -652,12 +652,12 @@ void main() {
     // frame; two pumps settle it to its resting offset.
     await tester.pump(const Duration(milliseconds: 60));
     await tester.pump(const Duration(milliseconds: 300));
-    final tray = find.byType(TrayPill);
-    expect(tray, findsOneWidget);
+    final apps = find.byType(AppsTrayPill);
+    expect(apps, findsOneWidget);
     final stripLeft = tester.getTopLeft(find.byType(TricksterBarStrip)).dx;
-    expect(tester.getTopLeft(tray).dx, lessThan(stripLeft + 20));
+    expect(tester.getTopLeft(apps).dx, lessThan(stripLeft + 20));
     expect(
-      tester.getCenter(tray).dx,
+      tester.getCenter(apps).dx,
       lessThan(tester.getCenter(find.byType(ClockPill)).dx),
     );
   });
@@ -670,10 +670,10 @@ void main() {
     await pumpBarHarness(
       tester,
       settings: const BarSettings(
-        modules: ['clock', 'tray'],
+        modules: ['clock', 'apps'],
         modulePlacement: {
           'clock': ModuleZone.leading,
-          'tray': ModuleZone.trailing,
+          'apps': ModuleZone.trailing,
         },
       ),
       trayBuilder: () => TrayBloc(
@@ -699,7 +699,7 @@ void main() {
       lessThan(strip.center.dx),
     );
     expect(
-      tester.getCenter(find.byType(TrayPill)).dx,
+      tester.getCenter(find.byType(AppsTrayPill)).dx,
       greaterThan(strip.center.dx),
     );
   });
@@ -807,7 +807,7 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await pumpBarHarness(
       tester,
-      settings: const BarSettings(modules: ['workspaces', 'tray', 'clock']),
+      settings: const BarSettings(modules: ['workspaces', 'apps', 'clock']),
       trayBuilder: () => TrayBloc(
         initial: TrayState([
           for (var i = 0; i < 30; i++)

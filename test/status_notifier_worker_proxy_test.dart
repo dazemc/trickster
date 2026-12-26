@@ -516,7 +516,7 @@ void main() {
     final scopeSource = File(
       'lib/src/state/module_scope.dart',
     ).readAsStringSync();
-    expect(scopeSource, contains("settings.includes('tray')"));
+    expect(scopeSource, contains("settings.includes('apps')"));
     expect(scopeSource, contains('TrayBloc()'));
   });
 }

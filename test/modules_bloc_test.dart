@@ -13,12 +13,12 @@ void main() {
 
   test('groups keep strip order, placement, and available modules', () {
     const settings = BarSettings(
-      modules: ['clock', 'cpu', 'gpu', 'tray'],
+      modules: ['clock', 'cpu', 'gpu', 'apps'],
       modulePlacement: {
         'clock': ModuleZone.center,
         'cpu': ModuleZone.center,
         'gpu': ModuleZone.leading,
-        'tray': ModuleZone.trailing,
+        'apps': ModuleZone.trailing,
       },
     );
     final groups = moduleGroups(settings, const [
@@ -29,7 +29,7 @@ void main() {
     ]);
     expect(groups[ModuleZone.leading], ['gpu']);
     expect(groups[ModuleZone.center], ['clock']);
-    expect(groups[ModuleZone.trailing], ['tray']);
+    expect(groups[ModuleZone.trailing], ['apps']);
     expect(groups[ModuleZone.center], isNot(contains('cpu')));
   });
 
@@ -44,14 +44,14 @@ void main() {
 
   test('groups exclude the row in flight', () {
     const settings = BarSettings(
-      modules: ['clock', 'tray'],
+      modules: ['clock', 'apps'],
       modulePlacement: {
         'clock': ModuleZone.trailing,
-        'tray': ModuleZone.trailing,
+        'apps': ModuleZone.trailing,
       },
     );
     expect(
-      moduleGroups(settings, const [], exclude: 'tray')[ModuleZone.trailing],
+      moduleGroups(settings, const [], exclude: 'apps')[ModuleZone.trailing],
       ['clock'],
     );
   });

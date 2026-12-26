@@ -65,4 +65,54 @@ void main() {
       isNull,
     );
   });
+
+  test('an accent image change resamples and carries the path', () {
+    const withImage = BarSettings(
+      revision: 1,
+      accentSource: AccentSource.wallpaper,
+      appearance: AppearanceOptions(accentImage: '/tmp/accent.gif'),
+    );
+    final preview = wallpaperAccentEventFor(
+      const SettingsAppState(settings: wallpaper),
+      const SettingsAppState(settings: withImage),
+    );
+    expect(preview, isA<WallpaperAccentEnabled>());
+    final previewEvent = preview! as WallpaperAccentEnabled;
+    expect(previewEvent.enabled, isTrue);
+    expect(previewEvent.accentImage, '/tmp/accent.gif');
+
+    final cleared = wallpaperAccentEventFor(
+      const SettingsAppState(settings: withImage),
+      const SettingsAppState(
+        settings: BarSettings(
+          revision: 2,
+          accentSource: AccentSource.wallpaper,
+        ),
+      ),
+    );
+    expect(cleared, isA<WallpaperAccentEnabled>());
+    expect((cleared! as WallpaperAccentEnabled).accentImage, isNull);
+
+    final enabled = wallpaperAccentEventFor(
+      const SettingsAppState(settings: custom),
+      const SettingsAppState(settings: withImage),
+    );
+    expect(enabled, isA<WallpaperAccentEnabled>());
+    expect((enabled! as WallpaperAccentEnabled).accentImage, '/tmp/accent.gif');
+  });
+
+  test('an accent image change while custom stays idle', () {
+    expect(
+      wallpaperAccentEventFor(
+        const SettingsAppState(settings: custom),
+        const SettingsAppState(
+          settings: BarSettings(
+            revision: 2,
+            appearance: AppearanceOptions(accentImage: '/tmp/accent.gif'),
+          ),
+        ),
+      ),
+      isNull,
+    );
+  });
 }

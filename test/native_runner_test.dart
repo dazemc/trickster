@@ -108,6 +108,16 @@ void main() {
       detach,
       contains('ext_background_effect_surface_v1_destroy(surface->blur)'),
     );
+    expect(
+      detach,
+      contains('trickster_surface_cancel_watchdog(surface);'),
+      reason: 'a detached surface must not fire the previous map watchdog',
+    );
+    expect(
+      detach,
+      contains('surface->first_frame_seen = FALSE;'),
+      reason: 'the returning map gets its own frame watchdog',
+    );
   });
 
   test('monitor add reuses the retained strip by connector', () {
@@ -170,6 +180,70 @@ void main() {
       contains('trickster_apply_blur(self, surface, surface->blur_regions)'),
     );
     expect(reattach, contains('surface->detached_shown = FALSE;'));
+    final resize = reattach.indexOf(
+      'gtk_window_resize(GTK_WINDOW(surface->window), 1, 1);',
+    );
+    final show = reattach.indexOf(
+      'gtk_widget_show(GTK_WIDGET(surface->window));',
+    );
+    expect(
+      resize,
+      isNonNegative,
+      reason:
+          'gtk-layer-shell adopts a changed size request only after a resize; '
+          'without it the reused strip stays at 1x<cross>',
+    );
+    expect(show, isNonNegative);
+    expect(resize, lessThan(show));
+    expect(reattach, contains('trickster_surface_after_map_show(surface);'));
+  });
+
+  test('reattach and visible show force allocation, frame and watchdog', () {
+    final after = _functionBody(
+      source,
+      'static void trickster_surface_after_map_show',
+    );
+    expect(after, contains('trickster_surface_refresh_after_map(surface);'));
+    expect(after, contains('trickster_surface_arm_watchdog(surface);'));
+    expect(
+      after,
+      contains('trickster_surface_schedule_frame_request(surface);'),
+    );
+
+    final refresh = _functionBody(
+      source,
+      'static void trickster_surface_refresh_after_map',
+    );
+    expect(
+      refresh,
+      contains('gtk_widget_queue_resize(GTK_WIDGET(surface->window));'),
+    );
+    expect(refresh, contains('trickster_queue_resize_leaves('));
+    expect(refresh, contains('gtk_widget_queue_draw('));
+
+    final leaves = _functionBody(
+      source,
+      'static void trickster_queue_resize_leaves',
+    );
+    expect(leaves, contains('gtk_container_forall('));
+    expect(leaves, contains('gtk_widget_queue_resize(widget);'));
+
+    final visibleStart = source.indexOf(
+      'g_strcmp0(method, "surfaceVisible") == 0',
+    );
+    final visibleEnd = source.indexOf(
+      'g_strcmp0(method, "surfaceDestroy") == 0',
+      visibleStart,
+    );
+    expect(visibleStart, isNonNegative);
+    expect(visibleEnd, greaterThan(visibleStart));
+    final visible = source.substring(visibleStart, visibleEnd);
+    expect(visible, contains('trickster_surface_after_map_show(surface);'));
+    expect(
+      visible,
+      contains('trickster_surface_cancel_watchdog(surface);'),
+      reason: 'hiding a strip cancels its armed watchdog',
+    );
   });
 
   test('monitor removal retains menu and tooltip overlays instead of '
@@ -754,6 +828,14 @@ void main() {
     expect(global, contains('self->blur_capabilities_received = FALSE;'));
   });
 
+  test('an image chooser filter accepts GIF and common image formats', () {
+    final picker = _functionBody(source, 'static gchar* trickster_pick_image');
+    expect(picker, contains('gtk_file_filter_add_pixbuf_formats(filter)'));
+    expect(picker, contains('gtk_file_filter_add_pattern(filter, "*.svg")'));
+    expect(picker, contains('gtk_file_filter_add_pattern(filter, "*.gif")'));
+    expect(picker, contains('gtk_file_filter_add_pattern(filter, "*.GIF")'));
+  });
+
   test('a pre-configure thickness request is dropped', () {
     final handler = source.substring(
       source.indexOf('g_strcmp0(method, "surfaceThickness") == 0'),
@@ -786,6 +868,8 @@ void main() {
   test('an unpresented first frame is reported after a bounded wait', () {
     expect(source, contains('guint first_frame_source;'));
     expect(source, contains('gboolean first_frame_seen;'));
+    expect(source, contains('guint frame_request_source;'));
+    expect(source, contains('guint64 frame_generation;'));
     expect(_count(source, 'g_signal_connect(view, "first-frame"'), 1);
     final watchdog = _functionBody(
       source,
@@ -798,10 +882,83 @@ void main() {
       source,
       'static void trickster_surface_configure',
     );
-    expect(configure, contains('g_timeout_add('));
-    expect(configure, contains('kFirstFrameTimeoutMs'));
+    expect(configure, contains('trickster_surface_after_map_show(surface);'));
+    final arm = _functionBody(
+      source,
+      'static void trickster_surface_arm_watchdog',
+    );
+    expect(arm, contains('g_timeout_add('));
+    expect(arm, contains('kFirstFrameTimeoutMs'));
+    expect(arm, contains('surface->first_frame_seen = FALSE;'));
+    expect(arm, contains('surface->frame_generation += 1;'));
+    final cancel = _functionBody(
+      source,
+      'static void trickster_surface_cancel_watchdog',
+    );
+    expect(cancel, contains('g_source_remove(surface->first_frame_source)'));
+    expect(cancel, contains('g_source_remove(surface->frame_request_source)'));
     final free = _functionBody(source, 'static void trickster_surface_free');
     expect(free, contains('g_source_remove(surface->first_frame_source)'));
+    expect(free, contains('g_source_remove(surface->frame_request_source)'));
+  });
+
+  test('a remapped strip requests a frame and requires a matching ack', () {
+    final request = _functionBody(
+      source,
+      'static gboolean trickster_surface_request_frame_idle',
+    );
+    expect(request, contains('"frameRequested"'));
+    expect(
+      request,
+      contains('fl_value_new_int(fl_view_get_id(surface->view))'),
+    );
+    expect(request, contains('(gint64)surface->frame_generation'));
+    expect(request, contains('gtk_widget_get_mapped'));
+    expect(
+      _functionBody(
+        source,
+        'static void trickster_surface_schedule_frame_request',
+      ),
+      contains('g_idle_add(trickster_surface_request_frame_idle, surface)'),
+    );
+
+    final ack = _methodBranch(source, 'framePresented');
+    expect(
+      ack,
+      contains('const gint64 view_id = method_arg_int(method_call, "viewId");'),
+    );
+    expect(
+      ack,
+      contains(
+        'const gint64 generation = method_arg_int(method_call, "generation");',
+      ),
+    );
+    expect(ack, contains('generation != (gint64)surface->frame_generation'));
+    expect(ack, contains('gtk_widget_get_mapped(GTK_WIDGET(surface->window))'));
+    expect(ack, contains('trickster_surface_band_ready(surface)'));
+    expect(ack, contains('trickster_surface_mark_frame_presented(surface);'));
+
+    final band = _functionBody(
+      source,
+      'static gboolean trickster_surface_band_ready',
+    );
+    expect(band, contains('gtk_widget_get_allocated_width('));
+    expect(band, contains('gtk_widget_get_allocated_height('));
+    expect(band, contains('<= 1'));
+    expect(
+      band,
+      contains(
+        'surface->view != nullptr ? GTK_WIDGET(surface->view) : nullptr',
+      ),
+      reason: 'both the window and its FlView must leave the 1x<cross> state',
+    );
+
+    final apply = _functionBody(source, 'static void apply_layer_shell');
+    expect(
+      apply,
+      contains('gtk_widget_set_size_request(GTK_WIDGET(surface->view)'),
+      reason: 'the FlView cross-axis request must follow the strip band',
+    );
   });
 
   test('every click-through window routes through the helper', () {

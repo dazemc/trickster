@@ -694,10 +694,6 @@
   "@moduleWorkspaces": {
     "description": "Display name of the workspaces module."
   },
-  "moduleTray": "系统托盘",
-  "@moduleTray": {
-    "description": "Display name of the tray module."
-  },
   "moduleMedia": "媒体",
   "@moduleMedia": {
     "description": "Display name of the media module."
@@ -1061,6 +1057,26 @@
   "settingsAccentWallpaperGrim": "安装 grim 后，Trickster 可以采样此显示器的实际背景色。",
   "@settingsAccentWallpaperGrim": {
     "description": "Hint beside the waiting message when no wallpaper sample exists."
+  },
+  "settingsAccentImage": "强调色图片",
+  "@settingsAccentImage": {
+    "description": "Label for the optional image sampled for the wallpaper accent source."
+  },
+  "settingsAccentImageNone": "使用壁纸/截图",
+  "@settingsAccentImageNone": {
+    "description": "Shown when no explicit accent image is selected."
+  },
+  "settingsAccentImageChoose": "选择图片",
+  "@settingsAccentImageChoose": {
+    "description": "Button that opens the host image chooser for the accent image."
+  },
+  "settingsAccentImageClear": "清除图片",
+  "@settingsAccentImageClear": {
+    "description": "Accessible label for clearing the explicit accent image."
+  },
+  "settingsAccentImageCaption": "从此图片采样颜色，替代壁纸或截图采样。支持 GIF 图片。",
+  "@settingsAccentImageCaption": {
+    "description": "Caption explaining the optional accent image and GIF support."
   },
   "settingsCopyHex": "复制 {hex}",
   "@settingsCopyHex": {

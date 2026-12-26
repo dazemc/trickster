@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:trickster/src/bar/apps.dart';
 import 'package:trickster/src/bar/bar.dart';
 import 'package:trickster/src/bar/battery.dart';
 import 'package:trickster/src/bar/brightness.dart';
@@ -48,6 +49,21 @@ import 'support/strip_harness.dart';
 /// ran; unit tests prove disposal releases samplers.
 class _CloseNotingCpuBloc extends CpuBloc {
   _CloseNotingCpuBloc({required super.initial, required this.onClosed});
+
+  final void Function() onClosed;
+
+  @override
+  Future<void> close() {
+    onClosed();
+    return super.close();
+  }
+}
+
+class _CloseNotingTrayBloc extends TrayBloc {
+  _CloseNotingTrayBloc({
+    required super.initial,
+    required this.onClosed,
+  });
 
   final void Function() onClosed;
 
@@ -445,6 +461,57 @@ void main() {
     } finally {
       Bloc.observer = previous;
     }
+  });
+
+  testWidgets('apps owns the single tray bloc; disabling apps removes it', (
+    tester,
+  ) async {
+    var trayBuilds = 0;
+    var trayClosed = false;
+    const item = SystemTrayItem(
+      id: 'app',
+      title: 'App',
+      status: SystemTrayStatus.active,
+      iconName: 'icon',
+      iconThemePath: '',
+      iconPixmap: null,
+      menuAvailable: false,
+      primaryOpensMenu: false,
+    );
+    await pumpBarHarness(
+      tester,
+      settings: const BarSettings(modules: ['clock']),
+      trayBuilder: () {
+        trayBuilds += 1;
+        return _CloseNotingTrayBloc(
+          initial: const TrayState([item]),
+          onClosed: () => trayClosed = true,
+        );
+      },
+      settle: const Duration(milliseconds: 500),
+    );
+    expect(trayBuilds, 0);
+    expect(find.byType(AppsTrayPill), findsNothing);
+
+    final settingsBloc = tester
+        .element(find.byType(TricksterBarStrip))
+        .read<SettingsBloc>();
+    settingsBloc.add(const SettingsModulesChanged(['clock', 'apps']));
+    await tester.pump();
+    await tester.pump();
+
+    expect(trayBuilds, 1);
+    expect(find.byType(AppsTrayPill), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('tray-item-app')), findsOneWidget);
+
+    settingsBloc.add(const SettingsModulesChanged(['clock']));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    expect(trayClosed, isTrue);
+    expect(find.byType(AppsTrayPill), findsNothing);
+    expect(find.byKey(const ValueKey<String>('tray-item-app')), findsNothing);
   });
 
   testWidgets('seat idle pauses cpu and gpu but the clock keeps ticking', (

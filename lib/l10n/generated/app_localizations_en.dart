@@ -449,9 +449,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get moduleWorkspaces => 'Workspaces';
 
   @override
-  String get moduleTray => 'System tray';
-
-  @override
   String get moduleMedia => 'Media';
 
   @override
@@ -730,6 +727,22 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsAccentWallpaperGrim =>
       'With grim installed, Trickster can sample the actual backdrop.';
+
+  @override
+  String get settingsAccentImage => 'Accent image';
+
+  @override
+  String get settingsAccentImageNone => 'Using wallpaper/screenshot';
+
+  @override
+  String get settingsAccentImageChoose => 'Choose image';
+
+  @override
+  String get settingsAccentImageClear => 'Clear image';
+
+  @override
+  String get settingsAccentImageCaption =>
+      'Sample colors from this image instead of the wallpaper or screenshot. GIF images are supported.';
 
   @override
   String settingsCopyHex(Object hex) {

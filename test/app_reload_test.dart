@@ -142,6 +142,44 @@ void main() {
     );
   });
 
+  test('the bar accent listener follows source and accent image changes', () {
+    const base = BarSettings(accentSource: AccentSource.wallpaper);
+    const withImage = BarSettings(
+      accentSource: AccentSource.wallpaper,
+      appearance: AppearanceOptions(accentImage: '/tmp/accent.gif'),
+    );
+    expect(wallpaperAccentSettingsChanged(base, withImage), isTrue);
+    expect(wallpaperAccentSettingsChanged(withImage, base), isTrue);
+    expect(
+      wallpaperAccentSettingsChanged(
+        const BarSettings(accentSource: AccentSource.custom),
+        const BarSettings(
+          accentSource: AccentSource.custom,
+          appearance: AppearanceOptions(accentImage: '/tmp/accent.gif'),
+        ),
+      ),
+      isTrue,
+    );
+    expect(
+      wallpaperAccentSettingsChanged(
+        base,
+        base.copyWith(accent: const Color(0xffff0000)),
+      ),
+      isFalse,
+    );
+
+    final event = wallpaperAccentSettingsEvent(withImage);
+    expect(event.enabled, isTrue);
+    expect(event.accentImage, '/tmp/accent.gif');
+    expect(wallpaperAccentSettingsEvent(base).accentImage, isNull);
+    expect(
+      wallpaperAccentSettingsEvent(
+        const BarSettings(accentSource: AccentSource.custom),
+      ).enabled,
+      isFalse,
+    );
+  });
+
   test('a settings-only reload keeps the native outputs untouched', () {
     const previous = OutputsConfig(
       side: SystemBarSide.top,

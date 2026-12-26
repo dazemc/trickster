@@ -442,9 +442,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get moduleWorkspaces => '工作区';
 
   @override
-  String get moduleTray => '系统托盘';
-
-  @override
   String get moduleMedia => '媒体';
 
   @override
@@ -717,6 +714,21 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get settingsAccentWallpaperGrim =>
       '安装 grim 后，Trickster 可以采样此显示器的实际背景色。';
+
+  @override
+  String get settingsAccentImage => '强调色图片';
+
+  @override
+  String get settingsAccentImageNone => '使用壁纸/截图';
+
+  @override
+  String get settingsAccentImageChoose => '选择图片';
+
+  @override
+  String get settingsAccentImageClear => '清除图片';
+
+  @override
+  String get settingsAccentImageCaption => '从此图片采样颜色，替代壁纸或截图采样。支持 GIF 图片。';
 
   @override
   String settingsCopyHex(Object hex) {

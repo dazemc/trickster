@@ -161,7 +161,6 @@ class _VolumeOsdCard extends StatelessWidget {
     final volume = context.select((SinkVolumeBloc bloc) => bloc.state);
     final muted = volume.muted;
     final level = volume.volume.clamp(0.0, 1.0);
-    final foreground = muted ? accent.color : ShellMediaColors.lightForeground;
     return DecoratedBox(
       key: const ValueKey<String>('volume-osd-panel'),
       decoration: overlayPanelDecoration(context, accent),
@@ -171,37 +170,39 @@ class _VolumeOsdCard extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Row(
-                children: [
-                  Icon(
-                    volumeGlyphFor(volume.volume, muted: muted),
-                    key: const ValueKey<String>('volume-osd-icon'),
-                    size: 22,
-                    color: foreground,
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    formatVolumeLabel(volume.volume),
-                    key: const ValueKey<String>('volume-osd-value'),
-                    style: ShellText.systemBarValue.copyWith(fontSize: 15),
-                  ),
-                  if (muted) ...[
-                    const SizedBox(width: 8),
-                    Text(
-                      context.l10n.mediaMuted,
-                      key: const ValueKey<String>('volume-osd-muted'),
-                      style: ShellText.systemBarCaption.copyWith(
-                        color: accent.color,
-                      ),
-                    ),
-                  ],
-                ],
+              Icon(
+                volumeGlyphFor(volume.volume, muted: muted),
+                key: const ValueKey<String>('volume-osd-icon'),
+                size: 22,
+                color: accent.color,
               ),
+              const SizedBox(height: 4),
+              Text(
+                formatVolumeLabel(volume.volume),
+                key: const ValueKey<String>('volume-osd-value'),
+                textAlign: TextAlign.center,
+                style: ShellText.systemBarValue.copyWith(
+                  fontSize: 16,
+                  color: accent.color,
+                ),
+              ),
+              if (muted) ...[
+                const SizedBox(height: 2),
+                Text(
+                  context.l10n.mediaMuted,
+                  key: const ValueKey<String>('volume-osd-muted'),
+                  textAlign: TextAlign.center,
+                  style: ShellText.systemBarCaption.copyWith(
+                    color: accent.color,
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               SizedBox(
                 key: const ValueKey<String>('volume-osd-track'),
+                width: double.infinity,
                 height: 8,
                 child: ClipRRect(
                   borderRadius: const BorderRadius.all(Radius.circular(4)),
