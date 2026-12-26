@@ -37,13 +37,15 @@ Nothing in this file authorizes performance work.
   fix by destroy/recreate if it reproduces, never speculatively.
 
 - **Hidden overlays stay resident; this engine cannot destroy a FlView.**
-  `menuClose`/`tooltipClose` hide and reuse one surface per (output, edge, kind);
-  destroying the view finalizes it with no current GL context and libepoxy
-  aborts (cores 3642484/3657022). Measured cost of opening all five menu kinds
-  once on one 4K/scale-2 monitor: **+32 MB RSS / +37 MB PSS total (~6 MB per
-  kind)**; hidden surfaces release their buffers on unmap. Re-measure with a
-  second monitor or with repeated opens before adding kinds; coalesce kinds or
-  restore destroy-on-close once upstream fixes FlView teardown.
+  `menuClose`/`tooltipClose`/`osdClose` hide and reuse one surface per (output,
+  edge, kind); destroying the view finalizes it with no current GL context and
+  libepoxy aborts (cores 3642484/3657022). Measured cost of opening all five
+  menu kinds once on one 4K/scale-2 monitor: **+32 MB RSS / +37 MB PSS total
+  (~6 MB per kind)**; hidden surfaces release their buffers on unmap. The
+  volume OSD adds one retained click-through kind per output edge on top of the
+  tooltip; its live delta is unmeasured, so re-measure after first use and
+  before adding more kinds. Coalesce kinds or restore destroy-on-close once
+  upstream fixes FlView teardown.
 
 - **`pickImageFile` runs a nested GTK main loop.** `gtk_dialog_run` makes the
   settings process re-entrant while the chooser is open. Keep it modal and
@@ -146,7 +148,8 @@ sign-off.
 
 - **Overlay count.** AGENTS says one transient overlay surface while a tray
   menu is open. The bar creates independent fullscreen overlays for menus,
-  tooltips, the calendar, and the volume slider. Amend the surface description.
+  tooltips, the calendar, the volume slider, and the automatic click-through
+  volume OSD. Amend the surface description.
 
 - **`LayershellWindowController` does not exist.** AGENTS names it as a
   disposable resource. The tree uses `LayerShell`; there is no such controller
