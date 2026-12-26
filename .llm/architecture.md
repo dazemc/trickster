@@ -60,36 +60,48 @@ block the compositor.
 **Strips.** Every hosted output gets one `fl_view_new_for_engine(engine)` view
 inside its own layer-shell window. The exclusive zone equals the laid-out
 strip. Strips are the only surfaces that may receive the native backdrop
-effect.
+effect. When a monitor disappears, its strip is hidden and detached (blur
+released, monitor cleared) but its FlView is retained; a returning monitor with
+the same connector reattaches and remaps that same view, so screen off/on does
+not finalize a strip FlView. One strip is retained per connector, not per
+event.
 
-**Overlays.** Tray menus, tray tooltips, the clock calendar, and the volume
-slider each get an independent `fl_view_new_for_engine(engine)` view on its own
-fullscreen layer-shell surface. A surface is anchored to the edge opposite the
-strip so the strip band remains clickable. It stays hidden until its Dart
-session is ready, so no default frame is shown. Menus take exclusive keyboard
-and the full input region; tooltips take no keyboard and an empty input region,
-so hovering one cannot steal the pointer. Overlays never take the native blur
-effect: an effect on a hidden overlay black-screens it.
+**Overlays.** Tray menus, tray tooltips, the clock calendar, the volume
+slider, and the automatic volume OSD each get an independent
+`fl_view_new_for_engine(engine)` view on its own fullscreen layer-shell
+surface. A surface is anchored to the edge opposite the strip so the strip band
+remains clickable. It stays hidden until its Dart session is ready, so no
+default frame is shown. Menus take exclusive keyboard and the full input
+region; tooltips and the volume OSD take no keyboard and an empty input region,
+so hovering or showing one cannot steal the pointer or focus. Overlays never
+take the native blur effect: an effect on a hidden overlay black-screens it.
 
 **Overlay lifetime.** An overlay surface is hidden, never destroyed: destroying
 one finalizes its FlView and this engine releases renderer GL objects without a
 current context, so libepoxy aborts (cores 3642484 and 3657022, inside
 `tooltipClose`; `menuClose` shares the path). Native keeps one hidden menu
-surface per (output, edge, `MenuSurfaceKind`) and one hidden tooltip per (output,
-edge), returning the same view id on the next open. `MenuSurfaceKind` is
-required so a view id never migrates between overlay blocs, and precedence
-depends on that. Monitor removal destroys only that output's overlays. The cost
-is up to five retained menu views plus one tooltip per output, tracked as a
-memory risk in `performance.md`.
+surface per (output, edge, `MenuSurfaceKind`), one hidden tooltip per (output,
+edge), and one hidden click-through volume OSD per (output, edge), returning
+the same view id on the next open. `MenuSurfaceKind` is required so a view id
+never migrates between overlay blocs, and precedence depends on that; the OSD
+uses its own `"osd"` kind in the click-through array so it never shares a view
+id with a tooltip. Monitor removal hides and detaches only that output's
+overlays and monitor add reattaches them by connector; FlViews are never
+destroyed while the bar runs. The cost is up to five retained menu views plus
+one tooltip and one volume OSD per output, tracked as a memory risk in
+`performance.md`.
 
 **Overlay coordination.** One app-owned `OverlayCoordinator` arbitrates the
-four overlay blocs. Tray menu, calendar, and volume slider are modal: at most
-one owns the slot, and an open modal excludes tooltips. A modal request
-closes the active tooltip first, then the previous modal; a tooltip request
-behind a modal is refused. Same-kind requests retarget or replace their own
-surface without touching another kind. Dismissals are generation-safe and
-bounded by a short timeout; failed opens, dismissals, closes, and
-retained-view clears release the claim.
+modal menu blocs, calendar, and volume slider, plus the tooltip. Those are
+modal except for the tooltip: at most one modal owns the slot, and an open
+modal excludes tooltips. A modal request closes the active tooltip first, then
+the previous modal; a tooltip request behind a modal is refused. Same-kind
+requests retarget or replace their own surface without touching another kind.
+Dismissals are generation-safe and bounded by a short timeout; failed opens,
+dismissals, closes, and retained-view clears release the claim. The automatic
+volume OSD is non-modal and click-through, so it stays outside the coordinator:
+it has its own surface kind, appears over other surfaces without dismissing
+menus or tooltips, and never takes keyboard focus.
 
 **Settings.** The settings process creates its window with
 `fl_view_new(project)`, registers plugins on that view, and builds one `View`
@@ -135,8 +147,8 @@ socket can observe are forbidden. Only per-frame widget-local details
 disabled one. GPU and VRAM are the exception: they share one `GpuBloc`, with
 the sampler reading only the fields the configured modules need. Shared
 services — settings document, wallpaper accent, tray menus, tooltips,
-calendar, volume slider — are blocs too. The settings application carries its
-own blocs under the same rule.
+calendar, volume slider, automatic volume OSD — are blocs too. The settings
+application carries its own blocs under the same rule.
 
 States that cross a process, control-socket, or diagnostic boundary are
 JSON-shaped. The convention lives on the state's model type
@@ -180,7 +192,12 @@ settings process does not install the observer.
 **Sink volume.** The default sink is watched over PipeWire while the media
 module is configured. The watcher tracks the bound metadata, node, and device
 global ids; every proxy carries removed/destroy watches, so a global removal
-clears its reading and a re-advertised default binds a fresh proxy.
+clears its reading and a re-advertised default binds a fresh proxy. There is no
+second volume watcher: `VolumeOsdBloc` is driven by the same `SinkVolumeBloc`
+transitions around each strip when `media.volume_osd` is enabled, ignores the
+first reading, startup/active-only changes, and non-change samples, shows or
+refreshes a click-through bottom-centered OSD with the level/mute state, and
+auto-hides it after about 1.5 s.
 
 **Control socket.** One server owns
 `$XDG_RUNTIME_DIR/trickster/control.sock`. A live socket is probed before
@@ -321,8 +338,8 @@ kills the worker.
   blur effect and regions, idle registry/seats/notifier, PipeWire capture and
   volume streams.
 - Dart bar app: config watcher, control server, overlay coordinator and blocs
-  (tray menu, calendar, volume slider, tooltip), wallpaper accent bloc,
-  settings and outputs transports.
+  (tray menu, calendar, volume slider, volume OSD, tooltip), wallpaper accent
+  bloc, settings and outputs transports.
 - MPRIS worker isolate: `MediaPlayerService`, its DBusClient, snapshots, and
   recovery timers; only JSON-compatible state and command replies cross back.
 - Module blocs: their sampler, D-Bus client, socket, worker isolate, or timer.
@@ -335,8 +352,9 @@ only resources that actually exist.
 
 A service may be shared, but its dispose path must still be owned by the bloc
 or scope that created it. The native runner owns resources Dart cannot see:
-overlay surfaces are retained for reuse, and removing a monitor destroys only
-that output's overlays.
+overlay surfaces are retained for reuse, and removing a monitor hides and
+detaches only that output's overlays until a returning connector reattaches
+them.
 
 A module `*Stopped` event is terminal for its bloc: the bloc marks itself
 stopped, cancels its snapshots subscription, and disposes its
