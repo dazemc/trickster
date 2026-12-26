@@ -78,24 +78,165 @@ void main() {
     expect(body, contains('return nullptr;'));
   });
 
-  test('monitor removal destroys tracked menu and tooltip overlays', () {
+  test('monitor removal hides strips and never destroys their FlViews', () {
+    final removed = _functionBody(source, 'static void monitor_removed_cb');
+    expect(removed, contains('trickster_surface_detach(surface);'));
+    expect(
+      removed,
+      isNot(contains('gtk_widget_destroy')),
+      reason:
+          'destroying a strip FlView from monitor_removed_cb crashed the '
+          'raster thread on screen off (core 3786431)',
+    );
+    expect(
+      removed,
+      isNot(contains('g_ptr_array_remove')),
+      reason: 'the strip stays retained for reuse when the output returns',
+    );
+
+    final detach = _functionBody(
+      source,
+      'static void trickster_surface_detach',
+    );
+    expect(
+      detach,
+      contains('gtk_widget_get_mapped(GTK_WIDGET(surface->window))'),
+    );
+    expect(detach, contains('gtk_widget_hide(GTK_WIDGET(surface->window));'));
+    expect(detach, contains('surface->monitor = nullptr;'));
+    expect(
+      detach,
+      contains('ext_background_effect_surface_v1_destroy(surface->blur)'),
+    );
+  });
+
+  test('monitor add reuses the retained strip by connector', () {
+    final added = _functionBody(source, 'static void monitor_added_cb');
+    expect(
+      added,
+      contains(
+        'g_autofree gchar* connector = '
+        'trickster_output_key(self, monitor);',
+      ),
+    );
+    final reuse = added.indexOf(
+      'trickster_surface_reattach(self, surface, '
+      'monitor);',
+    );
+    final create = added.indexOf('trickster_surface_new(self, monitor)');
+    expect(
+      reuse,
+      isNonNegative,
+      reason:
+          'monitor_added_cb must look for a '
+          'retained strip before creating a new FlView',
+    );
+    expect(create, isNonNegative);
+    expect(reuse, lessThan(create));
+    expect(
+      added,
+      contains('surface->monitor != nullptr || surface->view == nullptr'),
+    );
+    expect(added, contains('g_strcmp0(surface->connector, connector) != 0'));
+    expect(
+      added,
+      contains(
+        'trickster_reattach_overlays_for_connector(self, monitor, '
+        'connector);',
+      ),
+    );
+
+    final key = _functionBody(source, 'static gchar* trickster_output_key');
+    expect(key, contains('trickster_connector_for_monitor(self, monitor)'));
+    expect(key, contains('gdk_monitor_get_model(monitor)'));
+    expect(key, contains('"output"'));
+  });
+
+  test('reattached strips restore layer placement and map state', () {
+    final reattach = _functionBody(
+      source,
+      'static void trickster_surface_reattach',
+    );
+    expect(reattach, contains('surface->monitor = monitor;'));
+    expect(
+      reattach,
+      contains('gtk_layer_set_monitor(surface->window, monitor)'),
+    );
+    expect(reattach, contains('apply_layer_shell(surface, self->side'));
+    expect(reattach, contains('if (surface->detached_shown)'));
+    expect(reattach, contains('gtk_widget_show(GTK_WIDGET(surface->window));'));
+    expect(
+      reattach,
+      contains('trickster_apply_blur(self, surface, surface->blur_regions)'),
+    );
+    expect(reattach, contains('surface->detached_shown = FALSE;'));
+  });
+
+  test('monitor removal retains menu and tooltip overlays instead of '
+      'destroying them', () {
     final helper = _functionBody(
       source,
-      'static void trickster_destroy_overlays_for_monitor',
+      'static void trickster_detach_overlays_for_monitor',
     );
     expect(helper, contains('self->menus'));
     expect(helper, contains('self->tooltips'));
-    expect(helper, contains('gtk_widget_destroy'));
-    expect(helper, contains('g_ptr_array_remove_index'));
-    expect(
-      helper,
-      contains('ext_background_effect_surface_v1_destroy(surface->blur)'),
-    );
+    expect(helper, contains('trickster_surface_detach(surface);'));
+    expect(helper, isNot(contains('gtk_widget_destroy')));
+    expect(helper, isNot(contains('g_ptr_array_remove')));
 
     final removed = _functionBody(source, 'static void monitor_removed_cb');
     expect(
       removed,
-      contains('trickster_destroy_overlays_for_monitor(self, monitor);'),
+      contains('trickster_detach_overlays_for_monitor(self, monitor);'),
+    );
+  });
+
+  test('reattached overlays restore monitor, geometry and map state', () {
+    final reattach = _functionBody(
+      source,
+      'static void trickster_reattach_overlays_for_connector',
+    );
+    expect(reattach, contains('self->menus'));
+    expect(reattach, contains('self->tooltips'));
+    expect(reattach, contains('surface->monitor != nullptr'));
+    expect(reattach, contains('g_strcmp0(surface->connector, connector) != 0'));
+    expect(reattach, contains('surface->monitor = monitor;'));
+    expect(
+      reattach,
+      contains('gtk_layer_set_monitor(surface->window, monitor)'),
+    );
+    expect(reattach, contains('gdk_monitor_get_geometry(monitor, &geometry)'));
+    expect(reattach, contains('if (surface->detached_shown)'));
+    expect(reattach, contains('if (surface->overlay_kind == nullptr ||'));
+    expect(
+      reattach,
+      contains('g_strcmp0(surface->overlay_kind, "osd") == 0'),
+      reason: 'the click-through OSD must re-arm its empty input region too',
+    );
+    expect(reattach, contains('trickster_make_click_through(GTK_WIDGET('));
+    expect(reattach, contains('gtk_widget_show(GTK_WIDGET(surface->window));'));
+
+    final overlay = _functionBody(
+      source,
+      'static TricksterSurface* trickster_overlay_surface_new',
+    );
+    expect(
+      overlay,
+      contains(
+        'surface->connector = trickster_output_key(self, '
+        'monitor);',
+      ),
+    );
+    final strip = _functionBody(
+      source,
+      'static TricksterSurface* trickster_surface_new',
+    );
+    expect(
+      strip,
+      contains(
+        'surface->connector = trickster_output_key(self, '
+        'monitor);',
+      ),
     );
   });
 
@@ -138,6 +279,78 @@ void main() {
       _count(open, 'g_ptr_array_add(self->tooltips, tooltip);'),
       1,
       reason: 'a surface is added only when no reusable one exists',
+    );
+  });
+
+  test('volume OSD open reuses a click-through surface with its own kind', () {
+    final open = _methodBranch(source, 'osdOpen');
+    final reuse = open.indexOf(
+      'trickster_overlay_reusable(self->tooltips, monitor, side, "osd")',
+    );
+    final create = open.indexOf(
+      'trickster_overlay_surface_new(self, monitor, side, "osd", TRUE)',
+    );
+    expect(reuse, isNonNegative);
+    expect(create, isNonNegative);
+    expect(
+      reuse,
+      lessThan(create),
+      reason: 'a retained OSD surface is reused before creating a new FlView',
+    );
+    expect(_count(open, 'trickster_overlay_surface_new'), 1);
+    expect(_count(open, 'g_ptr_array_add(self->tooltips, osd);'), 1);
+    expect(open, contains('if (osd != nullptr)'));
+
+    final tooltip = _methodBranch(source, 'tooltipOpen');
+    expect(
+      tooltip,
+      contains(
+        'trickster_overlay_reusable(self->tooltips, monitor, side, nullptr)',
+      ),
+      reason: 'tooltips keep their own kind identity, separate from the OSD',
+    );
+    expect(
+      tooltip,
+      contains(
+        'trickster_overlay_surface_new(self, monitor, side, nullptr, TRUE)',
+      ),
+    );
+  });
+
+  test('volume OSD show is click-through and close hides instead of '
+      'destroying', () {
+    final show = _methodBranch(source, 'osdShow');
+    final arm = show.indexOf('trickster_make_click_through(GTK_WIDGET(');
+    final map = show.indexOf('gtk_widget_show(GTK_WIDGET(osd->window));');
+    expect(arm, isNonNegative);
+    expect(map, isNonNegative);
+    expect(
+      arm,
+      lessThan(map),
+      reason: 'the empty input region must be armed before every OSD map',
+    );
+    expect(show, isNot(contains('gtk_widget_destroy')));
+
+    final close = _methodBranch(source, 'osdClose');
+    expect(close, contains('gtk_widget_hide(GTK_WIDGET(osd->window));'));
+    expect(close, isNot(contains('gtk_widget_destroy')));
+    expect(
+      close,
+      isNot(contains('g_ptr_array_remove')),
+      reason: 'the retained OSD surface stays tracked for osdOpen',
+    );
+  });
+
+  test('volume OSD uses the click-through non-focus surface role', () {
+    final overlay = _functionBody(
+      source,
+      'static TricksterSurface* trickster_overlay_surface_new',
+    );
+    expect(overlay, contains('g_strcmp0(kind, "osd") == 0 ? "trickster-osd"'));
+    expect(overlay, contains('GTK_LAYER_SHELL_KEYBOARD_MODE_NONE'));
+    expect(
+      overlay,
+      contains('trickster_make_click_through(GTK_WIDGET(window));'),
     );
   });
 
@@ -220,7 +433,7 @@ void main() {
     expect(
       _count(source, 'g_ptr_array_remove(self->tooltips'),
       0,
-      reason: 'a close never forgets the surface; only monitor removal frees it',
+      reason: 'a close never forgets the surface; it is reused on open',
     );
     expect(
       _count(source, 'g_ptr_array_remove(self->menus'),
@@ -229,14 +442,24 @@ void main() {
     );
     expect(
       _count(source, 'g_ptr_array_remove_index(overlays[list], i);'),
+      0,
+      reason: 'monitor removal detaches overlays instead of freeing FlViews',
+    );
+    expect(
+      _count(source, 'gtk_widget_destroy(GTK_WIDGET(surface->window));'),
       1,
-      reason: 'monitor removal is the single release path while running',
+      reason:
+          'only the explicit surfaceDestroy branch still destroys a strip '
+          'window; monitor removal and overlay detach must never destroy',
     );
     expect(
       source,
       contains('g_clear_pointer(&self->tooltips, g_ptr_array_unref)'),
     );
-    expect(source, contains('g_clear_pointer(&self->menus, g_ptr_array_unref)'));
+    expect(
+      source,
+      contains('g_clear_pointer(&self->menus, g_ptr_array_unref)'),
+    );
 
     expect(source, contains('gchar* overlay_side;'));
     expect(source, contains('gchar* overlay_kind;'));
@@ -272,6 +495,8 @@ void main() {
     expect(source, contains('g_ptr_array_add(self->menus, menu);'));
     expect(source, contains('if (tooltip != nullptr)'));
     expect(source, contains('g_ptr_array_add(self->tooltips, tooltip);'));
+    expect(source, contains('if (osd != nullptr)'));
+    expect(source, contains('g_ptr_array_add(self->tooltips, osd);'));
   });
 
   test('the blur registry persists and records the manager global', () {
@@ -594,10 +819,12 @@ void main() {
     final outsideHelper = source.replaceFirst(helper.group(0)!, '');
     expect(
       _count(outsideHelper, 'trickster_make_click_through('),
-      3,
+      5,
       reason:
           'the tooltip build, the tooltip re-show (its wl_surface is recreated '
-          'on every map) and the bootstrap window all need the helper',
+          'on every map), the OSD re-show, the overlay reattach (new wl_surface '
+          'on the returning monitor) and the bootstrap window all need the '
+          'helper',
     );
     expect(
       _count(outsideHelper, 'gtk_widget_input_shape_combine_region('),
@@ -665,10 +892,7 @@ String _methodBranch(String source, String method) {
   final start = source.indexOf('g_strcmp0(method, "$method") == 0');
   expect(start, isNonNegative, reason: 'missing method branch: $method');
   var end = source.length;
-  for (final marker in const [
-    '} else if (g_strcmp0(method, "',
-    '} else {',
-  ]) {
+  for (final marker in const ['} else if (g_strcmp0(method, "', '} else {']) {
     final next = source.indexOf(marker, start + 10);
     if (next >= 0 && next < end) {
       end = next;

@@ -1000,6 +1000,7 @@ class MediaOptions extends Equatable {
     this.mode = MediaMode.semi,
     this.bars = defaultBars,
     this.volumeStep = defaultVolumeStep,
+    this.volumeOsd = defaultVolumeOsd,
   });
 
   /// The display mode the pill shows; right-clicking cycles it and saves the
@@ -1012,27 +1013,37 @@ class MediaOptions extends Equatable {
   /// Percent the sink moves per wheel notch over the volume readout.
   final int volumeStep;
 
+  /// Whether sink volume and mute changes show the automatic volume overlay.
+  final bool volumeOsd;
+
   static const int defaultBars = 4;
   static const int minBars = 3;
   static const int maxBars = 12;
   static const int defaultVolumeStep = 5;
   static const int minVolumeStep = 1;
   static const int maxVolumeStep = 25;
+  static const bool defaultVolumeOsd = true;
 
   @override
-  List<Object?> get props => [mode, bars, volumeStep];
+  List<Object?> get props => [mode, bars, volumeStep, volumeOsd];
 
-  MediaOptions copyWith({MediaMode? mode, int? bars, int? volumeStep}) =>
-      MediaOptions(
-        mode: mode ?? this.mode,
-        bars: bars ?? this.bars,
-        volumeStep: volumeStep ?? this.volumeStep,
-      );
+  MediaOptions copyWith({
+    MediaMode? mode,
+    int? bars,
+    int? volumeStep,
+    bool? volumeOsd,
+  }) => MediaOptions(
+    mode: mode ?? this.mode,
+    bars: bars ?? this.bars,
+    volumeStep: volumeStep ?? this.volumeStep,
+    volumeOsd: volumeOsd ?? this.volumeOsd,
+  );
 
   Map<String, Object?> toJson() => {
     'mode': mode.wire,
     'bars': bars,
     'volume_step': volumeStep,
+    'volume_osd': volumeOsd,
   };
 
   static MediaOptions fromJson(Object? json) {
@@ -1044,11 +1055,19 @@ class MediaOptions extends Equatable {
     }
     final bars = json['bars'];
     final volumeStep = json['volume_step'];
+    final volumeOsd = json['volume_osd'];
     if (bars != null && bars is! num) {
       throw const FormatException('settings.media.bars must be a number');
     }
     if (volumeStep != null && volumeStep is! num) {
-      throw const FormatException('settings.media.volume_step must be a number');
+      throw const FormatException(
+        'settings.media.volume_step must be a number',
+      );
+    }
+    if (volumeOsd != null && volumeOsd is! bool) {
+      throw const FormatException(
+        'settings.media.volume_osd must be a boolean',
+      );
     }
     return MediaOptions(
       mode: MediaMode.parse(json['mode']),
@@ -1061,6 +1080,7 @@ class MediaOptions extends Equatable {
               MediaOptions.maxVolumeStep,
             )
           : MediaOptions.defaultVolumeStep,
+      volumeOsd: volumeOsd is bool ? volumeOsd : MediaOptions.defaultVolumeOsd,
     );
   }
 }

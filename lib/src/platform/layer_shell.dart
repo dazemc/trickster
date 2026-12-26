@@ -252,6 +252,30 @@ class LayerShell {
   Future<void> closeTooltipSurface({required int viewId}) {
     return _channel.invokeMethod<void>('tooltipClose', {'viewId': viewId});
   }
+
+  /// Creates (or reuses) a hidden click-through overlay surface for the
+  /// automatic volume OSD on the same output as [barViewId]. Returns the OSD
+  /// view id, or null when no layer-shell surface could be created.
+  Future<int?> openVolumeOsdSurface({
+    required int barViewId,
+    required String side,
+  }) {
+    return _channel.invokeMethod<int>('osdOpen', {
+      'barViewId': barViewId,
+      'side': side,
+    });
+  }
+
+  /// Maps a volume OSD surface created with [openVolumeOsdSurface] once its
+  /// session is ready to render.
+  Future<void> showVolumeOsdSurface({required int viewId}) {
+    return _channel.invokeMethod<void>('osdShow', {'viewId': viewId});
+  }
+
+  /// Hides a volume OSD surface; the view id is retained for the next change.
+  Future<void> closeVolumeOsdSurface({required int viewId}) {
+    return _channel.invokeMethod<void>('osdClose', {'viewId': viewId});
+  }
 }
 
 class LayerOutput {

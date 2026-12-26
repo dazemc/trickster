@@ -32,6 +32,9 @@ typedef struct {
   // mapped with no buffer and looks invisible. See trickster_surface_configure.
   guint first_frame_source;
   gboolean first_frame_seen;
+  // Whether the window was mapped when its monitor disappeared; a returning
+  // monitor restores the same FlView's map state on the new output.
+  gboolean detached_shown;
 } TricksterSurface;
 
 typedef struct {
@@ -282,6 +285,19 @@ static gchar* trickster_connector_for_monitor(MyApplication* self,
   g_hash_table_insert(self->connector_cache, monitor,
                       found != nullptr ? g_strdup(found) : g_strdup(""));
   return found;
+}
+
+// The stable key used to match an output across a disconnect: the connector
+// name when the compositor exposes one, else the EDID model, else "output".
+// It matches the name outputs()/surfaceCreate hand to Dart.
+static gchar* trickster_output_key(MyApplication* self, GdkMonitor* monitor) {
+  gchar* connector = trickster_connector_for_monitor(self, monitor);
+  if (connector != nullptr) {
+    return connector;
+  }
+  const gchar* model =
+      monitor != nullptr ? gdk_monitor_get_model(monitor) : nullptr;
+  return g_strdup(model != nullptr && model[0] != '\0' ? model : "output");
 }
 
 static void blur_registry_global(void* data, struct wl_registry* registry,
@@ -815,16 +831,68 @@ static void trickster_make_click_through(GtkWidget* widget) {
   cairo_region_destroy(region);
 }
 
-// Creates the fullscreen overlay surface hosting one shelf panel: a tray menu
-// or a tray tooltip. It starts hidden: Dart maps it after the session is ready,
-// so the overlay never shows a default frame. The window's RGBA visual and
-// transparent background match the strip surfaces.
+// Unmaps a surface whose monitor disappeared without finalizing its FlView.
+// Destroying the window would dispose the FlView on the GTK thread, where the
+// pinned engine has no current GL context; on the NVIDIA path that segfaults
+// during monitor_removed_cb (core 3786431). The window keeps its view and
+// connector key so monitor_added_cb can remap the same FlView when the output
+// returns; the unmap releases the layer-shell surface and the blur proxy bound
+// to its old wl_surface.
+static void trickster_surface_detach(TricksterSurface* surface) {
+  surface->detached_shown =
+      surface->window != nullptr &&
+      gtk_widget_get_mapped(GTK_WIDGET(surface->window));
+  if (surface->blur != nullptr) {
+    ext_background_effect_surface_v1_destroy(surface->blur);
+    surface->blur = nullptr;
+  }
+  if (surface->first_frame_source != 0) {
+    g_source_remove(surface->first_frame_source);
+    surface->first_frame_source = 0;
+  }
+  if (surface->window != nullptr) {
+    gtk_widget_hide(GTK_WIDGET(surface->window));
+  }
+  surface->monitor = nullptr;
+}
+
+// Remaps a retained strip on the monitor that now owns its connector:
+// re-apply the layer-shell placement and size for the new output, then restore
+// the map state it had before the disconnect. The FlView itself is reused so
+// its GL resources are never finalized during a screen off/on cycle.
+static void trickster_surface_reattach(MyApplication* self,
+                                       TricksterSurface* surface,
+                                       GdkMonitor* monitor) {
+  surface->monitor = monitor;
+  if (surface->window == nullptr) {
+    surface->detached_shown = FALSE;
+    return;
+  }
+  if (gtk_layer_is_supported()) {
+    gtk_layer_set_monitor(surface->window, monitor);
+    apply_layer_shell(surface, self->side, self->thickness, self->layer,
+                      self->layer_namespace, self->keyboard);
+  }
+  if (surface->detached_shown) {
+    gtk_widget_show(GTK_WIDGET(surface->window));
+    if (surface->blur_enabled && surface->blur_regions != nullptr) {
+      trickster_apply_blur(self, surface, surface->blur_regions);
+    }
+  }
+  surface->detached_shown = FALSE;
+}
+
+// Creates the fullscreen overlay surface hosting one shelf panel: a tray menu,
+// a tray tooltip, or the automatic volume OSD. It starts hidden: Dart maps it
+// after the session is ready, so the overlay never shows a default frame. The
+// window's RGBA visual and transparent background match the strip surfaces.
 //
 // A menu surface lives while its overlay bloc does and is reused instead of
 // destroyed; a menu keeps its kind identity so two blocs never share a view
-// id. A tooltip surface is reused per (monitor, side). See
-// trickster_overlay_reusable for why destruction is not allowed while the bar
-// runs.
+// id. Tooltips and the click-through volume OSD share the tooltip array but
+// carry distinct kinds ("tooltip" is null, OSD is "osd") and are reused per
+// (monitor, side, kind). See trickster_overlay_reusable for why destruction is
+// not allowed while the bar runs.
 //
 // The surface is anchored to the edge opposite the strip and sized to the
 // whole monitor: layer-shell places a surface inside the area left over by
@@ -840,22 +908,27 @@ static TricksterSurface* trickster_overlay_surface_new(MyApplication* self,
                                                       const gchar* side,
                                                       const gchar* kind,
                                                       gboolean tooltip) {
-  // A full-monitor overlay without a tracked monitor cannot be destroyed on
-  // output removal. Refuse it instead of creating an untrackable surface; the
-  // caller falls back or reports an unavailable overlay.
+  // A full-monitor overlay without a tracked monitor cannot be reattached
+  // after an output removal. Refuse it instead of creating an untrackable
+  // surface; the caller falls back or reports an unavailable overlay.
   if (monitor == nullptr) {
     return nullptr;
   }
   TricksterSurface* surface = g_new0(TricksterSurface, 1);
   surface->monitor = monitor;
+  surface->connector = trickster_output_key(self, monitor);
   surface->overlay_side = g_strdup(side);
   surface->overlay_kind = g_strdup(kind);
+  const gchar* role =
+      tooltip ? (g_strcmp0(kind, "osd") == 0 ? "trickster-osd"
+                                            : "trickster-tooltip")
+              : "trickster-menu";
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(self)));
   surface->window = window;
 
   gtk_window_set_decorated(window, FALSE);
-  gtk_window_set_title(window, tooltip ? "trickster-tooltip" : "trickster-menu");
+  gtk_window_set_title(window, role);
   gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
   GdkScreen* screen = gtk_window_get_screen(window);
   GdkVisual* visual = gdk_screen_get_rgba_visual(screen);
@@ -869,8 +942,7 @@ static TricksterSurface* trickster_overlay_surface_new(MyApplication* self,
       gtk_layer_set_monitor(window, monitor);
     }
     gtk_layer_set_layer(window, GTK_LAYER_SHELL_LAYER_OVERLAY);
-    gtk_layer_set_namespace(window,
-                            tooltip ? "trickster-tooltip" : "trickster-menu");
+    gtk_layer_set_namespace(window, role);
     // A menu is modal: it holds the keyboard while mapped and covers the
     // output so Material's tap-region dismissal catches presses anywhere.
     gtk_layer_set_keyboard_mode(
@@ -930,7 +1002,8 @@ static TricksterSurface* trickster_overlay_surface_new(MyApplication* self,
 // every map, so a reused overlay keeps its modality and repaints.
 //
 // The arrays therefore hold at most one surface per output edge and kind rather
-// than one per open. Monitor removal releases the surfaces of that output.
+// than one per open. Monitor removal hides and detaches the surfaces of that
+// output; monitor_added_cb reattaches them by connector.
 static TricksterSurface* trickster_overlay_reusable(GPtrArray* overlays,
                                                     GdkMonitor* monitor,
                                                     const gchar* side,
@@ -954,27 +1027,61 @@ static TricksterSurface* trickster_overlay_reusable(GPtrArray* overlays,
   return nullptr;
 }
 
-// Destroys every menu and tooltip surface bound to a removed monitor. The
-// array free func owns the TricksterSurface; the window and blur effect must
-// be torn down before the entry is removed.
-static void trickster_destroy_overlays_for_monitor(MyApplication* self,
-                                                   GdkMonitor* monitor) {
+// Detaches every menu and tooltip surface bound to a removed monitor without
+// destroying its FlView: the windows unmap and keep their view id and connector
+// so monitor_added_cb can reattach the same surfaces if the output returns.
+static void trickster_detach_overlays_for_monitor(MyApplication* self,
+                                                  GdkMonitor* monitor) {
   GPtrArray* overlays[] = {self->menus, self->tooltips};
   for (guint list = 0; list < G_N_ELEMENTS(overlays); list++) {
-    for (gint i = (gint)overlays[list]->len - 1; i >= 0; i--) {
+    for (guint i = 0; i < overlays[list]->len; i++) {
       TricksterSurface* surface =
           (TricksterSurface*)g_ptr_array_index(overlays[list], i);
       if (surface->monitor != monitor) {
         continue;
       }
-      if (surface->blur != nullptr) {
-        ext_background_effect_surface_v1_destroy(surface->blur);
-        surface->blur = nullptr;
+      trickster_surface_detach(surface);
+    }
+  }
+}
+
+// Reattaches the retained menu and tooltip surfaces for [connector] to the
+// monitor that now owns it, restoring their map state. One surface per
+// (connector, edge, kind) is retained, so repeated screen off/on cycles reuse
+// the same FlViews instead of accumulating them.
+static void trickster_reattach_overlays_for_connector(MyApplication* self,
+                                                      GdkMonitor* monitor,
+                                                      const gchar* connector) {
+  GPtrArray* overlays[] = {self->menus, self->tooltips};
+  for (guint list = 0; list < G_N_ELEMENTS(overlays); list++) {
+    for (guint i = 0; i < overlays[list]->len; i++) {
+      TricksterSurface* surface =
+          (TricksterSurface*)g_ptr_array_index(overlays[list], i);
+      if (surface->monitor != nullptr ||
+          g_strcmp0(surface->connector, connector) != 0 ||
+          surface->window == nullptr) {
+        continue;
       }
-      if (surface->window != nullptr) {
-        gtk_widget_destroy(GTK_WIDGET(surface->window));
+      surface->monitor = monitor;
+      if (gtk_layer_is_supported()) {
+        gtk_layer_set_monitor(surface->window, monitor);
+        GdkRectangle geometry;
+        gdk_monitor_get_geometry(monitor, &geometry);
+        gtk_widget_set_size_request(GTK_WIDGET(surface->window),
+                                    geometry.width, geometry.height);
+        gtk_window_resize(GTK_WINDOW(surface->window), 1, 1);
       }
-      g_ptr_array_remove_index(overlays[list], i);
+      if (surface->detached_shown) {
+        // A tooltip and the volume OSD are click-through; a new wl_surface
+        // loses the cached empty input region, so re-arm it before remapping.
+        // Menus keep the default full input region.
+        if (surface->overlay_kind == nullptr ||
+            g_strcmp0(surface->overlay_kind, "osd") == 0) {
+          trickster_make_click_through(GTK_WIDGET(surface->window));
+        }
+        gtk_widget_show(GTK_WIDGET(surface->window));
+      }
+      surface->detached_shown = FALSE;
     }
   }
 }
@@ -1213,6 +1320,7 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
           surface->blur = nullptr;
         }
         gtk_widget_hide(GTK_WIDGET(surface->window));
+        surface->detached_shown = FALSE;
       }
       break;
     }
@@ -1392,6 +1500,7 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
       // current context, and libepoxy aborts. The surface stays tracked so the
       // owning bloc reuses its view id.
       gtk_widget_hide(GTK_WIDGET(menu->window));
+      menu->detached_shown = FALSE;
       break;
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
@@ -1459,6 +1568,65 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
       // current context, and libepoxy aborts (cores 3642484 and 3657022). The
       // surface stays tracked so tooltipOpen reuses it.
       gtk_widget_hide(GTK_WIDGET(tooltip->window));
+      tooltip->detached_shown = FALSE;
+      break;
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(method, "osdOpen") == 0) {
+    const gint64 bar_view_id = method_arg_int(method_call, "barViewId");
+    const gchar* side = "top";
+    FlValue* args = fl_method_call_get_args(method_call);
+    if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+      FlValue* value = fl_value_lookup_string(args, "side");
+      if (value != nullptr && fl_value_get_type(value) == FL_VALUE_TYPE_STRING) {
+        side = fl_value_get_string(value);
+      }
+    }
+    GdkMonitor* monitor = trickster_monitor_for_bar(self, bar_view_id);
+    TricksterSurface* osd =
+        trickster_overlay_reusable(self->tooltips, monitor, side, "osd");
+    if (osd == nullptr) {
+      osd = trickster_overlay_surface_new(self, monitor, side, "osd", TRUE);
+      if (osd != nullptr) {
+        g_ptr_array_add(self->tooltips, osd);
+      }
+    }
+    g_autoptr(FlValue) result = nullptr;
+    if (osd != nullptr) {
+      result = fl_value_new_int(fl_view_get_id(osd->view));
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+  } else if (g_strcmp0(method, "osdShow") == 0) {
+    const gint64 view_id = method_arg_int(method_call, "viewId");
+    for (guint i = 0; i < self->tooltips->len; i++) {
+      TricksterSurface* osd =
+          (TricksterSurface*)g_ptr_array_index(self->tooltips, i);
+      if (osd->view == nullptr || fl_view_get_id(osd->view) != view_id) {
+        continue;
+      }
+      // The volume OSD is click-through: re-arm the empty input region before
+      // every map because GTK creates a fresh wl_surface on re-map.
+      trickster_make_click_through(GTK_WIDGET(osd->window));
+      gtk_widget_show(GTK_WIDGET(osd->window));
+      GdkRGBA background_color;
+      gdk_rgba_parse(&background_color, "#00000000");
+      fl_view_set_background_color(osd->view, &background_color);
+      break;
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(method, "osdClose") == 0) {
+    const gint64 view_id = method_arg_int(method_call, "viewId");
+    for (guint i = 0; i < self->tooltips->len; i++) {
+      TricksterSurface* osd =
+          (TricksterSurface*)g_ptr_array_index(self->tooltips, i);
+      if (osd->view == nullptr || fl_view_get_id(osd->view) != view_id) {
+        continue;
+      }
+      // Hide, never destroy. Tearing down the OSD's FlView frees renderer GL
+      // objects from the GTK thread with no current context; the surface
+      // stays tracked for osdOpen to reuse.
+      gtk_widget_hide(GTK_WIDGET(osd->window));
+      osd->detached_shown = FALSE;
       break;
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
@@ -1476,7 +1644,7 @@ static TricksterSurface* trickster_surface_new(MyApplication* self,
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(self)));
   surface->window = window;
   surface->monitor = monitor;
-  surface->connector = trickster_connector_for_monitor(self, monitor);
+  surface->connector = trickster_output_key(self, monitor);
 
   gtk_window_set_decorated(window, FALSE);
   gtk_window_set_title(window, "trickster");
@@ -1572,12 +1740,28 @@ static void monitor_added_cb(GdkDisplay* display, GdkMonitor* monitor,
       return;
     }
   }
+  g_autofree gchar* connector = trickster_output_key(self, monitor);
+  // Reuse the strip retained for this connector by a previous disconnect: a
+  // fresh FlView per monitor event would grow the view set per screen off/on
+  // cycle instead of staying bounded to one per connector.
+  for (guint i = 0; i < self->surfaces->len; i++) {
+    TricksterSurface* surface =
+        (TricksterSurface*)g_ptr_array_index(self->surfaces, i);
+    if (surface->monitor != nullptr || surface->view == nullptr ||
+        g_strcmp0(surface->connector, connector) != 0) {
+      continue;
+    }
+    trickster_surface_reattach(self, surface, monitor);
+    trickster_reattach_overlays_for_connector(self, monitor, connector);
+    return;
+  }
   TricksterSurface* surface = trickster_surface_new(self, monitor);
   g_ptr_array_add(self->surfaces, surface);
   if (self->engine != nullptr) {
     trickster_surface_configure(surface,
                                 fl_view_new_for_engine(self->engine));
   }
+  trickster_reattach_overlays_for_connector(self, monitor, connector);
 }
 
 static void monitor_removed_cb(GdkDisplay* display, GdkMonitor* monitor,
@@ -1590,22 +1774,12 @@ static void monitor_removed_cb(GdkDisplay* display, GdkMonitor* monitor,
     if (surface->monitor != monitor) {
       continue;
     }
-    if (surface->blur != nullptr) {
-      ext_background_effect_surface_v1_destroy(surface->blur);
-      surface->blur = nullptr;
-    }
-    if (surface->view != nullptr && fl_view_get_id(surface->view) == 0) {
-      // The implicit view cannot be removed without stopping the engine;
-      // hide it so the dead output's zone is released.
-      gtk_widget_hide(GTK_WIDGET(surface->window));
-      surface->monitor = nullptr;
-    } else {
-      gtk_widget_destroy(GTK_WIDGET(surface->window));
-      g_ptr_array_remove_index(self->surfaces, i);
-    }
-    break;
+    // Hide and retain, never destroy: disposing this strip's FlView on the
+    // GTK thread segfaults the raster thread (core 3786431) when the output
+    // disappears for screen off. monitor_added_cb reuses it by connector.
+    trickster_surface_detach(surface);
   }
-  trickster_destroy_overlays_for_monitor(self, monitor);
+  trickster_detach_overlays_for_monitor(self, monitor);
 }
 
 // The settings window is a plain toplevel, not a layer surface: the

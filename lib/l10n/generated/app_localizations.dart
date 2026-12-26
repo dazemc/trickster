@@ -1248,6 +1248,18 @@ abstract class AppLocalizations {
   /// **'Volume step'**
   String get settingsVolumeStep;
 
+  /// Toggle for the automatic volume overlay shown when the default sink level or mute changes.
+  ///
+  /// In en, this message translates to:
+  /// **'Volume overlay'**
+  String get settingsVolumeOsd;
+
+  /// Muted state shown on the automatic volume overlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Muted'**
+  String get mediaMuted;
+
   /// Placeholder for the custom meter caption input.
   ///
   /// In en, this message translates to:

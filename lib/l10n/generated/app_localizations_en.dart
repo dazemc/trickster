@@ -646,6 +646,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsVolumeStep => 'Volume step';
 
   @override
+  String get settingsVolumeOsd => 'Volume overlay';
+
+  @override
+  String get mediaMuted => 'Muted';
+
+  @override
   String get settingsMeterPrefixHint => 'e.g. CPU';
 
   @override

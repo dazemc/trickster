@@ -3054,6 +3054,23 @@ void main() {
     await tester.pump();
     expect(bloc.settings.media.volumeStep, MediaOptions.defaultVolumeStep);
 
+    final osdToggle = find.byKey(const ValueKey<String>('media-volume-osd'));
+    await tester.ensureVisible(osdToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(osdToggle);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(bloc.settings.media.volumeOsd, isFalse);
+    final resetOsd = find.byKey(
+      const ValueKey<String>('reset-media-volume-osd'),
+    );
+    await tester.ensureVisible(resetOsd);
+    await tester.pumpAndSettle();
+    await tester.tap(resetOsd);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(bloc.settings.media.volumeOsd, MediaOptions.defaultVolumeOsd);
+
     await openOptions('opencode');
     final weekly = find.byKey(const ValueKey<String>('opencode-meter-weekly'));
     await tester.ensureVisible(weekly);

@@ -200,6 +200,30 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
               ),
             ),
           ),
+          const SizedBox(height: 18),
+          SettingsToggleRow(
+            toggleKey: const ValueKey<String>('media-volume-osd'),
+            label: l10n.settingsVolumeOsd,
+            value: settings.media.volumeOsd,
+            resetKey: const ValueKey<String>('reset-media-volume-osd'),
+            resetLabel: l10n.settingsResetOption(l10n.settingsVolumeOsd),
+            resetEnabled:
+                settings.media.volumeOsd != MediaOptions.defaultVolumeOsd,
+            onChanged: (value) => _apply(
+              controller,
+              (settings) => settings.copyWith(
+                media: settings.media.copyWith(volumeOsd: value),
+              ),
+            ),
+            onReset: () => _apply(
+              controller,
+              (settings) => settings.copyWith(
+                media: settings.media.copyWith(
+                  volumeOsd: MediaOptions.defaultVolumeOsd,
+                ),
+              ),
+            ),
+          ),
         ],
       ),
       'workspaces' => Column(

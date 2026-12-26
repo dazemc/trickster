@@ -115,9 +115,8 @@ void main() {
 
     test('encode drops empty and duplicate programmatic connectors', () {
       expect(
-        const OutputsConfig(
-          connectors: ['', ' eDP-1 ', 'eDP-1', 'HDMI-A-1'],
-        ).encode(),
+        const OutputsConfig(connectors: ['', ' eDP-1 ', 'eDP-1', 'HDMI-A-1'])
+            .encode(),
         contains('system_bar=top,32,eDP-1,HDMI-A-1\n'),
       );
     });
@@ -141,9 +140,8 @@ void main() {
       );
       // Whatever encode emits must load again.
       expect(
-        OutputsConfig.parse(
-          const OutputsConfig(thickness: double.nan).encode(),
-        ).thickness,
+        OutputsConfig.parse(const OutputsConfig(thickness: double.nan).encode())
+            .thickness,
         OutputsConfig.defaultThickness,
       );
     });
@@ -449,7 +447,12 @@ void main() {
           sparkline: false,
         ),
         appearance: AppearanceOptions(blur: false),
-        media: MediaOptions(mode: MediaMode.compact, bars: 7, volumeStep: 9),
+        media: MediaOptions(
+          mode: MediaMode.compact,
+          bars: 7,
+          volumeStep: 9,
+          volumeOsd: false,
+        ),
         opencode: OpencodeOptions(
           meter: OpencodeMeter.monthly,
           showCost: false,
@@ -512,6 +515,7 @@ void main() {
       expect(decoded.media.mode, MediaMode.compact);
       expect(decoded.media.bars, 7);
       expect(decoded.media.volumeStep, 9);
+      expect(decoded.media.volumeOsd, isFalse);
       expect(decoded.opencode.meter, OpencodeMeter.monthly);
       expect(decoded.opencode.showCost, isFalse);
       expect(
@@ -811,44 +815,47 @@ void main() {
         throwsFormatException,
       );
       expect(
+        () => MediaOptions.fromJson(<String, dynamic>{'volume_osd': 'yes'}),
+        throwsFormatException,
+      );
+      expect(
         () => OpencodeOptions.fromJson(<String, dynamic>{'show_cost': 'yes'}),
         throwsFormatException,
       );
       expect(
-        () => BarSettings.decode(
-          '{"revision": 1, "media": {"bars": "seven"}}',
-        ),
+        () => BarSettings.decode('{"revision": 1, "media": {"bars": "seven"}}'),
         throwsFormatException,
       );
       expect(
-        () => BarSettings.decode(
-          '{"revision": 1, "opencode": {"show_cost": 1}}',
-        ),
+        () =>
+            BarSettings.decode('{"revision": 1, "opencode": {"show_cost": 1}}'),
         throwsFormatException,
       );
 
       // Absent keys keep their defaults; valid values still parse.
       expect(const MediaOptions().bars, MediaOptions.defaultBars);
+      expect(const MediaOptions().volumeOsd, MediaOptions.defaultVolumeOsd);
+      expect(MediaOptions.fromJson(const <String, dynamic>{'bars': 6}).bars, 6);
       expect(
-        MediaOptions.fromJson(const <String, dynamic>{'bars': 6}).bars,
-        6,
+        MediaOptions.fromJson(const <String, dynamic>{'volume_step': 9})
+            .volumeStep,
+        9,
       );
       expect(
-        MediaOptions.fromJson(const <String, dynamic>{
-          'volume_step': 9,
-        }).volumeStep,
-        9,
+        MediaOptions.fromJson(const <String, dynamic>{'volume_osd': false})
+            .volumeOsd,
+        isFalse,
       );
       expect(const OpencodeOptions().showCost, isTrue);
       expect(
-        OpencodeOptions.fromJson(const <String, dynamic>{
-          'show_cost': false,
-        }).showCost,
+        OpencodeOptions.fromJson(const <String, dynamic>{'show_cost': false})
+            .showCost,
         isFalse,
       );
       final absent = BarSettings.decode('{"revision": 1}');
       expect(absent.media.bars, MediaOptions.defaultBars);
       expect(absent.media.volumeStep, MediaOptions.defaultVolumeStep);
+      expect(absent.media.volumeOsd, MediaOptions.defaultVolumeOsd);
       expect(absent.opencode.showCost, isTrue);
     });
 

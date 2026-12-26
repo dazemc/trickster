@@ -6,12 +6,14 @@ import 'package:trickster/src/bar/bar_menu.dart';
 import 'package:trickster/src/bar/calendar.dart';
 import 'package:trickster/src/bar/overlay_tooltip.dart';
 import 'package:trickster/src/bar/tray_menu.dart';
+import 'package:trickster/src/bar/volume_osd.dart';
 import 'package:trickster/src/bar/volume_slider.dart';
 import 'package:trickster/src/state/apps_menu.dart';
 import 'package:trickster/src/state/bar_menu_bloc.dart';
 import 'package:trickster/src/state/calendar_bloc.dart';
 import 'package:trickster/src/state/overlay_tooltip.dart';
 import 'package:trickster/src/state/tray_menu.dart';
+import 'package:trickster/src/state/volume_osd_bloc.dart';
 import 'package:trickster/src/state/volume_slider_bloc.dart';
 
 /// The slice of an overlay state that belongs to one view: whether the view
@@ -123,49 +125,78 @@ class OverlayViewSlot extends StatelessWidget {
                                             : null,
                                       );
                                     },
-                                    builder: (context, tooltip) {
-                                      if (menu.owns) {
-                                        final session = menu.session;
-                                        return session == null
-                                            ? const SizedBox.shrink()
-                                            : TrayMenuSurface(session: session);
-                                      }
-                                      if (barMenu.owns) {
-                                        final session = barMenu.session;
-                                        return session == null
-                                            ? const SizedBox.shrink()
-                                            : BarMenuSurface(session: session);
-                                      }
-                                      if (appsMenu.owns) {
-                                        final session = appsMenu.session;
-                                        return session == null
-                                            ? const SizedBox.shrink()
-                                            : AppsMenuSurface(session: session);
-                                      }
-                                      if (calendar.owns) {
-                                        final session = calendar.session;
-                                        return session == null
-                                            ? const SizedBox.shrink()
-                                            : CalendarSurface(session: session);
-                                      }
-                                      if (slider.owns) {
-                                        final session = slider.session;
-                                        return session == null
-                                            ? const SizedBox.shrink()
-                                            : VolumeSliderSurface(
-                                                session: session,
-                                              );
-                                      }
-                                      if (tooltip.owns) {
-                                        final session = tooltip.session;
-                                        return session == null
-                                            ? const SizedBox.shrink()
-                                            : OverlayTooltipSurface(
-                                                session: session,
-                                              );
-                                      }
-                                      return strip(context);
-                                    },
+                                    builder: (context, tooltip) =>
+                                        BlocSelector<
+                                          VolumeOsdBloc,
+                                          VolumeOsdState,
+                                          _ViewSession<VolumeOsdSession>
+                                        >(
+                                          selector: (state) => (
+                                            owns: state.isOsdView(viewId),
+                                            session: state.sessionForView(
+                                              viewId,
+                                            ),
+                                          ),
+                                          builder: (context, osd) {
+                                            if (menu.owns) {
+                                              final session = menu.session;
+                                              return session == null
+                                                  ? const SizedBox.shrink()
+                                                  : TrayMenuSurface(
+                                                      session: session,
+                                                    );
+                                            }
+                                            if (barMenu.owns) {
+                                              final session = barMenu.session;
+                                              return session == null
+                                                  ? const SizedBox.shrink()
+                                                  : BarMenuSurface(
+                                                      session: session,
+                                                    );
+                                            }
+                                            if (appsMenu.owns) {
+                                              final session = appsMenu.session;
+                                              return session == null
+                                                  ? const SizedBox.shrink()
+                                                  : AppsMenuSurface(
+                                                      session: session,
+                                                    );
+                                            }
+                                            if (calendar.owns) {
+                                              final session = calendar.session;
+                                              return session == null
+                                                  ? const SizedBox.shrink()
+                                                  : CalendarSurface(
+                                                      session: session,
+                                                    );
+                                            }
+                                            if (slider.owns) {
+                                              final session = slider.session;
+                                              return session == null
+                                                  ? const SizedBox.shrink()
+                                                  : VolumeSliderSurface(
+                                                      session: session,
+                                                    );
+                                            }
+                                            if (tooltip.owns) {
+                                              final session = tooltip.session;
+                                              return session == null
+                                                  ? const SizedBox.shrink()
+                                                  : OverlayTooltipSurface(
+                                                      session: session,
+                                                    );
+                                            }
+                                            if (osd.owns) {
+                                              final session = osd.session;
+                                              return session == null
+                                                  ? const SizedBox.shrink()
+                                                  : VolumeOsdSurface(
+                                                      session: session,
+                                                    );
+                                            }
+                                            return strip(context);
+                                          },
+                                        ),
                                   ),
                             ),
                       ),

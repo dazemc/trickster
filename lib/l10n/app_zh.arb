@@ -950,6 +950,14 @@
   "@settingsVolumeStep": {
     "description": "Label for the per-notch sink volume step slider."
   },
+  "settingsVolumeOsd": "音量浮层",
+  "@settingsVolumeOsd": {
+    "description": "Toggle for the automatic volume overlay shown when the default sink level or mute changes."
+  },
+  "mediaMuted": "已静音",
+  "@mediaMuted": {
+    "description": "Muted state shown on the automatic volume overlay."
+  },
   "settingsMeterPrefixHint": "例如 CPU",
   "@settingsMeterPrefixHint": {
     "description": "Placeholder for the custom meter caption input."

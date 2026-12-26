@@ -634,6 +634,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsVolumeStep => '音量步进';
 
   @override
+  String get settingsVolumeOsd => '音量浮层';
+
+  @override
+  String get mediaMuted => '已静音';
+
+  @override
   String get settingsMeterPrefixHint => '例如 CPU';
 
   @override

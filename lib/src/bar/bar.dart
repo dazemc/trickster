@@ -21,6 +21,7 @@ import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/bar/ram.dart';
 import 'package:trickster/src/bar/temperature.dart';
 import 'package:trickster/src/bar/tray.dart';
+import 'package:trickster/src/bar/volume_osd.dart';
 import 'package:trickster/src/bar/vram.dart';
 import 'package:trickster/src/bar/workspaces.dart';
 import 'package:trickster/src/config/settings.dart';
@@ -635,7 +636,7 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
       ),
     };
 
-    return LayoutBuilder(
+    final strip = LayoutBuilder(
       builder: (context, constraints) {
         _surfaceCross = horizontal
             ? constraints.maxHeight
@@ -732,6 +733,19 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
           ),
         );
       },
+    );
+    if (!settings.includes('media')) {
+      return strip;
+    }
+    // SinkVolumeBloc exists only with the media module; the listener lives
+    // around each strip so every output shows the OSD on its own surface.
+    return VolumeOsdListener(
+      barViewId: View.of(context).viewId,
+      accent: accent,
+      side: side,
+      thickness: widget.thickness,
+      enabled: settings.media.volumeOsd,
+      child: strip,
     );
   }
 }

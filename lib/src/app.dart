@@ -37,6 +37,7 @@ import 'package:trickster/src/state/session_bloc.dart';
 import 'package:trickster/src/state/settings_bloc.dart';
 import 'package:trickster/src/state/tray_bloc.dart';
 import 'package:trickster/src/state/tray_menu.dart';
+import 'package:trickster/src/state/volume_osd_bloc.dart';
 import 'package:trickster/src/state/volume_slider_bloc.dart';
 import 'package:trickster/src/state/wallpaper_accent.dart';
 import 'package:trickster/src/theme/backdrop_blur.dart';
@@ -170,6 +171,7 @@ class _TricksterAppState extends State<TricksterApp>
   late final AppsMenuBloc _appsMenuBloc;
   late final CalendarBloc _calendarBloc;
   late final VolumeSliderBloc _volumeSliderBloc;
+  late final VolumeOsdBloc _volumeOsdBloc;
   late final OverlayTooltipBloc _tooltipBloc;
   late final WallpaperAccentBloc _wallpaperAccent;
   late final FileSettingsTransport _settingsTransport;
@@ -234,6 +236,7 @@ class _TricksterAppState extends State<TricksterApp>
       layerShell: _layerShell,
       coordinator: _overlayCoordinator,
     );
+    _volumeOsdBloc = VolumeOsdBloc(layerShell: _layerShell);
     _wallpaperAccent = WallpaperAccentBloc(
       outputs: () => _outputs ?? const <LayerOutput>[],
       strip: () => (side: _lastOutputs.side, thickness: _lastOutputs.thickness),
@@ -315,6 +318,7 @@ class _TricksterAppState extends State<TricksterApp>
     unawaited(_appsMenuBloc.close());
     unawaited(_calendarBloc.close());
     unawaited(_volumeSliderBloc.close());
+    unawaited(_volumeOsdBloc.close());
     unawaited(_tooltipBloc.close());
     _overlayCoordinator.dispose();
     unawaited(_wallpaperAccent.close());
@@ -340,6 +344,7 @@ class _TricksterAppState extends State<TricksterApp>
     _appsMenuBloc.add(AppsMenuViewsRetained(liveViewIds));
     _calendarBloc.add(CalendarViewsRetained(liveViewIds));
     _volumeSliderBloc.add(VolumeSliderViewsRetained(liveViewIds));
+    _volumeOsdBloc.add(VolumeOsdViewsRetained(liveViewIds));
     _tooltipBloc.add(OverlayTooltipViewsRetained(liveViewIds));
     final barViews = liveViewIds
         .where(
@@ -349,6 +354,7 @@ class _TricksterAppState extends State<TricksterApp>
               !_appsMenuBloc.state.isAppsMenuView(viewId) &&
               !_calendarBloc.state.isCalendarView(viewId) &&
               !_volumeSliderBloc.state.isSliderView(viewId) &&
+              !_volumeOsdBloc.state.isOsdView(viewId) &&
               !_tooltipBloc.state.isTooltipView(viewId),
         )
         .toSet();
@@ -561,6 +567,7 @@ class _TricksterAppState extends State<TricksterApp>
                             _appsMenuBloc.state.isAppsMenuView(view.viewId) ||
                             _calendarBloc.state.isCalendarView(view.viewId) ||
                             _volumeSliderBloc.state.isSliderView(view.viewId) ||
+                            _volumeOsdBloc.state.isOsdView(view.viewId) ||
                             _tooltipBloc.state.isTooltipView(view.viewId))
                           view.viewId,
                     };
@@ -578,34 +585,39 @@ class _TricksterAppState extends State<TricksterApp>
                       value: _volumeSliderBloc,
                       child: BlocProvider<OverlayTooltipBloc>.value(
                         value: _tooltipBloc,
-                        child: BlocProvider<AppsMenuBloc>.value(
-                          value: _appsMenuBloc,
-                          child: ModuleScope(
-                            // The control status handler needs a context below the
-                            // module providers to read their states.
-                            child: Builder(
-                              builder: (context) {
-                                _moduleContext = context;
-                                return ViewCollection(
-                                  views: outputs.active
-                                      ? <Widget>[
-                                          for (final view in views)
-                                            if (hostedViewIds == null ||
-                                                hostedViewIds.contains(
-                                                  view.viewId,
-                                                ))
-                                              _ViewSurface(
-                                                key: ValueKey<int>(view.viewId),
-                                                view: view,
-                                                layerShell: _layerShell,
-                                                blur: blur,
-                                                output:
-                                                    viewOutputs[view.viewId],
-                                              ),
-                                        ]
-                                      : const <Widget>[],
-                                );
-                              },
+                        child: BlocProvider<VolumeOsdBloc>.value(
+                          value: _volumeOsdBloc,
+                          child: BlocProvider<AppsMenuBloc>.value(
+                            value: _appsMenuBloc,
+                            child: ModuleScope(
+                              // The control status handler needs a context below the
+                              // module providers to read their states.
+                              child: Builder(
+                                builder: (context) {
+                                  _moduleContext = context;
+                                  return ViewCollection(
+                                    views: outputs.active
+                                        ? <Widget>[
+                                            for (final view in views)
+                                              if (hostedViewIds == null ||
+                                                  hostedViewIds.contains(
+                                                    view.viewId,
+                                                  ))
+                                                _ViewSurface(
+                                                  key: ValueKey<int>(
+                                                    view.viewId,
+                                                  ),
+                                                  view: view,
+                                                  layerShell: _layerShell,
+                                                  blur: blur,
+                                                  output:
+                                                      viewOutputs[view.viewId],
+                                                ),
+                                          ]
+                                        : const <Widget>[],
+                                  );
+                                },
+                              ),
                             ),
                           ),
                         ),
@@ -668,6 +680,7 @@ class _ViewSurfaceState extends State<_ViewSurface> {
         context.read<VolumeSliderBloc>().state.isSliderView(
           widget.view.viewId,
         ) ||
+        context.read<VolumeOsdBloc>().state.isOsdView(widget.view.viewId) ||
         context.read<OverlayTooltipBloc>().state.isTooltipView(
           widget.view.viewId,
         );

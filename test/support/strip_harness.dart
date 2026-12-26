@@ -46,6 +46,7 @@ import 'package:trickster/src/state/temperature_bloc.dart';
 import 'package:trickster/src/state/tray_bloc.dart';
 import 'package:trickster/src/state/tray_menu.dart';
 import 'package:trickster/src/state/visualizer_bloc.dart';
+import 'package:trickster/src/state/volume_osd_bloc.dart';
 import 'package:trickster/src/state/wallpaper_accent.dart';
 import 'package:trickster/src/state/windows_bloc.dart';
 import 'package:trickster/src/state/workspaces_bloc.dart';
@@ -81,6 +82,18 @@ class SilentLayerShell extends LayerShell {
 
   @override
   Future<void> closeTooltipSurface({required int viewId}) async {}
+
+  @override
+  Future<int?> openVolumeOsdSurface({
+    required int barViewId,
+    required String side,
+  }) async => 2;
+
+  @override
+  Future<void> showVolumeOsdSurface({required int viewId}) async {}
+
+  @override
+  Future<void> closeVolumeOsdSurface({required int viewId}) async {}
 }
 
 /// A compositor backend that never connects, for the shared monitor's default
@@ -129,7 +142,10 @@ Widget withOverlayBlocs(Widget child) {
           create: (_) => CalendarBloc(layerShell: shell),
           child: BlocProvider<OverlayTooltipBloc>(
             create: (_) => OverlayTooltipBloc(layerShell: shell),
-            child: child,
+            child: BlocProvider<VolumeOsdBloc>(
+              create: (_) => VolumeOsdBloc(layerShell: shell),
+              child: child,
+            ),
           ),
         ),
       ),
