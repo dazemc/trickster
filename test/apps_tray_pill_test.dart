@@ -665,13 +665,24 @@ void main() {
         const ValueKey<String>('apps-running-Alacritty.desktop'),
       );
       expect(indicator, findsOneWidget);
-      final decoration =
-          tester.widget<Container>(indicator).decoration! as BoxDecoration;
-      expect(decoration.color, _accent.color);
-      expect(decoration.shape, BoxShape.circle);
-      expect(tester.getSize(indicator), const Size(10, 10));
-      expect(decoration.border, isA<Border>());
-      expect((decoration.border! as Border).top.width, 1.5);
+      final crescent = tester.widget<RunningCrescent>(indicator);
+      expect(crescent.color, _accent.color);
+      expect(tester.getSize(indicator), const Size(22, 22));
+      final painter =
+          tester
+                  .widget<CustomPaint>(
+                    find.descendant(
+                      of: indicator,
+                      matching: find.byType(CustomPaint),
+                    ),
+                  )
+                  .painter!
+              as RunningCrescentPainter;
+      expect(painter.color, _accent.color);
+      expect(
+        painter.buildPath(const Size(22, 22)).contains(const Offset(11, 21)),
+        isTrue,
+      );
       expect(find.byKey(appsTrayDividerKey), findsOneWidget);
       expect(
         find.byKey(const ValueKey<String>('apps-pins-divider')),

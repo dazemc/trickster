@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -143,7 +144,7 @@ AppsTraySegments resolveAppsTraySegments({
 
 /// Builds the pinned-launcher cells in config order: click launches an idle
 /// pin or focuses a running pin's matched window; right-click opens the pin
-/// menu (Launch, Unpin). A running pin shows an accent-colored dot.
+/// menu (Launch, Unpin). A running pin shows an accent-colored crescent.
 List<Widget> _buildPinCells(
   BuildContext context, {
   required WallpaperAccent accent,
@@ -176,7 +177,7 @@ List<Widget> _buildPinCells(
               token:
                   'pin:${pin.desktopId}:${resolved[pin.desktopId]?.iconPath}',
               cache: cache,
-              dimension: AppsPill._iconExtent,
+              dimension: AppsPill.iconExtent,
               fallback: _fallbackGlyph(),
             ),
             onTap: () {
@@ -230,7 +231,7 @@ List<Widget> _buildWindowCells(
               resolve: () => bloc.iconPathForWindow(window),
               token: 'window:${window.id}:${desktop?.desktopId ?? ''}',
               cache: cache,
-              dimension: AppsPill._iconExtent,
+              dimension: AppsPill.iconExtent,
               fallback: _fallbackGlyph(),
             ),
             onTap: () =>
@@ -276,10 +277,7 @@ Widget _segmentDivider({
   const thickness = 2.0;
   const length = 22.0;
   const radius = BorderRadius.all(Radius.circular(thickness / 2));
-  final decoration = BoxDecoration(
-    color: accent.color,
-    borderRadius: radius,
-  );
+  final decoration = BoxDecoration(color: accent.color, borderRadius: radius);
   if (vertical) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -321,9 +319,9 @@ class AppsPill extends StatelessWidget {
     super.key,
   });
 
-  static const double itemWidth = 20;
-  static const double crossExtent = 18;
-  static const double _iconExtent = 16;
+  static const double itemWidth = 22;
+  static const double crossExtent = 22;
+  static const double iconExtent = 10;
 
   final WallpaperAccent accent;
   final AppsState apps;
@@ -544,23 +542,10 @@ class _AppCell extends StatelessWidget {
                   children: [
                     icon,
                     if (running)
-                      Positioned(
-                        right: 1,
-                        bottom: 1,
-                        child: Container(
+                      Positioned.fill(
+                        child: RunningCrescent(
                           key: runningKey,
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: accent.color,
-                            border: Border.all(
-                              color: ShellMediaColors.darkness.withValues(
-                                alpha: 0.55,
-                              ),
-                              width: 1.5,
-                            ),
-                          ),
+                          color: accent.color,
                         ),
                       ),
                   ],
@@ -572,6 +557,99 @@ class _AppCell extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The accent running-pin indicator: a crescent-moon band hugging the bottom
+/// of the icon cell, thickest at bottom center and tapering to pointed tips
+/// that wrap up the sides. It sits outside the icon with a visible gap.
+class RunningCrescent extends StatelessWidget {
+  const RunningCrescent({required this.color, super.key});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: CustomPaint(painter: RunningCrescentPainter(color: color)),
+    );
+  }
+}
+
+/// Paints the crescent as the boundary of an outer circle minus an upward
+/// offset inner circle. The outer arc spans the lower 3/4 circle from the
+/// upper-right to the upper-left tip; the inner circle intersects it exactly
+/// at those tips, so the band is [bottomThickness] thick at bottom center and
+/// tapers smoothly to zero at both ends. The inner hole stays outside the
+/// centered [AppsPill.iconExtent] icon with a ~2 px gap.
+class RunningCrescentPainter extends CustomPainter {
+  const RunningCrescentPainter({required this.color});
+
+  final Color color;
+
+  static const double outerRadius = 10.8;
+  static const double bottomThickness = 2.0;
+  static const double startAngle = -math.pi / 4;
+  static const double sweepAngle = 3 * math.pi / 2;
+
+  /// Upward offset of the inner circle center that puts the circle
+  /// intersections at the ±45° outer arc tips while keeping
+  /// [bottomThickness]. The inner circle clears the centered 10x10 icon with
+  /// ~2 logical px of empty space at its closest (bottom-corner) point.
+  static double get innerOffset {
+    const r = outerRadius;
+    const t = bottomThickness;
+    return (2 * r * t - t * t) / (2 * r - 2 * t + math.sqrt(2) * r);
+  }
+
+  static double get innerRadius => outerRadius - bottomThickness + innerOffset;
+
+  /// Radial thickness of the crescent at [angle] (screen coordinates: 0 is
+  /// right, +π/2 is bottom). Zero at the two tips, maximal at bottom center.
+  static double thicknessAt(double angle) {
+    final offset = innerOffset;
+    final radius = innerRadius;
+    final cos = math.cos(angle);
+    final sin = math.sin(angle);
+    final innerHit =
+        -offset * sin +
+        math.sqrt(math.max(0, radius * radius - offset * offset * cos * cos));
+    return math.max(0, outerRadius - innerHit);
+  }
+
+  /// Builds the closed crescent path for a cell of [size].
+  Path buildPath(Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final outer = Rect.fromCircle(center: center, radius: outerRadius);
+    final inner = Rect.fromCircle(
+      center: Offset(center.dx, center.dy - innerOffset),
+      radius: innerRadius,
+    );
+    final tipX = outerRadius * math.cos(math.pi / 4);
+    final tipY = -outerRadius * math.sin(math.pi / 4);
+    final innerTipY = tipY + innerOffset;
+    final innerStart = math.atan2(innerTipY, -tipX);
+    final innerEnd = math.atan2(innerTipY, tipX);
+    final innerSweep = -(2 * math.pi - (innerEnd - innerStart));
+    return Path()
+      ..arcTo(outer, startAngle, sweepAngle, true)
+      ..arcTo(inner, innerStart, innerSweep, false)
+      ..close();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawPath(
+      buildPath(size),
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.fill
+        ..isAntiAlias = true,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant RunningCrescentPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 /// Loads the resolved desktop icon through [PipArtworkCache], resolving the
