@@ -24,6 +24,7 @@ import 'package:trickster/src/settings/availability.dart';
 import 'package:trickster/src/settings/bloc.dart';
 import 'package:trickster/src/settings/modules_bloc.dart';
 import 'package:trickster/src/settings/pages/modules.dart';
+import 'package:trickster/src/theme/tokens.dart';
 
 import 'support/strip_harness.dart';
 
@@ -150,6 +151,69 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
 }
 
+ModulesBloc _modulesOf(WidgetTester tester) {
+  return tester.element(find.byType(ModulesPage)).read<ModulesBloc>();
+}
+
+/// Starts a drag from [source]'s center, crosses the drag slop, auto-scrolls
+/// [target] into view, and leaves the pointer over [target]'s center.
+Future<TestGesture> _dragHover(
+  WidgetTester tester,
+  Finder source,
+  Finder target,
+) async {
+  await tester.ensureVisible(source);
+  await tester.pumpAndSettle();
+  final start = tester.getCenter(source);
+  final initial = tester.getRect(target);
+  final gesture = await tester.startGesture(start);
+  await tester.pump(const Duration(milliseconds: 120));
+  final slop = Offset(0, initial.center.dy >= start.dy ? 24 : -24);
+  await gesture.moveBy(slop);
+  await tester.pump(const Duration(milliseconds: 60));
+
+  for (var step = 0; step < 40; step++) {
+    final viewport = tester.getRect(find.byType(SingleChildScrollView));
+    final rect = tester.getRect(target);
+    if (rect.bottom > viewport.top + 8 && rect.top < viewport.bottom - 8) {
+      break;
+    }
+    final edge = rect.center.dy < viewport.center.dy
+        ? viewport.top + 12
+        : viewport.bottom - 12;
+    await gesture.moveTo(Offset(viewport.center.dx, edge));
+    await tester.pump(const Duration(milliseconds: 80));
+  }
+
+  final viewport = tester.getRect(find.byType(SingleChildScrollView));
+  final rect = tester.getRect(target);
+  final end = Offset(
+    rect.center.dx.clamp(viewport.left + 8, viewport.right - 8),
+    rect.center.dy.clamp(viewport.top + 8, viewport.bottom - 8),
+  );
+  await gesture.moveTo(end);
+  await tester.pump(const Duration(milliseconds: 60));
+  return gesture;
+}
+
+Future<void> _dragAndDrop(
+  WidgetTester tester,
+  Finder source,
+  Finder target,
+) async {
+  final gesture = await _dragHover(tester, source, target);
+  await gesture.up();
+  await tester.pumpAndSettle();
+  await _settle(tester);
+}
+
+Color? _surfaceBorderColor(WidgetTester tester, String key) {
+  final box = tester.widget<DecoratedBox>(_key(key));
+  final decoration = box.decoration as BoxDecoration;
+  final border = decoration.border as Border?;
+  return border?.top.color;
+}
+
 void main() {
   group('BarSettings.moduleGroups', () {
     test('round-trips canonical groups and defaults empty', () {
@@ -193,7 +257,7 @@ void main() {
       );
     });
 
-    test('normalizes duplicates and overlaps and trims small groups', () {
+    test('normalizes duplicates and overlaps and keeps one-member groups', () {
       final decoded = BarSettings.decode(
         '{"revision": 1, "module_groups": ['
         '["clock", "clock"], '
@@ -204,16 +268,34 @@ void main() {
         ']}',
       );
       expect(decoded.moduleGroups, [
-        ['clock', 'cpu'],
+        ['clock'],
+        ['cpu'],
+        ['ram'],
+        ['network'],
       ]);
-      // A dropped singleton does not claim its module against a later group.
+      // A dropped empty group does not claim anything against a later group.
       final later = BarSettings.decode(
         '{"revision": 1, "module_groups": ['
-        '["clock", "clock"], ["clock", "cpu"]]}',
+        '[], ["clock", "cpu"]]}',
       );
       expect(later.moduleGroups, [
         ['clock', 'cpu'],
       ]);
+      // A singleton round-trips so the settings page can hold a New group
+      // open for another drop; duplicates keep the first occurrence.
+      const singleton = BarSettings(
+        revision: 2,
+        moduleGroups: [
+          ['clock'],
+          ['cpu', 'ram'],
+        ],
+      );
+      final roundTripped = BarSettings.decode(singleton.encode());
+      expect(roundTripped.moduleGroups, [
+        ['clock'],
+        ['cpu', 'ram'],
+      ]);
+      expect(roundTripped, singleton);
       // An unknown module is rejected, not silently dropped.
       for (final json in const [
         '{"revision": 1, "module_groups": "clock"}',
@@ -526,61 +608,104 @@ void main() {
   });
 
   group('settings module grouping', () {
-    testWidgets('creates, joins, removes, ungroups, and saves groups', (
+    testWidgets(
+      'always shows groups section and drags modules into new and existing groups',
+      (tester) async {
+        final transport = _MemorySettingsTransport(
+          const BarSettings(
+            revision: 2,
+            modules: ['clock', 'cpu', 'ram', 'network'],
+          ),
+        );
+        final bloc = _settingsBloc(transport);
+        addTearDown(bloc.close);
+        bloc.add(const SettingsAppLoadRequested());
+        await bloc.stream.firstWhere((state) => state.loaded);
+        await _pumpModulesPage(tester, bloc);
+
+        expect(_key('module-groups-heading'), findsOneWidget);
+        expect(_key('module-groups-card'), findsOneWidget);
+        expect(_key('module-group-new'), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget.key is ValueKey<String> &&
+                (widget.key! as ValueKey<String>).value.startsWith(
+                  'module-group-action-',
+                ),
+          ),
+          findsNothing,
+        );
+
+        final newGroupGesture = await _dragHover(
+          tester,
+          _key('module-drag-clock'),
+          _key('module-group-new'),
+        );
+        expect(_modulesOf(tester).state.previewZone, isNull);
+        expect(_key('module-drop-preview'), findsNothing);
+        expect(
+          _surfaceBorderColor(tester, 'module-group-new-surface'),
+          ShellBrandColors.defaultAccent,
+        );
+        await newGroupGesture.up();
+        await tester.pumpAndSettle();
+        await _settle(tester);
+
+        expect(bloc.settings.moduleGroups, [
+          ['clock'],
+        ]);
+        expect(_key('module-group-row-clock'), findsOneWidget);
+        expect(_key('module-group-chip-clock'), findsOneWidget);
+        expect(BarSettings.decode(transport.document.json).moduleGroups, [
+          ['clock'],
+        ]);
+
+        await _dragAndDrop(
+          tester,
+          _key('module-drag-cpu'),
+          _key('module-group-row-clock'),
+        );
+        expect(bloc.settings.moduleGroups, [
+          ['clock', 'cpu'],
+        ]);
+        expect(_key('module-group-row-clock+cpu'), findsOneWidget);
+        expect(_key('module-group-chip-clock'), findsOneWidget);
+        expect(_key('module-group-chip-cpu'), findsOneWidget);
+
+        await _dragAndDrop(
+          tester,
+          _key('module-drag-ram'),
+          _key('module-group-row-clock+cpu'),
+        );
+        expect(bloc.settings.moduleGroups, [
+          ['clock', 'cpu', 'ram'],
+        ]);
+
+        await _tapKey(tester, 'module-group-remove-cpu');
+        expect(bloc.settings.moduleGroups, [
+          ['clock', 'ram'],
+        ]);
+        await _settle(tester);
+        expect(BarSettings.decode(transport.document.json).moduleGroups, [
+          ['clock', 'ram'],
+        ]);
+
+        await _tapKey(tester, 'module-group-ungroup-clock+ram');
+        expect(bloc.settings.moduleGroups, isEmpty);
+        expect(_key('module-groups-card'), findsOneWidget);
+        expect(_key('module-group-new'), findsOneWidget);
+        await _settle(tester);
+        final persisted = BarSettings.decode(transport.document.json);
+        expect(persisted.moduleGroups, isEmpty);
+        expect(transport.document.json, isNot(contains('module_groups')));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('moves member chips between groups and into a new group', (
       tester,
     ) async {
-      final transport = _MemorySettingsTransport(
-        const BarSettings(
-          revision: 2,
-          modules: ['clock', 'cpu', 'ram', 'network'],
-        ),
-      );
-      final bloc = _settingsBloc(transport);
-      addTearDown(bloc.close);
-      bloc.add(const SettingsAppLoadRequested());
-      await bloc.stream.firstWhere((state) => state.loaded);
-      await _pumpModulesPage(tester, bloc);
-
-      expect(_key('module-groups-card'), findsNothing);
-      await _tapKey(tester, 'module-group-action-clock');
-      expect(_key('module-group-with-clock-cpu'), findsOneWidget);
-      expect(_key('module-group-with-clock-ram'), findsOneWidget);
-      await _tapKey(tester, 'module-group-with-clock-cpu');
-
-      expect(bloc.settings.moduleGroups, [
-        ['clock', 'cpu'],
-      ]);
-      expect(_key('module-group-row-clock+cpu'), findsOneWidget);
-      expect(_key('module-group-chip-clock'), findsOneWidget);
-      expect(_key('module-group-chip-cpu'), findsOneWidget);
-
-      await _tapKey(tester, 'module-group-action-clock');
-      expect(_key('module-group-with-clock-cpu'), findsNothing);
-      await _tapKey(tester, 'module-group-with-clock-ram');
-      expect(bloc.settings.moduleGroups, [
-        ['clock', 'cpu', 'ram'],
-      ]);
-
-      await _tapKey(tester, 'module-group-remove-cpu');
-      expect(bloc.settings.moduleGroups, [
-        ['clock', 'ram'],
-      ]);
-      await _settle(tester);
-      expect(BarSettings.decode(transport.document.json).moduleGroups, [
-        ['clock', 'ram'],
-      ]);
-
-      await _tapKey(tester, 'module-group-ungroup-clock+ram');
-      expect(bloc.settings.moduleGroups, isEmpty);
-      expect(_key('module-groups-card'), findsNothing);
-      await _settle(tester);
-      final persisted = BarSettings.decode(transport.document.json);
-      expect(persisted.moduleGroups, isEmpty);
-      expect(transport.document.json, isNot(contains('module_groups')));
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('grouping another module merges two groups', (tester) async {
       final transport = _MemorySettingsTransport(
         const BarSettings(
           revision: 2,
@@ -596,14 +721,166 @@ void main() {
       bloc.add(const SettingsAppLoadRequested());
       await bloc.stream.firstWhere((state) => state.loaded);
       await _pumpModulesPage(tester, bloc);
-      await _tapKey(tester, 'module-group-action-clock');
-      expect(_key('module-group-with-clock-cpu'), findsNothing);
-      await _tapKey(tester, 'module-group-with-clock-ram');
+
+      await _dragAndDrop(
+        tester,
+        _key('module-group-chip-clock'),
+        _key('module-group-row-ram+network'),
+      );
       expect(bloc.settings.moduleGroups, [
-        ['clock', 'cpu', 'ram', 'network'],
+        ['cpu'],
+        ['ram', 'network', 'clock'],
       ]);
-      expect(_key('module-group-row-clock+cpu+ram+network'), findsOneWidget);
+      expect(_key('module-group-row-cpu'), findsOneWidget);
+      expect(_key('module-group-row-ram+network+clock'), findsOneWidget);
+      expect(_key('module-group-chip-clock'), findsOneWidget);
+
+      await _dragAndDrop(
+        tester,
+        _key('module-group-chip-cpu'),
+        _key('module-group-new'),
+      );
+      expect(bloc.settings.moduleGroups, [
+        ['ram', 'network', 'clock'],
+        ['cpu'],
+      ]);
+      expect(_key('module-group-row-ram+network+clock'), findsOneWidget);
+      expect(_key('module-group-row-cpu'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'dragging over a group target clears zone preview and highlights',
+      (tester) async {
+        final transport = _MemorySettingsTransport(
+          const BarSettings(
+            revision: 2,
+            modules: ['clock', 'cpu', 'ram', 'network'],
+            moduleGroups: [
+              ['clock', 'cpu'],
+            ],
+          ),
+        );
+        final bloc = _settingsBloc(transport);
+        addTearDown(bloc.close);
+        bloc.add(const SettingsAppLoadRequested());
+        await bloc.stream.firstWhere((state) => state.loaded);
+        await _pumpModulesPage(tester, bloc);
+
+        final gesture = await _dragHover(
+          tester,
+          _key('module-drag-ram'),
+          _key('module-group-row-clock+cpu'),
+        );
+        expect(_modulesOf(tester).state.previewZone, isNull);
+        expect(_key('module-drop-preview'), findsNothing);
+        expect(
+          _surfaceBorderColor(tester, 'module-group-row-surface-clock+cpu'),
+          ShellBrandColors.defaultAccent,
+        );
+        await gesture.up();
+        await tester.pumpAndSettle();
+        await _settle(tester);
+        expect(bloc.settings.moduleGroups, [
+          ['clock', 'cpu', 'ram'],
+        ]);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('a disabled module cannot be dropped into a group', (
+      tester,
+    ) async {
+      final transport = _MemorySettingsTransport(
+        const BarSettings(
+          revision: 2,
+          modules: ['clock', 'cpu', 'ram', 'network'],
+        ),
+      );
+      final bloc = _settingsBloc(transport);
+      addTearDown(bloc.close);
+      bloc.add(const SettingsAppLoadRequested());
+      await bloc.stream.firstWhere((state) => state.loaded);
+      await _pumpModulesPage(tester, bloc);
+
+      await _tapKey(tester, 'module-toggle-clock');
+      expect(bloc.settings.includes('clock'), isFalse);
+
+      final gesture = await _dragHover(
+        tester,
+        _key('module-drag-clock'),
+        _key('module-group-new'),
+      );
+      expect(_modulesOf(tester).state.draggingFromDisabled, isTrue);
+      expect(
+        _surfaceBorderColor(tester, 'module-group-new-surface'),
+        isNot(ShellBrandColors.defaultAccent),
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+      await _settle(tester);
+
+      expect(bloc.settings.moduleGroups, isEmpty);
+      expect(bloc.settings.includes('clock'), isFalse);
+      expect(_key('module-group-row-clock'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('group events create, move, and dissolve singleton groups', (
+      tester,
+    ) async {
+      final transport = _MemorySettingsTransport(
+        const BarSettings(
+          revision: 2,
+          modules: ['clock', 'cpu', 'ram', 'network'],
+        ),
+      );
+      final bloc = _settingsBloc(transport);
+      addTearDown(bloc.close);
+      bloc.add(const SettingsAppLoadRequested());
+      await bloc.stream.firstWhere((state) => state.loaded);
+      final modules = ModulesBloc(
+        settings: bloc,
+        availabilityProbe: () => const <ModuleAvailability>[],
+      );
+      addTearDown(modules.close);
+
+      modules.add(const ModulesGroupCreated(module: 'clock'));
+      await tester.pump();
+      await tester.pump();
+      expect(bloc.settings.moduleGroups, [
+        ['clock'],
+      ]);
+
+      modules.add(const ModulesGroupJoined(module: 'cpu', other: 'clock'));
+      await tester.pump();
+      await tester.pump();
+      expect(bloc.settings.moduleGroups, [
+        ['clock', 'cpu'],
+      ]);
+
+      modules.add(const ModulesGroupCreated(module: 'clock'));
+      await tester.pump();
+      await tester.pump();
+      expect(bloc.settings.moduleGroups, [
+        ['cpu'],
+        ['clock'],
+      ]);
+
+      modules.add(const ModulesGroupMemberRemoved(member: 'cpu'));
+      await tester.pump();
+      await tester.pump();
+      expect(bloc.settings.moduleGroups, [
+        ['clock'],
+      ]);
+
+      modules.add(const ModulesGroupUngrouped(module: 'clock'));
+      await tester.pump();
+      await tester.pump();
+      expect(bloc.settings.moduleGroups, isEmpty);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      expect(BarSettings.decode(transport.document.json).moduleGroups, isEmpty);
     });
   });
 }

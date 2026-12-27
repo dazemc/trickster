@@ -1350,33 +1350,17 @@
   "@settingsModulesGroups": {
     "description": "Heading above the configured module groups."
   },
-  "settingsModuleGroupWith": "与…分组",
-  "@settingsModuleGroupWith": {
-    "description": "Action label that opens the list of modules to group a module with."
+  "settingsModuleGroupNew": "新建分组",
+  "@settingsModuleGroupNew": {
+    "description": "Title of the always-visible drop target that starts a new module group."
   },
-  "settingsModuleGroupWithLabel": "将 {module} 与另一个模块分组",
-  "@settingsModuleGroupWithLabel": {
-    "description": "Accessible label for a module row's grouping action.",
-    "placeholders": {
-      "module": {
-        "type": "String",
-        "example": "Clock"
-      }
-    }
+  "settingsModuleGroupNewHint": "将模块拖到此处以创建分组",
+  "@settingsModuleGroupNewHint": {
+    "description": "Instruction inside the New group drop target."
   },
-  "settingsModuleGroupChoice": "与 {name} 分组",
-  "@settingsModuleGroupChoice": {
-    "description": "Accessible label for one candidate in the grouping list.",
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "CPU"
-      }
-    }
-  },
-  "settingsModuleGroupNoCandidates": "没有其他已启用模块可分组",
-  "@settingsModuleGroupNoCandidates": {
-    "description": "Note shown when a module has no enabled module left to group with."
+  "settingsModuleGroupJoinHint": "将模块拖到此处以加入此分组",
+  "@settingsModuleGroupJoinHint": {
+    "description": "Accessible hint on an existing module group drop target."
   },
   "settingsModuleGroupUngroup": "取消分组",
   "@settingsModuleGroupUngroup": {

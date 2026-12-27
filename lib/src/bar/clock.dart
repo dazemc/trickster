@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
-import 'package:trickster/src/bar/metric_icons.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/bar/stable_width.dart';
@@ -148,13 +147,8 @@ class _ClockRow extends StatelessWidget {
     final date = _formatDate(context, now);
     final withDate = showDate && !vertical;
     final timeStyle = withTabularFigures(ShellText.systemBarValue);
-    final captionColor = accent.captionColor();
     final captionStyle = withTabularFigures(
-      ShellText.systemBarCaption.copyWith(color: captionColor),
-    );
-    final clockIcon = metricGlyph(
-      metricModuleIcon('clock'),
-      color: captionColor,
+      ShellText.systemBarCaption.copyWith(color: accent.captionColor()),
     );
     // Reserve the widest time this format can paint; the switcher then fades
     // a new value inside a fixed box instead of animating the layout width.
@@ -186,9 +180,18 @@ class _ClockRow extends StatelessWidget {
         value: withDate ? '$date, $time' : time,
         onTap: onTap,
         child: ExcludeSemantics(
-          child: Builder(
-            builder: (context) {
-              final timeBox = SizedBox(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (withDate) ...[
+                StableWidthText(
+                  text: date,
+                  samples: dateSamples,
+                  style: captionStyle,
+                ),
+                const SizedBox(width: 8),
+              ],
+              SizedBox(
                 width: timeWidth,
                 child: AnimatedSwitcher(
                   duration: Motion.duration(context, Motion.cardSettle),
@@ -213,34 +216,8 @@ class _ClockRow extends StatelessWidget {
                     style: timeStyle,
                   ),
                 ),
-              );
-              if (vertical) {
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    clockIcon,
-                    const SizedBox(height: 2),
-                    timeBox,
-                  ],
-                );
-              }
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  clockIcon,
-                  const SizedBox(width: metricIconGap),
-                  if (withDate) ...[
-                    StableWidthText(
-                      text: date,
-                      samples: dateSamples,
-                      style: captionStyle,
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  timeBox,
-                ],
-              );
-            },
+              ),
+            ],
           ),
         ),
       ),

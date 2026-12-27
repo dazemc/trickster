@@ -14,9 +14,7 @@ void main() {
     expect(metricModuleIcon('disk'), LucideIcons.hardDrive);
     expect(metricModuleIcon('brightness'), LucideIcons.sun);
     expect(metricModuleIcon('keyboard_layout'), LucideIcons.keyboard);
-    expect(metricModuleIcon('clock'), LucideIcons.clock);
     expect(metricModuleIcon('media'), LucideIcons.music);
-    expect(metricModuleIcon('workspaces'), LucideIcons.layers);
     expect(metricModuleIcon('battery'), LucideIcons.battery);
     expect(metricModuleIcon('network'), LucideIcons.network);
     expect(metricModuleIcon('opencode'), LucideIcons.squareTerminal);

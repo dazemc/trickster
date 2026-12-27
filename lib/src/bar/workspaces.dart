@@ -5,7 +5,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart'
     show InkWell, Material, MaterialType, NoSplash, SystemMouseCursors;
-import 'package:trickster/src/bar/metric_icons.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/config/settings.dart' show PipStyle;
@@ -103,79 +102,50 @@ class WorkspacesPill extends StatelessWidget {
         padding: horizontal
             ? const EdgeInsets.symmetric(horizontal: 4)
             : const EdgeInsets.all(4),
-        child: Builder(
-          builder: (context) {
-            final icon = ExcludeSemantics(
-              child: metricGlyph(
-                metricModuleIcon('workspaces'),
-                color: accent.captionColor(),
+        child: SizedBox(
+          width: horizontal ? mainExtent : _crossExtent,
+          height: horizontal ? _crossExtent : mainExtent,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
+                child: AnimatedAlign(
+                  key: lensKey,
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : Motion.workspaceSwitch,
+                  curve: Motion.md3Emphasized,
+                  alignment: _activeAlignment(active, count, horizontal),
+                  child: _WorkspaceActiveLens(
+                    workspace: active,
+                    horizontal: horizontal,
+                    reduceMotion: reduceMotion,
+                  ),
+                ),
               ),
-            );
-            final rail = SizedBox(
-              width: horizontal ? mainExtent : _crossExtent,
-              height: horizontal ? _crossExtent : mainExtent,
-              child: Stack(
-                clipBehavior: Clip.none,
+              Flex(
+                direction: horizontal ? Axis.horizontal : Axis.vertical,
                 children: [
-                  Positioned.fill(
-                    child: AnimatedAlign(
-                      key: lensKey,
-                      duration: reduceMotion
-                          ? Duration.zero
-                          : Motion.workspaceSwitch,
-                      curve: Motion.md3Emphasized,
-                      alignment: _activeAlignment(active, count, horizontal),
-                      child: _WorkspaceActiveLens(
-                        workspace: active,
-                        horizontal: horizontal,
-                        reduceMotion: reduceMotion,
-                      ),
+                  for (final workspace in workspaces)
+                    _WorkspacePipButton(
+                      key: ValueKey<String>('workspace-pip-${workspace.id}'),
+                      workspace: workspace,
+                      accent: accent,
+                      horizontal: horizontal,
+                      style: style,
+                      textScale: textScale,
+                      imageSource: imageSource,
+                      imageByWorkspace: imageByWorkspace,
+                      tintSvg: tintSvg,
+                      artwork: artwork ?? PipArtworkCache.shared,
+                      onPressed: onPressed == null
+                          ? null
+                          : () => onPressed!(workspace),
                     ),
-                  ),
-                  Flex(
-                    direction: horizontal ? Axis.horizontal : Axis.vertical,
-                    children: [
-                      for (final workspace in workspaces)
-                        _WorkspacePipButton(
-                          key: ValueKey<String>(
-                            'workspace-pip-${workspace.id}',
-                          ),
-                          workspace: workspace,
-                          accent: accent,
-                          horizontal: horizontal,
-                          style: style,
-                          textScale: textScale,
-                          imageSource: imageSource,
-                          imageByWorkspace: imageByWorkspace,
-                          tintSvg: tintSvg,
-                          artwork: artwork ?? PipArtworkCache.shared,
-                          onPressed: onPressed == null
-                              ? null
-                              : () => onPressed!(workspace),
-                        ),
-                    ],
-                  ),
                 ],
               ),
-            );
-            return horizontal
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      icon,
-                      const SizedBox(width: metricIconGap),
-                      rail,
-                    ],
-                  )
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      icon,
-                      const SizedBox(height: 4),
-                      rail,
-                    ],
-                  );
-          },
+            ],
+          ),
         ),
       ),
     );

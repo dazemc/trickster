@@ -899,21 +899,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsModulesGroups => 'Module groups';
 
   @override
-  String get settingsModuleGroupWith => 'Group with…';
+  String get settingsModuleGroupNew => 'New group';
 
   @override
-  String settingsModuleGroupWithLabel(String module) {
-    return 'Group $module with another module';
-  }
+  String get settingsModuleGroupNewHint =>
+      'Drag a module here to create a group';
 
   @override
-  String settingsModuleGroupChoice(String name) {
-    return 'Group with $name';
-  }
-
-  @override
-  String get settingsModuleGroupNoCandidates =>
-      'No other enabled modules to group with';
+  String get settingsModuleGroupJoinHint =>
+      'Drag a module here to add it to this group';
 
   @override
   String get settingsModuleGroupUngroup => 'Ungroup';

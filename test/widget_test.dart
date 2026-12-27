@@ -98,8 +98,8 @@ void main() {
     expect(find.text('CPU'), findsNothing);
     expect(find.byIcon(LucideIcons.cpu), findsOneWidget);
     expect(find.byIcon(LucideIcons.thermometer), findsOneWidget);
-    expect(find.byIcon(LucideIcons.clock), findsOneWidget);
-    expect(find.byIcon(LucideIcons.layers), findsOneWidget);
+    expect(find.byIcon(LucideIcons.clock), findsNothing);
+    expect(find.byIcon(LucideIcons.layers), findsNothing);
     expect(find.byIcon(LucideIcons.batteryCharging), findsOneWidget);
     expect(find.text('42%', findRichText: true), findsOneWidget);
     expect(find.text('87%'), findsOneWidget);
@@ -447,12 +447,8 @@ void main() {
   testWidgets('vertical clock drops the date', (tester) async {
     await _pumpClock(tester, const Locale('en', 'US'), vertical: true);
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byIcon(LucideIcons.clock), findsOneWidget);
-    final timeTexts = tester
-        .widgetList<RichText>(find.byType(RichText))
-        .map((text) => text.text.toPlainText())
-        .where((text) => text.contains(':'));
-    expect(timeTexts, hasLength(1));
+    final texts = tester.widgetList<RichText>(find.byType(RichText)).length;
+    expect(texts, 1);
   });
 
   testWidgets('vertical strips stack upright pills', (tester) async {

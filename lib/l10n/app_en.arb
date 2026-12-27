@@ -1350,33 +1350,17 @@
   "@settingsModulesGroups": {
     "description": "Heading above the configured module groups."
   },
-  "settingsModuleGroupWith": "Group with…",
-  "@settingsModuleGroupWith": {
-    "description": "Action label that opens the list of modules to group a module with."
+  "settingsModuleGroupNew": "New group",
+  "@settingsModuleGroupNew": {
+    "description": "Title of the always-visible drop target that starts a new module group."
   },
-  "settingsModuleGroupWithLabel": "Group {module} with another module",
-  "@settingsModuleGroupWithLabel": {
-    "description": "Accessible label for a module row's grouping action.",
-    "placeholders": {
-      "module": {
-        "type": "String",
-        "example": "Clock"
-      }
-    }
+  "settingsModuleGroupNewHint": "Drag a module here to create a group",
+  "@settingsModuleGroupNewHint": {
+    "description": "Instruction inside the New group drop target."
   },
-  "settingsModuleGroupChoice": "Group with {name}",
-  "@settingsModuleGroupChoice": {
-    "description": "Accessible label for one candidate in the grouping list.",
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "CPU"
-      }
-    }
-  },
-  "settingsModuleGroupNoCandidates": "No other enabled modules to group with",
-  "@settingsModuleGroupNoCandidates": {
-    "description": "Note shown when a module has no enabled module left to group with."
+  "settingsModuleGroupJoinHint": "Drag a module here to add it to this group",
+  "@settingsModuleGroupJoinHint": {
+    "description": "Accessible hint on an existing module group drop target."
   },
   "settingsModuleGroupUngroup": "Ungroup",
   "@settingsModuleGroupUngroup": {

@@ -87,8 +87,20 @@ class ModulesOptionsClosed extends ModulesEvent {
   const ModulesOptionsClosed();
 }
 
-/// Joins [other]'s group with [module]'s group: creates a group when both
-/// are ungrouped, adds one to the other's group, or merges two groups.
+/// Creates a new one-member group holding [module], removing it from any
+/// previous group first. Dropping onto the New group target uses this.
+class ModulesGroupCreated extends ModulesEvent {
+  const ModulesGroupCreated({required this.module});
+
+  final String module;
+
+  @override
+  List<Object?> get props => [module];
+}
+
+/// Adds or moves [module] into the group containing [other] without merging
+/// the source group's remaining members. Dropping onto an existing group row
+/// uses this.
 class ModulesGroupJoined extends ModulesEvent {
   const ModulesGroupJoined({required this.module, required this.other});
 
@@ -99,8 +111,8 @@ class ModulesGroupJoined extends ModulesEvent {
   List<Object?> get props => [module, other];
 }
 
-/// Removes [member] from its group; a group left with fewer than two members
-/// dissolves.
+/// Removes [member] from its group; an emptied group dissolves while a
+/// remaining one-member group stays open for another drop.
 class ModulesGroupMemberRemoved extends ModulesEvent {
   const ModulesGroupMemberRemoved({required this.member});
 
@@ -366,6 +378,7 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
     on<ModulesToggled>(_onToggled);
     on<ModulesOptionsToggled>(_onOptionsToggled);
     on<ModulesOptionsClosed>(_onOptionsClosed);
+    on<ModulesGroupCreated>(_onGroupCreated);
     on<ModulesGroupJoined>(_onGroupJoined);
     on<ModulesGroupMemberRemoved>(_onGroupMemberRemoved);
     on<ModulesGroupUngrouped>(_onGroupUngrouped);
@@ -567,10 +580,34 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
     emit(state.copyWith(optionsModule: null));
   }
 
+  void _onGroupCreated(ModulesGroupCreated event, Emitter<ModulesState> emit) {
+    emit(state.copyWith(dropHandled: true));
+    _apply((settings) {
+      if (!settings.includes(event.module)) {
+        return settings;
+      }
+      final groups = [
+        for (final group in settings.moduleGroups) List<String>.of(group),
+      ];
+      if (groups.length == 1 &&
+          groups.first.length == 1 &&
+          groups.first.first == event.module) {
+        return settings;
+      }
+      for (final group in groups) {
+        group.remove(event.module);
+      }
+      groups.removeWhere((group) => group.isEmpty);
+      groups.add(<String>[event.module]);
+      return settings.copyWith(moduleGroups: _normalizeGroups(groups));
+    });
+  }
+
   void _onGroupJoined(ModulesGroupJoined event, Emitter<ModulesState> emit) {
     if (event.module == event.other) {
       return;
     }
+    emit(state.copyWith(dropHandled: true));
     _apply((settings) {
       if (!settings.includes(event.module) || !settings.includes(event.other)) {
         return settings;
@@ -578,27 +615,29 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
       final groups = [
         for (final group in settings.moduleGroups) List<String>.of(group),
       ];
-      int indexOf(String module) =>
-          groups.indexWhere((group) => group.contains(module));
-      final first = indexOf(event.module);
-      final second = indexOf(event.other);
-      if (first >= 0 && first == second) {
+      final targetIndex = groups.indexWhere(
+        (group) => group.contains(event.other),
+      );
+      if (targetIndex < 0) {
         return settings;
       }
-      if (first < 0 && second < 0) {
-        groups.add(<String>[event.module, event.other]);
-      } else if (first >= 0 && second < 0) {
-        groups[first].add(event.other);
-      } else if (first < 0 && second >= 0) {
-        groups[second].add(event.module);
-      } else {
-        for (final module in groups[second]) {
-          if (!groups[first].contains(module)) {
-            groups[first].add(module);
-          }
-        }
-        groups.removeAt(second);
+      final sourceIndex = groups.indexWhere(
+        (group) => group.contains(event.module),
+      );
+      if (sourceIndex == targetIndex) {
+        return settings;
       }
+      if (sourceIndex >= 0) {
+        groups[sourceIndex].remove(event.module);
+        if (groups[sourceIndex].isEmpty) {
+          groups.removeAt(sourceIndex);
+        }
+      }
+      final target = groups.indexWhere((group) => group.contains(event.other));
+      if (target < 0) {
+        return settings;
+      }
+      groups[target].add(event.module);
       return settings.copyWith(moduleGroups: _normalizeGroups(groups));
     });
   }
@@ -654,7 +693,7 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
           members.add(module);
         }
       }
-      if (members.length >= 2) {
+      if (members.isNotEmpty) {
         claimed.addAll(members);
         normalized.add(List<String>.unmodifiable(members));
       }

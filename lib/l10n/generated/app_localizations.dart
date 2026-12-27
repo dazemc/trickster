@@ -1686,29 +1686,23 @@ abstract class AppLocalizations {
   /// **'Module groups'**
   String get settingsModulesGroups;
 
-  /// Action label that opens the list of modules to group a module with.
+  /// Title of the always-visible drop target that starts a new module group.
   ///
   /// In en, this message translates to:
-  /// **'Group with…'**
-  String get settingsModuleGroupWith;
+  /// **'New group'**
+  String get settingsModuleGroupNew;
 
-  /// Accessible label for a module row's grouping action.
+  /// Instruction inside the New group drop target.
   ///
   /// In en, this message translates to:
-  /// **'Group {module} with another module'**
-  String settingsModuleGroupWithLabel(String module);
+  /// **'Drag a module here to create a group'**
+  String get settingsModuleGroupNewHint;
 
-  /// Accessible label for one candidate in the grouping list.
+  /// Accessible hint on an existing module group drop target.
   ///
   /// In en, this message translates to:
-  /// **'Group with {name}'**
-  String settingsModuleGroupChoice(String name);
-
-  /// Note shown when a module has no enabled module left to group with.
-  ///
-  /// In en, this message translates to:
-  /// **'No other enabled modules to group with'**
-  String get settingsModuleGroupNoCandidates;
+  /// **'Drag a module here to add it to this group'**
+  String get settingsModuleGroupJoinHint;
 
   /// Action that dissolves one module group.
   ///

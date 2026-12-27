@@ -204,6 +204,18 @@ Future<void> _dragModuleTo(
   );
   await gesture.moveTo(end);
   await tester.pump(const Duration(milliseconds: 60));
+  // Auto-scroll may have kept moving the page while the pointer rested at an
+  // edge; aim once more at the target's settled center, now away from the
+  // edge, so the release lands on the intended target.
+  final settledRect = tester.getRect(target);
+  final settled = Offset(
+    settledRect.center.dx.clamp(viewport.left + 8, viewport.right - 8),
+    settledRect.center.dy.clamp(viewport.top + 8, viewport.bottom - 8),
+  );
+  if ((settled - end).distance > 1) {
+    await gesture.moveTo(settled);
+    await tester.pump(const Duration(milliseconds: 60));
+  }
   await gesture.up();
   await tester.pumpAndSettle();
   await tester.pump(const Duration(milliseconds: 400));
@@ -2546,12 +2558,13 @@ void main() {
     expect(bloc.settings.zoneFor('apps'), ModuleZone.center);
     expect(find.byKey(const ValueKey<String>('module-apps')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('module-tray')), findsNothing);
-    expect(find.byKey(const ValueKey<String>('module-toggle-apps')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('module-toggle-apps')),
+      findsOneWidget,
+    );
     expect(find.text('System tray'), findsNothing);
 
-    await tester.tap(
-      find.byKey(const ValueKey<String>('module-toggle-apps')),
-    );
+    await tester.tap(find.byKey(const ValueKey<String>('module-toggle-apps')));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
 

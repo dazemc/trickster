@@ -1645,11 +1645,14 @@ class BarSettings extends Equatable {
   final Map<String, ModuleZone> modulePlacement;
 
   /// Groups of known modules that share one pill, in stored member order.
-  /// Each module belongs to at most one group and every group has at least
-  /// two members after normalization. A group's placement is the zone of its
-  /// first enabled member and its station sits at the earliest enabled member
-  /// in [modules]. Members that are disabled are omitted; a group with fewer
-  /// than two enabled members renders as ordinary ungrouped modules.
+  /// Each module belongs to at most one group and every stored group has at
+  /// least one member after normalization; a one-member group is allowed so
+  /// the settings page can hold a newly created group open for its next drop,
+  /// while the bar renders it as an ordinary ungrouped module. A group's
+  /// placement is the zone of its first enabled member and its station sits at
+  /// the earliest enabled member in [modules]. Members that are disabled are
+  /// omitted; a group with fewer than two enabled members renders as ordinary
+  /// ungrouped modules.
   final List<List<String>> moduleGroups;
   final String? locale;
   final AccentSource accentSource;
@@ -2110,8 +2113,9 @@ class BarSettings extends Equatable {
   /// Parses and normalizes `module_groups`: a list of module-name lists.
   /// Shapes are strict (non-list container/entry and non-string members
   /// throw). Unknown module names throw; duplicates and a module repeated in
-  /// a later group collapse to their first occurrence; groups left with
-  /// fewer than two members are dropped. Group and member order are kept.
+  /// a later group collapse to their first occurrence; empty groups are
+  /// dropped while one-member groups are kept for the settings page's New
+  /// group drop target. Group and member order are kept.
   static List<List<String>> _moduleGroups(Object? value) {
     if (value == null) {
       return const <List<String>>[];
@@ -2162,7 +2166,7 @@ class BarSettings extends Equatable {
           members.add(module);
         }
       }
-      if (members.length >= 2) {
+      if (members.isNotEmpty) {
         claimed.addAll(members);
         canonical.add(List<String>.unmodifiable(members));
       }

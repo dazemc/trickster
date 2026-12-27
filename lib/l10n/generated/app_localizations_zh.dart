@@ -884,20 +884,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsModulesGroups => '模块分组';
 
   @override
-  String get settingsModuleGroupWith => '与…分组';
+  String get settingsModuleGroupNew => '新建分组';
 
   @override
-  String settingsModuleGroupWithLabel(String module) {
-    return '将 $module 与另一个模块分组';
-  }
+  String get settingsModuleGroupNewHint => '将模块拖到此处以创建分组';
 
   @override
-  String settingsModuleGroupChoice(String name) {
-    return '与 $name 分组';
-  }
-
-  @override
-  String get settingsModuleGroupNoCandidates => '没有其他已启用模块可分组';
+  String get settingsModuleGroupJoinHint => '将模块拖到此处以加入此分组';
 
   @override
   String get settingsModuleGroupUngroup => '取消分组';
