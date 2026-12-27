@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/src/bar/opencode.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/config/settings.dart';
@@ -41,6 +42,7 @@ void main() {
     tester,
   ) async {
     await _pump(tester, _usage());
+    expect(find.byIcon(LucideIcons.squareTerminal), findsOneWidget);
     expect(find.text('74%'), findsOneWidget);
 
     await _pump(tester, _usage(), meter: OpencodeMeter.weekly);

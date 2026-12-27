@@ -257,6 +257,108 @@ Future<_MergedHarness> _pumpMerged(
   return (apps: appsBloc, windows: windowsBloc);
 }
 
+void _expectTwinCrescentDivider(
+  WidgetTester tester,
+  Finder divider, {
+  required bool vertical,
+}) {
+  final size = vertical ? const Size(22, 16) : const Size(16, 22);
+  expect(tester.getSize(divider), size);
+  final paint = tester.widget<CustomPaint>(divider);
+  final painter = paint.painter! as TrayAppsDividerPainter;
+  expect(painter.color, _accent.color);
+  expect(painter.vertical, vertical);
+  final paths = painter.buildPaths(size);
+  expect(paths, hasLength(2));
+
+  final sampled = <List<Offset>>[];
+  final bounds = <Rect>[];
+  for (final path in paths) {
+    final points = <Offset>[];
+    var minX = double.infinity;
+    var maxX = double.negativeInfinity;
+    var minY = double.infinity;
+    var maxY = double.negativeInfinity;
+    for (final metric in path.computeMetrics()) {
+      for (var d = 0.0; d <= metric.length; d += 0.25) {
+        final point = metric.getTangentForOffset(d)!.position;
+        points.add(point);
+        minX = minX < point.dx ? minX : point.dx;
+        maxX = maxX > point.dx ? maxX : point.dx;
+        minY = minY < point.dy ? minY : point.dy;
+        maxY = maxY > point.dy ? maxY : point.dy;
+        expect(point.dx, inInclusiveRange(0, size.width));
+        expect(point.dy, inInclusiveRange(0, size.height));
+      }
+    }
+    sampled.add(points);
+    bounds.add(Rect.fromLTRB(minX, minY, maxX, maxY));
+  }
+
+  // Both crescents have coincident bounding centers at the box center.
+  final center = Offset(size.width / 2, size.height / 2);
+  expect((bounds[0].center - bounds[1].center).distance, lessThan(0.1));
+  expect(bounds[0].center.dx, closeTo(center.dx, 0.1));
+  expect(bounds[0].center.dy, closeTo(center.dy, 0.1));
+  expect(bounds[0].width, closeTo(bounds[1].width, 0.1));
+  expect(bounds[0].height, closeTo(bounds[1].height, 0.1));
+  expect(bounds[0].width, lessThan(size.width));
+  expect(bounds[0].height, lessThan(size.height));
+
+  // Opposite diagonals: the top (or left on vertical strips) extremes lean to
+  // opposite sides.
+  Offset extreme(List<Offset> points, bool minX) => points.reduce(
+    (a, b) => minX ? (a.dx <= b.dx ? a : b) : (a.dy <= b.dy ? a : b),
+  );
+  final extreme0 = extreme(sampled[0], vertical);
+  final extreme1 = extreme(sampled[1], vertical);
+  final offset0 = vertical ? extreme0.dy - center.dy : extreme0.dx - center.dx;
+  final offset1 = vertical ? extreme1.dy - center.dy : extreme1.dx - center.dx;
+  expect(offset0.abs(), greaterThan(1.0));
+  expect(offset0 * offset1, lessThan(0));
+
+  // The strokes genuinely overlap/cross near the middle, not merely adjacent.
+  var overlapPoints = 0;
+  var sumX = 0.0;
+  var sumY = 0.0;
+  for (var x = 0.25; x < size.width; x += 0.25) {
+    for (var y = 0.25; y < size.height; y += 0.25) {
+      final point = Offset(x, y);
+      if (paths[0].contains(point) && paths[1].contains(point)) {
+        overlapPoints++;
+        sumX += x;
+        sumY += y;
+      }
+    }
+  }
+  expect(overlapPoints, greaterThan(10));
+  final overlapCenter = Offset(sumX / overlapPoints, sumY / overlapPoints);
+  expect((overlapCenter.dx - center.dx).abs(), lessThan(1.5));
+  expect((overlapCenter.dy - center.dy).abs(), lessThan(2.5));
+
+  expect(
+    painter.shouldRepaint(
+      TrayAppsDividerPainter(color: _accent.color, vertical: vertical),
+    ),
+    isFalse,
+  );
+  expect(
+    painter.shouldRepaint(
+      TrayAppsDividerPainter(
+        color: const Color(0xff000000),
+        vertical: vertical,
+      ),
+    ),
+    isTrue,
+  );
+  expect(
+    painter.shouldRepaint(
+      TrayAppsDividerPainter(color: _accent.color, vertical: !vertical),
+    ),
+    isTrue,
+  );
+}
+
 void main() {
   group('tray/app deduplication identities', () {
     test('keeps app names from the id, ignores unique and SNI bus names', () {
@@ -396,6 +498,33 @@ void main() {
       expect(segments.isRunning(_alacrittyPin), isTrue);
       expect(segments.runningWindows, [_firefoxWindow]);
     });
+
+    test('prefers an urgent window as the running-pin match', () {
+      const focused = WindowInfo(
+        id: 'w-focused',
+        title: 'Terminal',
+        appId: 'Alacritty',
+        workspaceId: '2',
+        workspaceName: '2',
+        focused: true,
+      );
+      const urgent = WindowInfo(
+        id: 'w-urgent',
+        title: 'htop',
+        appId: 'Alacritty',
+        workspaceId: '3',
+        workspaceName: '3',
+        urgent: true,
+      );
+      final segments = resolveAppsTraySegments(
+        trayItems: const [],
+        apps: const AppsState(pins: [_alacrittyPin], resolved: [_alacritty]),
+        windows: const WindowsState([focused, urgent]),
+        pinForWindow: pinFor,
+        desktopForWindow: desktopFor,
+      );
+      expect(segments.runningWindowFor(_alacrittyPin), urgent);
+    });
   });
 
   group('AppsTrayPill', () {
@@ -427,14 +556,21 @@ void main() {
         find.byKey(const ValueKey<String>('apps-pins-divider')),
         findsNothing,
       );
-      expect(tester.getSize(trayDivider), const Size(2, 22));
-      final box = tester.widget<Container>(trayDivider);
-      final decoration = box.decoration! as BoxDecoration;
-      expect(decoration.color, _accent.color);
-      expect(
-        decoration.borderRadius,
-        const BorderRadius.all(Radius.circular(1)),
+      _expectTwinCrescentDivider(tester, trayDivider, vertical: false);
+      final trayIndicator = find.byKey(
+        ValueKey<String>('tray-running-${_trayQbittorrent.id}'),
       );
+      expect(trayIndicator, findsOneWidget);
+      final trayCrescent = tester.widget<RunningCrescent>(trayIndicator);
+      expect(trayCrescent.color, _accent.color);
+      expect(trayCrescent.side, RunningCrescentSide.top);
+      final windowIndicator = find.byKey(
+        const ValueKey<String>('apps-window-running-w-ff'),
+      );
+      expect(windowIndicator, findsOneWidget);
+      final windowCrescent = tester.widget<RunningCrescent>(windowIndicator);
+      expect(windowCrescent.color, _accent.color);
+      expect(windowCrescent.side, RunningCrescentSide.right);
       expect(
         tester.getCenter(tray).dx,
         lessThan(tester.getCenter(trayDivider).dx),
@@ -559,14 +695,7 @@ void main() {
         find.byKey(const ValueKey<String>('apps-pins-divider')),
         findsNothing,
       );
-      expect(tester.getSize(trayDivider), const Size(22, 2));
-      final box = tester.widget<Container>(trayDivider);
-      final decoration = box.decoration! as BoxDecoration;
-      expect(decoration.color, _accent.color);
-      expect(
-        decoration.borderRadius,
-        const BorderRadius.all(Radius.circular(1)),
-      );
+      _expectTwinCrescentDivider(tester, trayDivider, vertical: true);
       expect(
         tester.getCenter(tray).dy,
         lessThan(tester.getCenter(trayDivider).dy),
@@ -748,6 +877,112 @@ void main() {
         find.byKey(const ValueKey<String>('apps-pins-divider')),
         findsNothing,
       );
+    });
+
+    testWidgets('merged tray and app cells hover-scale without layout shift', (
+      tester,
+    ) async {
+      final apps = const AppsState(
+        pins: [_alacrittyPin],
+        resolved: [_alacritty],
+      );
+      await _pumpMerged(
+        tester,
+        apps: apps,
+        windows: const WindowsState([_firefoxWindow]),
+        trayItems: const [_trayQbittorrent],
+        catalog: const [_alacritty, _firefox, _qbittorrent],
+      );
+
+      final tray = find.byKey(_trayQbittorrentKey);
+      final pin = find.byKey(_alacrittyPinKey);
+      final window = find.byKey(_firefoxWindowKey);
+      final card = find.byType(SystemBarCard);
+      final trayRect = tester.getRect(tray);
+      final pinRect = tester.getRect(pin);
+      final windowRect = tester.getRect(window);
+      final cardRect = tester.getRect(card);
+      final trayHover = find.byKey(
+        ValueKey<String>('tray-hover-${_trayQbittorrent.id}'),
+      );
+      final windowHover = find.byKey(
+        const ValueKey<String>('apps-window-hover-w-ff'),
+      );
+      final pinHover = find.byKey(
+        const ValueKey<String>('apps-pin-hover-Alacritty.desktop'),
+      );
+      double scaleOf(Finder overlay) => tester
+          .widget<ScaleTransition>(
+            find
+                .ancestor(of: overlay, matching: find.byType(ScaleTransition))
+                .first,
+          )
+          .scale
+          .value;
+
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(gesture.removePointer);
+      await gesture.addPointer(location: Offset.zero);
+
+      await gesture.moveTo(tester.getCenter(tray));
+      await tester.pump();
+      await tester.pump();
+      expect(trayHover, findsOneWidget);
+      expect(windowHover, findsNothing);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(scaleOf(trayHover), closeTo(2.0, 0.01));
+      final cardRender = tester.renderObject(card);
+      bool underCard(Finder overlay) {
+        RenderObject? ancestor = tester.renderObject(overlay).parent;
+        while (ancestor != null) {
+          if (ancestor == cardRender) {
+            return true;
+          }
+          ancestor = ancestor.parent;
+        }
+        return false;
+      }
+
+      expect(underCard(trayHover), isFalse);
+      expect(tester.getRect(tray), trayRect);
+      expect(tester.getRect(pin), pinRect);
+      expect(tester.getRect(window), windowRect);
+      expect(tester.getRect(find.byType(SystemBarCard)), cardRect);
+
+      await gesture.moveTo(tester.getCenter(pin));
+      await tester.pump();
+      await tester.pump();
+      expect(pinHover, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(scaleOf(pinHover), closeTo(2.0, 0.01));
+      expect(underCard(pinHover), isFalse);
+      expect(tester.getRect(tray), trayRect);
+      expect(tester.getRect(pin), pinRect);
+      expect(tester.getRect(window), windowRect);
+
+      await gesture.moveTo(tester.getCenter(window));
+      await tester.pump();
+      await tester.pump();
+      expect(windowHover, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(scaleOf(windowHover), closeTo(2.0, 0.01));
+      await tester.pump();
+      expect(trayHover, findsNothing);
+      expect(pinHover, findsNothing);
+      for (final finder in [tray, pin, window]) {
+        expect(tester.getSize(finder), const Size(22, 22));
+      }
+      expect(tester.getRect(tray), trayRect);
+      expect(tester.getRect(pin), pinRect);
+      expect(tester.getRect(window), windowRect);
+      expect(tester.getRect(find.byType(SystemBarCard)), cardRect);
+
+      await gesture.moveTo(Offset.zero);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
+      expect(windowHover, findsNothing);
+      expect(tester.getRect(find.byType(SystemBarCard)), cardRect);
     });
 
     testWidgets('preserves tray and apps interactions and keys', (
@@ -976,7 +1211,11 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       expect(find.byType(AppsTrayPill), findsOneWidget);
-      expect(tester.getSize(find.byKey(appsTrayDividerKey)), const Size(22, 2));
+      _expectTwinCrescentDivider(
+        tester,
+        find.byKey(appsTrayDividerKey),
+        vertical: true,
+      );
       expect(
         find.byKey(const ValueKey<String>('apps-pins-divider')),
         findsNothing,

@@ -67,6 +67,7 @@ class _FakeNiriServer {
       'pid': 101,
       'workspace_id': 1,
       'is_focused': true,
+      'is_urgent': false,
     },
     {
       'id': 11,
@@ -75,6 +76,7 @@ class _FakeNiriServer {
       'pid': 102,
       'workspace_id': 2,
       'is_focused': false,
+      'is_urgent': true,
     },
   ];
 
@@ -330,8 +332,10 @@ void main() {
     expect(windows.single[0].output, 'eDP-1');
     expect(windows.single[0].pid, 101);
     expect(windows.single[0].focused, isTrue);
+    expect(windows.single[0].urgent, isFalse);
     expect(windows.single[1].workspaceId, '2');
     expect(windows.single[1].output, 'HDMI-A-1');
+    expect(windows.single[1].urgent, isTrue);
 
     await sub.cancel();
     await backend.dispose();
@@ -357,6 +361,7 @@ void main() {
           'pid': 103,
           'workspace_id': 2,
           'is_focused': false,
+          'is_urgent': true,
         },
       },
     });
@@ -364,6 +369,7 @@ void main() {
     expect(windows[1], hasLength(3));
     expect(windows[1][2].id, '12');
     expect(windows[1][2].workspaceName, '2');
+    expect(windows[1][2].urgent, isTrue);
 
     await server.sendEvent({
       'WindowFocusChanged': {'id': 12},

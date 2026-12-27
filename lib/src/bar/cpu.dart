@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:trickster/src/bar/meter.dart';
+import 'package:trickster/src/bar/metric_icons.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/config/settings.dart';
@@ -54,12 +55,16 @@ class CpuPill extends StatelessWidget {
       warnColor: warnColor,
       criticalColor: criticalColor,
     );
-    final label = switch (captionSource) {
-      MeterCaptionSource.device when name != null && name.isNotEmpty => name,
-      MeterCaptionSource.custom when captionPrefix?.isNotEmpty ?? false =>
-        captionPrefix!,
-      _ => context.l10n.metricCpu,
-    };
+    final deviceLabel = captionSource == MeterCaptionSource.device
+        ? name
+        : null;
+    final customLabel = captionSource == MeterCaptionSource.custom
+        ? captionPrefix
+        : null;
+    final explicitLabel =
+        (deviceLabel != null && deviceLabel.isNotEmpty ? deviceLabel : null) ??
+        (customLabel != null && customLabel.isNotEmpty ? customLabel : null);
+    final label = explicitLabel ?? context.l10n.metricCpu;
     final load = showLoadAverage ? sample.loadAverage : null;
     final loadDetail = load == null
         ? ''
@@ -73,6 +78,8 @@ class CpuPill extends StatelessWidget {
         child: LoadMeter(
           accent: accent,
           label: label,
+          icon: metricModuleIcon('cpu'),
+          showLabel: explicitLabel != null,
           current: current,
           history: sample.history,
           capacity: CpuSample.capacity,

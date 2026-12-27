@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/src/bar/battery.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/locale.dart';
@@ -36,16 +37,15 @@ Future<void> _pump(
 }
 
 void main() {
-  testWidgets('charging draws the bolt inside the gauge cell', (tester) async {
+  testWidgets('charging paints the charging battery glyph', (tester) async {
     await _pump(tester, const BatteryStatus(capacity: 87, charging: true));
-    expect(find.byKey(BatteryPill.gaugeKey), paints..path());
+    expect(find.byIcon(LucideIcons.batteryCharging), findsOneWidget);
   });
 
-  testWidgets('discharging leaves the gauge cell without a bolt', (
-    tester,
-  ) async {
+  testWidgets('discharging paints the battery glyph', (tester) async {
     await _pump(tester, const BatteryStatus(capacity: 87));
-    expect(find.byKey(BatteryPill.gaugeKey), isNot(paints..path()));
+    expect(find.byIcon(LucideIcons.battery), findsOneWidget);
+    expect(find.byIcon(LucideIcons.batteryCharging), findsNothing);
   });
 
   testWidgets('card announces charge state and capacity', (tester) async {
@@ -132,14 +132,17 @@ void main() {
     );
     final text = tester.widget<Text>(find.text('8%'));
     expect(text.style?.color, ShellTelemetryColors.danger);
+    expect(find.byIcon(LucideIcons.batteryWarning), findsOneWidget);
 
     await _pump(tester, const BatteryStatus(capacity: 15));
     final warned = tester.widget<Text>(find.text('15%'));
     expect(warned.style?.color, ShellTelemetryColors.warning);
+    expect(find.byIcon(LucideIcons.batteryLow), findsOneWidget);
 
     await _pump(tester, const BatteryStatus(capacity: 15, charging: true));
     final charging = tester.widget<Text>(find.text('15%'));
     expect(charging.style?.color, ShellText.systemBarValue.color);
+    expect(find.byIcon(LucideIcons.batteryCharging), findsOneWidget);
   });
 
   testWidgets('tapping the card fires the action', (tester) async {

@@ -1559,6 +1559,29 @@ class AppsOptions extends Equatable {
   }
 }
 
+/// One station rendered on the strip: either a single module or an active
+/// module group painted in one shared pill. [position] is the station's slot
+/// in strip order (for a group, its earliest enabled member in
+/// [BarSettings.modules]). [zone] is the module's zone, or for a group the
+/// zone of its first enabled member in stored group order.
+class ModuleStation extends Equatable {
+  const ModuleStation({
+    required this.modules,
+    required this.zone,
+    required this.position,
+  });
+
+  final List<String> modules;
+  final ModuleZone zone;
+  final int position;
+
+  bool get isGroup => modules.length > 1;
+  String get module => modules.first;
+
+  @override
+  List<Object?> get props => [...modules, zone, position];
+}
+
 /// The versioned settings document. The retired `workspaces` counts,
 /// per-output overrides, and display order are ignored on decode: workspace
 /// placement belongs to the compositor.
@@ -1589,6 +1612,7 @@ class BarSettings extends Equatable {
     this.accent,
     this.modules = knownModules,
     this.modulePlacement = const {},
+    this.moduleGroups = const [],
     this.locale,
     this.accentSource = AccentSource.custom,
     this.accentWallpaperPick,
@@ -1619,6 +1643,14 @@ class BarSettings extends Equatable {
   /// Explicit zone per module; absent names fall back to
   /// [defaultModuleZone].
   final Map<String, ModuleZone> modulePlacement;
+
+  /// Groups of known modules that share one pill, in stored member order.
+  /// Each module belongs to at most one group and every group has at least
+  /// two members after normalization. A group's placement is the zone of its
+  /// first enabled member and its station sits at the earliest enabled member
+  /// in [modules]. Members that are disabled are omitted; a group with fewer
+  /// than two enabled members renders as ordinary ungrouped modules.
+  final List<List<String>> moduleGroups;
   final String? locale;
   final AccentSource accentSource;
 
@@ -1664,6 +1696,7 @@ class BarSettings extends Equatable {
     ...modulePlacement.entries.map(
       (entry) => Object.hash(entry.key, entry.value),
     ),
+    ...moduleGroups.map(Object.hashAll),
     appearance,
     workspaces,
     apps,
@@ -1686,6 +1719,84 @@ class BarSettings extends Equatable {
   /// The zone [module] renders in: the explicit placement or the default.
   ModuleZone zoneFor(String module) =>
       modulePlacement[module] ?? defaultModuleZone(module);
+
+  /// Active groups (at least two enabled members) with only enabled members,
+  /// in stored member order.
+  List<List<String>> get enabledModuleGroups {
+    final enabled = renderableModules(modules).toSet();
+    final claimed = <String>{};
+    final groups = <List<String>>[];
+    for (final group in moduleGroups) {
+      final members = <String>[];
+      final seen = <String>{};
+      for (final module in group) {
+        if (enabled.contains(module) &&
+            !claimed.contains(module) &&
+            seen.add(module)) {
+          members.add(module);
+        }
+      }
+      if (members.length >= 2) {
+        claimed.addAll(members);
+        groups.add(List<String>.unmodifiable(members));
+      }
+    }
+    return List<List<String>>.unmodifiable(groups);
+  }
+
+  /// The strip's render stations in configured order: ordinary modules plus
+  /// one station per active group. A group renders in the zone of its first
+  /// enabled member and takes the slot of its earliest enabled member in
+  /// [modules]; its members render in stored group order.
+  List<ModuleStation> get moduleStations {
+    final ordered = List<String>.unmodifiable(renderableModules(modules));
+    final enabled = ordered.toSet();
+    final claimed = <String>{};
+    final groupFor = <String, List<String>>{};
+    for (final raw in moduleGroups) {
+      final members = <String>[];
+      final seen = <String>{};
+      for (final module in raw) {
+        if (enabled.contains(module) &&
+            !claimed.contains(module) &&
+            seen.add(module)) {
+          members.add(module);
+        }
+      }
+      if (members.length < 2) {
+        continue;
+      }
+      final group = List<String>.unmodifiable(members);
+      claimed.addAll(group);
+      for (final module in group) {
+        groupFor[module] = group;
+      }
+    }
+    final emitted = <List<String>>{};
+    final stations = <ModuleStation>[];
+    for (var index = 0; index < ordered.length; index += 1) {
+      final module = ordered[index];
+      final group = groupFor[module];
+      if (group == null) {
+        stations.add(
+          ModuleStation(
+            modules: List<String>.unmodifiable([module]),
+            zone: zoneFor(module),
+            position: index,
+          ),
+        );
+      } else if (emitted.add(group)) {
+        stations.add(
+          ModuleStation(
+            modules: group,
+            zone: zoneFor(group.first),
+            position: index,
+          ),
+        );
+      }
+    }
+    return List<ModuleStation>.unmodifiable(stations);
+  }
 
   /// The accent source [output] resolves: its override, else the global key.
   AccentSource accentSourceFor(String? output) =>
@@ -1717,6 +1828,10 @@ class BarSettings extends Equatable {
         for (final entry in modulePlacement.entries)
           entry.key: entry.value.wire,
       },
+    if (moduleGroups.isNotEmpty)
+      'module_groups': [
+        for (final group in _canonicalModuleGroups(moduleGroups)) group,
+      ],
     if (locale != null) 'locale': locale,
     'accent_source': accentSource.wire,
     if (accentWallpaperPick != null)
@@ -1760,6 +1875,7 @@ class BarSettings extends Equatable {
       apps: apps,
       modules: modules,
       modulePlacement: modulePlacement,
+      moduleGroups: moduleGroups,
       cpu: cpu,
       ram: ram,
       temperature: temperature,
@@ -1789,6 +1905,7 @@ class BarSettings extends Equatable {
       apps: apps,
       modules: modules,
       modulePlacement: modulePlacement,
+      moduleGroups: moduleGroups,
       cpu: cpu,
       ram: ram,
       temperature: temperature,
@@ -1818,6 +1935,7 @@ class BarSettings extends Equatable {
       apps: apps,
       modules: modules,
       modulePlacement: modulePlacement,
+      moduleGroups: moduleGroups,
       cpu: cpu,
       ram: ram,
       temperature: temperature,
@@ -1837,6 +1955,7 @@ class BarSettings extends Equatable {
     Color? accent,
     List<String>? modules,
     Map<String, ModuleZone>? modulePlacement,
+    List<List<String>>? moduleGroups,
     CpuOptions? cpu,
     RamOptions? ram,
     TemperatureOptions? temperature,
@@ -1869,6 +1988,7 @@ class BarSettings extends Equatable {
       apps: apps ?? this.apps,
       modules: modules ?? this.modules,
       modulePlacement: modulePlacement ?? this.modulePlacement,
+      moduleGroups: moduleGroups ?? this.moduleGroups,
       cpu: cpu ?? this.cpu,
       ram: ram ?? this.ram,
       temperature: temperature ?? this.temperature,
@@ -1916,6 +2036,7 @@ class BarSettings extends Equatable {
       accentWallpaperPick: _accentPick(decoded['accent_wallpaper_pick']),
       modules: modules,
       modulePlacement: _modulePlacement(decoded['module_placement']),
+      moduleGroups: _moduleGroups(decoded['module_groups']),
       displayAppearance: _displayAppearance(decoded['display_appearance']),
       appearance: AppearanceOptions.fromJson(decoded['appearance']),
       workspaces: WorkspaceOptions.fromJson(decoded['workspaces']),
@@ -1984,6 +2105,69 @@ class BarSettings extends Equatable {
         yield module;
       }
     }
+  }
+
+  /// Parses and normalizes `module_groups`: a list of module-name lists.
+  /// Shapes are strict (non-list container/entry and non-string members
+  /// throw). Unknown module names throw; duplicates and a module repeated in
+  /// a later group collapse to their first occurrence; groups left with
+  /// fewer than two members are dropped. Group and member order are kept.
+  static List<List<String>> _moduleGroups(Object? value) {
+    if (value == null) {
+      return const <List<String>>[];
+    }
+    if (value is! List) {
+      throw const FormatException(
+        'settings.module_groups must be a list of module lists',
+      );
+    }
+    final parsed = <List<String>>[];
+    for (var i = 0; i < value.length; i += 1) {
+      final raw = value[i];
+      if (raw is! List) {
+        throw FormatException(
+          'settings.module_groups[$i] must be a list of module names',
+        );
+      }
+      final group = <String>[];
+      for (var j = 0; j < raw.length; j += 1) {
+        final module = raw[j];
+        if (module is! String) {
+          throw FormatException(
+            'settings.module_groups[$i][$j] must be a string',
+          );
+        }
+        if (!_knownModuleSet.contains(module)) {
+          throw FormatException(
+            'settings.module_groups[$i][$j] must be a known module: $module',
+          );
+        }
+        group.add(module);
+      }
+      parsed.add(group);
+    }
+    return _canonicalModuleGroups(parsed);
+  }
+
+  static List<List<String>> _canonicalModuleGroups(List<List<String>> groups) {
+    final claimed = <String>{};
+    final canonical = <List<String>>[];
+    for (final group in groups) {
+      final members = <String>[];
+      final seen = <String>{};
+      for (final module in group) {
+        if (_knownModuleSet.contains(module) &&
+            !claimed.contains(module) &&
+            seen.add(module)) {
+          members.add(module);
+        }
+      }
+      if (members.length >= 2) {
+        claimed.addAll(members);
+        canonical.add(List<String>.unmodifiable(members));
+      }
+    }
+    return List<List<String>>.unmodifiable(canonical);
   }
 
   static Map<String, ModuleZone> _modulePlacement(Object? value) {

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'package:trickster/src/bar/metric_icons.dart';
 import 'package:trickster/src/bar/stable_width.dart';
 import 'package:trickster/src/theme/accent.dart';
 import 'package:trickster/src/theme/motion.dart';
@@ -21,6 +22,8 @@ class LoadMeter extends StatelessWidget {
     this.readingText,
     this.readingUnit = '%',
     this.stacked = false,
+    this.icon,
+    this.showLabel = true,
     super.key,
   });
 
@@ -31,6 +34,15 @@ class LoadMeter extends StatelessWidget {
   final double? current;
   final List<double> history;
   final int capacity;
+
+  /// The metric's Lucide glyph painted in the caption slot. When null the
+  /// meter falls back to the text caption alone.
+  final IconData? icon;
+
+  /// Whether the readable [label] paints beside [icon]. Generic captions
+  /// hide it so the glyph carries the identity; configured device and custom
+  /// captions keep their text. Semantics always retain [label].
+  final bool showLabel;
 
   /// Overrides the percent text color when a threshold is crossed.
   final Color? valueColor;
@@ -57,6 +69,13 @@ class LoadMeter extends StatelessWidget {
     final text = readingText ?? '$percent';
     final unit = readingUnit;
     final captionColor = accent.captionColor();
+    final captionStyle = ShellText.systemBarCaption.copyWith(
+      color: captionColor,
+    );
+    final glyph = icon;
+    final glyphWidget = glyph == null
+        ? null
+        : metricGlyph(glyph, color: captionColor);
     final valueStyle = withTabularFigures(
       ShellText.systemBarValue.copyWith(color: valueColor),
     );
@@ -78,15 +97,33 @@ class LoadMeter extends StatelessWidget {
                 Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      label,
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      style: ShellText.systemBarCaption.copyWith(
-                        color: captionColor,
+                    if (glyphWidget != null && showLabel)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          glyphWidget,
+                          const SizedBox(width: metricIconGap),
+                          Flexible(
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                              style: captionStyle,
+                            ),
+                          ),
+                        ],
+                      )
+                    else if (glyphWidget != null)
+                      glyphWidget
+                    else
+                      Text(
+                        label,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: captionStyle,
                       ),
-                    ),
                     SizedBox(
                       width: readingWidth,
                       child: Text(
@@ -104,17 +141,20 @@ class LoadMeter extends StatelessWidget {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Flexible(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
-                        style: ShellText.systemBarCaption.copyWith(
-                          color: captionColor,
+                    if (glyphWidget != null) ...[
+                      glyphWidget,
+                      if (showLabel) const SizedBox(width: metricIconGap),
+                    ],
+                    if (showLabel)
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: captionStyle,
                         ),
                       ),
-                    ),
                     const SizedBox(width: 4),
                     // Flexible so a strip narrower than the reserve can
                     // shrink the cell instead of overflowing it.
@@ -159,19 +199,24 @@ class LoadMeter extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Flexible(
-              child: AnimatedDefaultTextStyle(
-                duration: Motion.duration(context, Motion.wallpaperReveal),
-                curve: Motion.standard,
-                style: ShellText.systemBarCaption.copyWith(color: captionColor),
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
+            if (glyphWidget != null) ...[
+              glyphWidget,
+              if (showLabel) const SizedBox(width: metricIconGap),
+            ],
+            if (showLabel)
+              Flexible(
+                child: AnimatedDefaultTextStyle(
+                  duration: Motion.duration(context, Motion.wallpaperReveal),
+                  curve: Motion.standard,
+                  style: captionStyle,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
-            ),
             if (sparkline) ...[
               const SizedBox(width: 6),
               RepaintBoundary(

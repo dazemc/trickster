@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/src/bar/meter.dart';
+import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/bar/vram.dart';
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/locale.dart';
@@ -63,11 +65,18 @@ Future<void> _pump(
 }
 
 void main() {
-  testWidgets('vram pill shows VRAM and the memory percentage', (tester) async {
+  testWidgets('vram pill shows the VRAM glyph and the memory percentage', (
+    tester,
+  ) async {
     await _pump(tester, _load);
-    expect(find.text('VRAM'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.microchip), findsOneWidget);
+    expect(find.text('VRAM'), findsNothing);
     expect(find.text('50%', findRichText: true), findsOneWidget);
     expect(find.byKey(LoadMeter.sparklineKey), paints..path());
+    expect(
+      tester.widget<PillTooltip>(find.byType(PillTooltip)).label,
+      startsWith('VRAM 50%'),
+    );
   });
 
   testWidgets('a GPU without memory renders nothing', (tester) async {
@@ -76,17 +85,24 @@ void main() {
     expect(find.textContaining('0%'), findsNothing);
   });
 
-  testWidgets('multiple GPUs suffix the generic caption', (tester) async {
+  testWidgets('multiple GPUs suffix the generic caption in the tooltip', (
+    tester,
+  ) async {
     await _pump(tester, _load, index: 1, count: 2);
-    expect(find.text('VRAM1'), findsOneWidget);
+    expect(find.text('VRAM1'), findsNothing);
     expect(find.text('VRAM'), findsNothing);
+    expect(
+      tester.widget<PillTooltip>(find.byType(PillTooltip)).label,
+      startsWith('VRAM1 50%'),
+    );
   });
 
-  testWidgets('device and custom captions replace the generic tag', (
+  testWidgets('device and custom captions sit beside the generic glyph', (
     tester,
   ) async {
     await _pump(tester, _load, captionSource: MeterCaptionSource.device);
     expect(find.text('AMD Radeon RX 7900'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.microchip), findsOneWidget);
     expect(find.text('VRAM'), findsNothing);
 
     await _pump(
@@ -96,6 +112,7 @@ void main() {
       captionPrefix: 'GVRAM',
     );
     expect(find.text('GVRAM'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.microchip), findsOneWidget);
     expect(find.text('VRAM'), findsNothing);
   });
 
@@ -144,7 +161,8 @@ void main() {
     expect(find.byKey(LoadMeter.sparklineKey), findsNothing);
 
     await _pump(tester, _load, vertical: true);
-    expect(find.text('VRAM'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.microchip), findsOneWidget);
+    expect(find.text('VRAM'), findsNothing);
     expect(find.text('50%'), findsOneWidget);
     expect(find.byKey(LoadMeter.sparklineKey), findsOneWidget);
   });

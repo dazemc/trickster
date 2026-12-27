@@ -93,6 +93,7 @@ class WindowInfo extends Equatable {
     this.output = '',
     this.pid,
     this.focused = false,
+    this.urgent = false,
   });
 
   final String id;
@@ -111,6 +112,9 @@ class WindowInfo extends Equatable {
   final int? pid;
   final bool focused;
 
+  /// Whether the compositor marks this window as demanding attention.
+  final bool urgent;
+
   @override
   List<Object?> get props => [
     id,
@@ -121,6 +125,7 @@ class WindowInfo extends Equatable {
     output,
     pid,
     focused,
+    urgent,
   ];
 
   Map<String, Object?> toJson() => {
@@ -132,6 +137,7 @@ class WindowInfo extends Equatable {
     'output': output,
     'pid': pid,
     'focused': focused,
+    'urgent': urgent,
   };
 
   static WindowInfo fromJson(Map<String, dynamic> json) {
@@ -145,6 +151,7 @@ class WindowInfo extends Equatable {
       output: '${json['output'] ?? ''}',
       pid: pid is num ? pid.toInt() : null,
       focused: (json['focused'] as bool?) ?? false,
+      urgent: (json['urgent'] as bool?) ?? false,
     );
   }
 }
@@ -561,6 +568,7 @@ class HyprlandWorkspaces extends WorkspaceBackend {
               output: monitorId is int ? monitorNames[monitorId] ?? '' : '',
               pid: pid is int ? pid : null,
               focused: client['focusHistoryID'] == 0,
+              urgent: client['urgent'] == true,
             ),
           );
         }
@@ -1228,6 +1236,7 @@ class SwayWorkspaces extends WorkspaceBackend {
           output: nextOutput,
           pid: pid is int ? pid : null,
           focused: node['focused'] == true,
+          urgent: node['urgent'] == true,
         ),
       );
     }
@@ -1638,6 +1647,7 @@ class NiriWorkspaces extends WorkspaceBackend {
           output: workspace?.output ?? '',
           pid: pid is int ? pid : null,
           focused: entry['is_focused'] == true,
+          urgent: entry['is_urgent'] == true || entry['urgent'] == true,
         ),
       );
     }

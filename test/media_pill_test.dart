@@ -213,6 +213,7 @@ void main() {
     await _pump(tester, _state(), service, mode: MediaMode.compact);
     expect(find.text('Test Song'), findsNothing);
     expect(find.byKey(MediaPill.equalizerKey), findsNothing);
+    expect(find.byIcon(LucideIcons.music), findsOneWidget);
     expect(find.bySemanticsLabel('Next track'), findsOneWidget);
   });
 

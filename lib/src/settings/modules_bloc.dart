@@ -87,6 +87,39 @@ class ModulesOptionsClosed extends ModulesEvent {
   const ModulesOptionsClosed();
 }
 
+/// Joins [other]'s group with [module]'s group: creates a group when both
+/// are ungrouped, adds one to the other's group, or merges two groups.
+class ModulesGroupJoined extends ModulesEvent {
+  const ModulesGroupJoined({required this.module, required this.other});
+
+  final String module;
+  final String other;
+
+  @override
+  List<Object?> get props => [module, other];
+}
+
+/// Removes [member] from its group; a group left with fewer than two members
+/// dissolves.
+class ModulesGroupMemberRemoved extends ModulesEvent {
+  const ModulesGroupMemberRemoved({required this.member});
+
+  final String member;
+
+  @override
+  List<Object?> get props => [member];
+}
+
+/// Removes every group containing [module], leaving its modules ungrouped.
+class ModulesGroupUngrouped extends ModulesEvent {
+  const ModulesGroupUngrouped({required this.module});
+
+  final String module;
+
+  @override
+  List<Object?> get props => [module];
+}
+
 /// Asks the injected async loader for the bar's live availability.
 class ModulesAvailabilityRequested extends ModulesEvent {
   const ModulesAvailabilityRequested();
@@ -333,6 +366,9 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
     on<ModulesToggled>(_onToggled);
     on<ModulesOptionsToggled>(_onOptionsToggled);
     on<ModulesOptionsClosed>(_onOptionsClosed);
+    on<ModulesGroupJoined>(_onGroupJoined);
+    on<ModulesGroupMemberRemoved>(_onGroupMemberRemoved);
+    on<ModulesGroupUngrouped>(_onGroupUngrouped);
     on<ModulesAvailabilityRequested>(_onAvailabilityRequested);
     on<ModulesAvailabilityLoaded>(_onAvailabilityLoaded);
     on<ModulesMovedWithinZone>(_onMovedWithinZone);
@@ -529,6 +565,101 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
       return;
     }
     emit(state.copyWith(optionsModule: null));
+  }
+
+  void _onGroupJoined(ModulesGroupJoined event, Emitter<ModulesState> emit) {
+    if (event.module == event.other) {
+      return;
+    }
+    _apply((settings) {
+      if (!settings.includes(event.module) || !settings.includes(event.other)) {
+        return settings;
+      }
+      final groups = [
+        for (final group in settings.moduleGroups) List<String>.of(group),
+      ];
+      int indexOf(String module) =>
+          groups.indexWhere((group) => group.contains(module));
+      final first = indexOf(event.module);
+      final second = indexOf(event.other);
+      if (first >= 0 && first == second) {
+        return settings;
+      }
+      if (first < 0 && second < 0) {
+        groups.add(<String>[event.module, event.other]);
+      } else if (first >= 0 && second < 0) {
+        groups[first].add(event.other);
+      } else if (first < 0 && second >= 0) {
+        groups[second].add(event.module);
+      } else {
+        for (final module in groups[second]) {
+          if (!groups[first].contains(module)) {
+            groups[first].add(module);
+          }
+        }
+        groups.removeAt(second);
+      }
+      return settings.copyWith(moduleGroups: _normalizeGroups(groups));
+    });
+  }
+
+  void _onGroupMemberRemoved(
+    ModulesGroupMemberRemoved event,
+    Emitter<ModulesState> emit,
+  ) {
+    _apply((settings) {
+      final groups = [
+        for (final group in settings.moduleGroups) List<String>.of(group),
+      ];
+      final index = groups.indexWhere((group) => group.contains(event.member));
+      if (index < 0) {
+        return settings;
+      }
+      groups[index].remove(event.member);
+      return settings.copyWith(moduleGroups: _normalizeGroups(groups));
+    });
+  }
+
+  void _onGroupUngrouped(
+    ModulesGroupUngrouped event,
+    Emitter<ModulesState> emit,
+  ) {
+    _apply((settings) {
+      final groups = <List<String>>[];
+      var changed = false;
+      for (final group in settings.moduleGroups) {
+        if (group.contains(event.module)) {
+          changed = true;
+          continue;
+        }
+        groups.add(List<String>.of(group));
+      }
+      if (!changed) {
+        return settings;
+      }
+      return settings.copyWith(moduleGroups: groups);
+    });
+  }
+
+  static List<List<String>> _normalizeGroups(List<List<String>> groups) {
+    final claimed = <String>{};
+    final normalized = <List<String>>[];
+    for (final group in groups) {
+      final members = <String>[];
+      final seen = <String>{};
+      for (final module in group) {
+        if (BarSettings.knownModules.contains(module) &&
+            !claimed.contains(module) &&
+            seen.add(module)) {
+          members.add(module);
+        }
+      }
+      if (members.length >= 2) {
+        claimed.addAll(members);
+        normalized.add(List<String>.unmodifiable(members));
+      }
+    }
+    return List<List<String>>.unmodifiable(normalized);
   }
 
   Future<void> _onAvailabilityRequested(
@@ -780,6 +911,7 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
       _document.copyWith(
         modules: BarSettings.knownModules,
         modulePlacement: const <String, ModuleZone>{},
+        moduleGroups: const <List<String>>[],
       ),
       emit,
     );
@@ -787,6 +919,7 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
       (settings) => settings.copyWith(
         modules: BarSettings.knownModules,
         modulePlacement: const <String, ModuleZone>{},
+        moduleGroups: const <List<String>>[],
       ),
     );
   }

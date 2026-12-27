@@ -5,7 +5,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:trickster/src/bar/flow.dart';
+import 'package:trickster/src/bar/hover_icon_overlay.dart';
 import 'package:trickster/src/bar/pill.dart';
+import 'package:trickster/src/bar/running_crescent.dart';
 import 'package:trickster/src/layout/shell_keys.dart';
 import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/locale.dart';
@@ -42,25 +44,29 @@ class TrayPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SystemBarCard(
-      accent: accent,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: BarFlow(
-        horizontal: !vertical,
-        alignment: MainAxisAlignment.start,
-        spacing: 2,
-        // The tray wraps inside its pill; items keep their natural size.
-        children: [
-          for (final item in items)
-            TrayItemButton(
-              key: ValueKey<String>('tray-item-${item.id}'),
-              accent: accent,
-              item: item,
-              onActivate: onActivate,
-              side: side,
-              thickness: thickness,
-            ),
-        ],
+    return Overlay.wrap(
+      clipBehavior: Clip.none,
+      alwaysSizeToContent: true,
+      child: SystemBarCard(
+        accent: accent,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: BarFlow(
+          horizontal: !vertical,
+          alignment: MainAxisAlignment.start,
+          spacing: 2,
+          // The tray wraps inside its pill; items keep their natural size.
+          children: [
+            for (final item in items)
+              TrayItemButton(
+                key: ValueKey<String>('tray-item-${item.id}'),
+                accent: accent,
+                item: item,
+                onActivate: onActivate,
+                side: side,
+                thickness: thickness,
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -78,7 +84,12 @@ class TrayItemButton extends StatefulWidget {
   });
 
   static const double hitExtent = 22;
-  static const double iconExtent = 18;
+
+  /// Matches the apps segment's 10 px icon extent: a 10 px icon in the 22 px cell keeps a
+  /// ~2 logical px gap to the top crescent's inner circle (11 px would leave
+  /// ~1.3 px, 12 px only ~0.6 px at the top corners).
+  static const double iconExtent = 10;
+  static const double attentionDotExtent = 4;
 
   final WallpaperAccent accent;
   final SystemTrayItem item;
@@ -93,20 +104,66 @@ class TrayItemButton extends StatefulWidget {
   State<TrayItemButton> createState() => _TrayItemButtonState();
 }
 
-class _TrayItemButtonState extends State<TrayItemButton> {
+class _TrayItemButtonState extends State<TrayItemButton>
+    with SingleTickerProviderStateMixin {
   Offset? _primaryPosition;
   var _focused = false;
+  var _hovered = false;
+  var _disableAnimations = false;
+  var _attentionInitialized = false;
   OverlayTooltipBloc? _tooltip;
   Timer? _tooltipTimer;
+  late final AnimationController _pendulum;
+
+  @override
+  void initState() {
+    super.initState();
+    _pendulum = AnimationController(
+      vsync: this,
+      duration: RunningCrescentPendulum.period,
+    );
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _tooltip = context.read<OverlayTooltipBloc>();
+    final disabled = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (disabled != _disableAnimations) {
+      _disableAnimations = disabled;
+      _syncAttention();
+    }
+    if (!_attentionInitialized) {
+      _attentionInitialized = true;
+      _syncAttention();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant TrayItemButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.status != widget.item.status) {
+      _syncAttention();
+    }
+  }
+
+  void _syncAttention() {
+    final attention = widget.item.status == SystemTrayStatus.needsAttention;
+    if (attention && !_disableAnimations) {
+      if (!_pendulum.isAnimating) {
+        _pendulum.duration = RunningCrescentPendulum.period;
+        _pendulum.value = 0;
+        _pendulum.repeat();
+      }
+    } else if (_pendulum.isAnimating) {
+      _pendulum.stop();
+      _pendulum.reset();
+    }
   }
 
   @override
   void dispose() {
+    _pendulum.dispose();
     _tooltipTimer?.cancel();
     _tooltip?.add(OverlayTooltipDismissed(itemId: widget.item.id));
     super.dispose();
@@ -122,6 +179,9 @@ class _TrayItemButtonState extends State<TrayItemButton> {
   }
 
   void _handleEnter(PointerEnterEvent event) {
+    if (!_hovered) {
+      setState(() => _hovered = true);
+    }
     final tooltip = _tooltip;
     if (tooltip == null) {
       return;
@@ -147,6 +207,9 @@ class _TrayItemButtonState extends State<TrayItemButton> {
   }
 
   void _handleExit(PointerExitEvent event) {
+    if (_hovered) {
+      setState(() => _hovered = false);
+    }
     _tooltipTimer?.cancel();
     _tooltipTimer = null;
     _tooltip?.add(OverlayTooltipDismissed(itemId: widget.item.id));
@@ -211,8 +274,14 @@ class _TrayItemButtonState extends State<TrayItemButton> {
   Widget build(BuildContext context) {
     final item = widget.item;
     final attention = item.status == SystemTrayStatus.needsAttention;
+    final pendulum = attention && !_disableAnimations;
     final passive = item.status == SystemTrayStatus.passive;
     final l10n = context.l10n;
+    final crescent = RunningCrescent(
+      key: ValueKey<String>('tray-running-${item.id}'),
+      color: widget.accent.color,
+      side: RunningCrescentSide.top,
+    );
     final label = item.title.isNotEmpty
         ? item.title
         : item.iconName.isNotEmpty
@@ -278,26 +347,61 @@ class _TrayItemButtonState extends State<TrayItemButton> {
                     clipBehavior: Clip.none,
                     children: [
                       Center(
-                        child: Opacity(
-                          opacity: passive ? 0.52 : 1,
-                          child: RepaintBoundary(
-                            child: SizedBox.square(
-                              dimension: TrayItemButton.iconExtent,
-                              child: _TrayIcon(item: item),
+                        child: HoverIconOverlay(
+                          hovered: _hovered,
+                          enabled: !_disableAnimations,
+                          overlayKey: ValueKey<String>('tray-hover-${item.id}'),
+                          icon: Opacity(
+                            opacity: passive ? 0.52 : 1,
+                            child: RepaintBoundary(
+                              child: SizedBox.square(
+                                dimension: TrayItemButton.iconExtent,
+                                child: _TrayIcon(item: item),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                      if (attention)
+                      Positioned.fill(
+                        child: pendulum
+                            ? AnimatedBuilder(
+                                key: ValueKey<String>(
+                                  'tray-attention-${item.id}',
+                                ),
+                                animation: _pendulum,
+                                builder: (context, child) {
+                                  final angle =
+                                      RunningCrescentPendulum.rotationAt(
+                                        _pendulum.value,
+                                      );
+                                  return Transform.rotate(
+                                    angle: angle,
+                                    child: child,
+                                  );
+                                },
+                                child: crescent,
+                              )
+                            : crescent,
+                      ),
+                      // With animations disabled the pendulum is skipped; a
+                      // static bottom-center dot still marks attention where
+                      // the static top crescent leaves it clear.
+                      if (attention && !pendulum)
                         Positioned(
-                          top: 0,
-                          right: 0,
+                          bottom: 0,
+                          left:
+                              (TrayItemButton.hitExtent -
+                                  TrayItemButton.attentionDotExtent) /
+                              2,
                           child: DecoratedBox(
+                            key: ValueKey<String>('tray-attention-${item.id}'),
                             decoration: BoxDecoration(
                               color: widget.accent.color,
                               shape: BoxShape.circle,
                             ),
-                            child: const SizedBox.square(dimension: 4),
+                            child: const SizedBox.square(
+                              dimension: TrayItemButton.attentionDotExtent,
+                            ),
                           ),
                         ),
                     ],

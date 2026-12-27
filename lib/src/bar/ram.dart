@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:trickster/src/bar/format.dart';
 import 'package:trickster/src/bar/meter.dart';
+import 'package:trickster/src/bar/metric_icons.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/config/settings.dart';
@@ -46,11 +47,12 @@ class RamPill extends StatelessWidget {
     if (current == null) {
       return const SizedBox.shrink();
     }
-    final label =
+    final customLabel =
         captionSource == MeterCaptionSource.custom &&
             (captionPrefix?.isNotEmpty ?? false)
-        ? captionPrefix!
-        : context.l10n.metricRam;
+        ? captionPrefix
+        : null;
+    final label = customLabel ?? context.l10n.metricRam;
     final swap = sample.swapFraction;
     final swapUsed = sample.swapUsedBytes;
     final swapTotal = sample.swapTotalBytes;
@@ -66,6 +68,8 @@ class RamPill extends StatelessWidget {
         child: LoadMeter(
           accent: accent,
           label: label,
+          icon: metricModuleIcon('ram'),
+          showLabel: customLabel != null,
           current: current,
           history: sample.history,
           capacity: RamSample.capacity,

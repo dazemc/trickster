@@ -9,8 +9,10 @@ import 'package:material_ui/material_ui.dart'
 
 import 'package:trickster/src/bar/apps_menu.dart';
 import 'package:trickster/src/bar/flow.dart';
+import 'package:trickster/src/bar/hover_icon_overlay.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
+import 'package:trickster/src/bar/running_crescent.dart';
 import 'package:trickster/src/bar/tray.dart';
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/layout/system_bar.dart';
@@ -26,6 +28,12 @@ import 'package:trickster/src/state/windows_bloc.dart';
 import 'package:trickster/src/theme/accent.dart';
 import 'package:trickster/src/theme/tokens.dart';
 
+export 'package:trickster/src/bar/running_crescent.dart'
+    show
+        RunningCrescent,
+        RunningCrescentPainter,
+        RunningCrescentPendulum,
+        RunningCrescentSide;
 export 'package:trickster/src/services/tray_app_match.dart'
     show
         appMatchesTrayIdentities,
@@ -34,6 +42,9 @@ export 'package:trickster/src/services/tray_app_match.dart'
 
 /// Key on the divider between the system-tray and apps segments.
 const Key appsTrayDividerKey = ValueKey<String>('apps-tray-divider');
+
+/// Duration of one launch/running-appearance crescent orbit around an icon.
+const Duration appsOrbitDuration = Duration(milliseconds: 800);
 
 Set<String> _windowTrayIdentities(WindowInfo window, DesktopApp? desktop) {
   return <String>{
@@ -115,6 +126,13 @@ AppsTraySegments resolveAppsTraySegments({
     candidates.add((window, pin));
   }
   final runningPins = <String, WindowInfo>{};
+  bool prefers(WindowInfo candidate, WindowInfo current) {
+    if (candidate.urgent != current.urgent) {
+      return candidate.urgent;
+    }
+    return !current.focused && candidate.focused;
+  }
+
   final runningWindows = <WindowInfo>[];
   for (final (window, pin) in candidates) {
     if (pin != null && hiddenPins.contains(pin.desktopId)) {
@@ -124,9 +142,10 @@ AppsTraySegments resolveAppsTraySegments({
       runningWindows.add(window);
       continue;
     }
-    // Prefer the focused window when an app has several open windows.
+    // Prefer an urgent window so its attention state reaches the pin, then
+    // the focused window when an app has several open windows.
     final previous = runningPins[pin.desktopId];
-    if (previous == null || (!previous.focused && window.focused)) {
+    if (previous == null || prefers(window, previous)) {
       runningPins[pin.desktopId] = window;
     }
   }
@@ -144,7 +163,9 @@ AppsTraySegments resolveAppsTraySegments({
 
 /// Builds the pinned-launcher cells in config order: click launches an idle
 /// pin or focuses a running pin's matched window; right-click opens the pin
-/// menu (Launch, Unpin). A running pin shows an accent-colored crescent.
+/// menu (Launch, Unpin). A running pin shows an accent-colored bottom crescent;
+/// clicking an idle pin launches immediately while one pendulum plays; an
+/// urgent matching window makes the crescent pendulum loop attention.
 List<Widget> _buildPinCells(
   BuildContext context, {
   required WallpaperAccent accent,
@@ -171,6 +192,10 @@ List<Widget> _buildPinCells(
                 : l10n.appsPinTooltipIdle(pin.name),
             running: isRunning,
             runningKey: ValueKey<String>('apps-running-${pin.desktopId}'),
+            crescentSide: RunningCrescentSide.bottom,
+            launchPendulumOnTap: !isRunning,
+            attention: running?.urgent ?? false,
+            hoverKey: ValueKey<String>('apps-pin-hover-${pin.desktopId}'),
             icon: _AppIcon(
               path: resolved[pin.desktopId]?.iconPath,
               resolve: () => bloc.iconPathForPin(pin),
@@ -202,7 +227,9 @@ List<Widget> _buildPinCells(
 }
 
 /// Builds the running-window cells: click focuses, right-click opens the
-/// window's apps menu (Close, Send to workspace, Pin to bar).
+/// window's apps menu (Close, Send to workspace, Pin to bar). Every unpinned
+/// running window is a running app and paints the accent right-side crescent;
+/// an urgent window makes it pendulum attention.
 List<Widget> _buildWindowCells(
   BuildContext context, {
   required WallpaperAccent accent,
@@ -226,6 +253,11 @@ List<Widget> _buildWindowCells(
             key: ValueKey<String>('apps-window-${window.id}'),
             accent: accent,
             label: l10n.appsWindowTooltip(title, workspace),
+            running: true,
+            runningKey: ValueKey<String>('apps-window-running-${window.id}'),
+            crescentSide: RunningCrescentSide.right,
+            attention: window.urgent,
+            hoverKey: ValueKey<String>('apps-window-hover-${window.id}'),
             icon: _AppIcon(
               path: desktop?.iconPath,
               resolve: () => bloc.iconPathForWindow(window),
@@ -252,7 +284,7 @@ List<Widget> _buildWindowCells(
 
 Widget _fallbackGlyph() => const Icon(
   LucideIcons.appWindow,
-  size: 13,
+  size: AppsPill.iconExtent,
   color: ShellMediaColors.lightForegroundSecondary,
 );
 
@@ -274,30 +306,157 @@ Widget _segmentDivider({
   required bool vertical,
   required WallpaperAccent accent,
 }) {
-  const thickness = 2.0;
-  const length = 22.0;
-  const radius = BorderRadius.all(Radius.circular(thickness / 2));
-  final decoration = BoxDecoration(color: accent.color, borderRadius: radius);
+  final size = vertical
+      ? const Size(
+          TrayAppsDividerPainter.motifHeight,
+          TrayAppsDividerPainter.motifWidth,
+        )
+      : const Size(
+          TrayAppsDividerPainter.motifWidth,
+          TrayAppsDividerPainter.motifHeight,
+        );
+  final divider = CustomPaint(
+    key: key,
+    size: size,
+    painter: TrayAppsDividerPainter(color: accent.color, vertical: vertical),
+  );
   if (vertical) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Container(
-        key: key,
-        width: length,
-        height: thickness,
-        decoration: decoration,
-      ),
+      child: divider,
     );
   }
   return Padding(
     padding: const EdgeInsets.symmetric(horizontal: 4),
-    child: Container(
-      key: key,
-      width: thickness,
-      height: length,
-      decoration: decoration,
-    ),
+    child: divider,
   );
+}
+
+/// The tray|apps divider mark: two slender accent crescents tilted in opposite
+/// diagonals (±[tilt]) whose centers overlap, visibly crossing at the middle
+/// to form an X-like twin-crescent mark. On a horizontal strip it occupies a
+/// 16x22 box centered in the 22 px band; on a vertical strip the whole motif
+/// rotates 90 degrees into a 22x16 box.
+class TrayAppsDividerPainter extends CustomPainter {
+  const TrayAppsDividerPainter({required this.color, this.vertical = false});
+
+  final Color color;
+  final bool vertical;
+
+  static const double motifWidth = 16;
+  static const double motifHeight = 22;
+
+  /// Tilt of each crescent away from the vertical, ±40 degrees.
+  static const double tilt = 40 * math.pi / 180;
+
+  // Local parenthesis crescent centered on its bounding box before tilt:
+  // pointed tips at y = ±11, outer bow +0.75, inner bow -0.35 (1.1 px thick
+  // at the middle, tapering to zero).
+  static const List<Offset> _localControls = <Offset>[
+    Offset(-0.75, 11),
+    Offset(2.25, 0),
+    Offset(-0.75, -11),
+    Offset(0.05, 0),
+  ];
+
+  static List<Offset> _rotatePoints(List<Offset> points, double angle) {
+    final cos = math.cos(angle);
+    final sin = math.sin(angle);
+    return <Offset>[
+      for (final point in points)
+        Offset(
+          point.dx * cos - point.dy * sin,
+          point.dx * sin + point.dy * cos,
+        ),
+    ];
+  }
+
+  static List<double> _axisBounds(double p0, double control, double p2) {
+    var low = math.min(p0, p2);
+    var high = math.max(p0, p2);
+    final denominator = p0 - 2 * control + p2;
+    if (denominator.abs() > 1e-9) {
+      final t = (p0 - control) / denominator;
+      if (t > 0 && t < 1) {
+        final value =
+            (1 - t) * (1 - t) * p0 + 2 * t * (1 - t) * control + t * t * p2;
+        low = math.min(low, value);
+        high = math.max(high, value);
+      }
+    }
+    return <double>[low, high];
+  }
+
+  /// Exact bounds of the two quadratic curves in [points]
+  /// (p0 -> control0 -> p2 -> control1 -> p0).
+  static Rect _boundsOf(List<Offset> points) {
+    final curves = <(Offset, Offset, Offset)>[
+      (points[0], points[1], points[2]),
+      (points[2], points[3], points[0]),
+    ];
+    var minX = double.infinity;
+    var maxX = double.negativeInfinity;
+    var minY = double.infinity;
+    var maxY = double.negativeInfinity;
+    for (final (p0, control, p2) in curves) {
+      final xb = _axisBounds(p0.dx, control.dx, p2.dx);
+      final yb = _axisBounds(p0.dy, control.dy, p2.dy);
+      minX = math.min(minX, xb[0]);
+      maxX = math.max(maxX, xb[1]);
+      minY = math.min(minY, yb[0]);
+      maxY = math.max(maxY, yb[1]);
+    }
+    return Rect.fromLTRB(minX, minY, maxX, maxY);
+  }
+
+  static List<Offset> _centerPoints(List<Offset> points) {
+    final bounds = _boundsOf(points);
+    final offset = bounds.center;
+    return <Offset>[for (final point in points) point - offset];
+  }
+
+  static Path _pathFrom(List<Offset> points, Offset center) {
+    final top = points[0] + center;
+    final outer = points[1] + center;
+    final bottom = points[2] + center;
+    final inner = points[3] + center;
+    return Path()
+      ..moveTo(top.dx, top.dy)
+      ..quadraticBezierTo(outer.dx, outer.dy, bottom.dx, bottom.dy)
+      ..quadraticBezierTo(inner.dx, inner.dy, top.dx, top.dy)
+      ..close();
+  }
+
+  /// The two oppositely tilted crescent paths for a divider box of [size].
+  List<Path> buildPaths(Size size) {
+    var first = _centerPoints(_rotatePoints(_localControls, tilt));
+    // The second crescent mirrors the first across the vertical midline:
+    // opposite diagonal, coincident bounding center, overlapping at the middle.
+    var second = <Offset>[
+      for (final point in first) Offset(-point.dx, point.dy),
+    ];
+    if (vertical) {
+      first = _centerPoints(_rotatePoints(first, math.pi / 2));
+      second = _centerPoints(_rotatePoints(second, math.pi / 2));
+    }
+    final center = size.center(Offset.zero);
+    return <Path>[_pathFrom(first, center), _pathFrom(second, center)];
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
+    for (final path in buildPaths(size)) {
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant TrayAppsDividerPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.vertical != vertical;
 }
 
 Map<String, DesktopApp> _resolvedByDesktopId(AppsState apps) =>
@@ -366,12 +525,16 @@ class AppsPill extends StatelessWidget {
       thickness: thickness,
       cache: cache,
     );
-    return SystemBarCard(
-      accent: accent,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: _cellSegment(
-        vertical: vertical,
-        cells: <Widget>[...pinCells, ...windowCells],
+    return Overlay.wrap(
+      clipBehavior: Clip.none,
+      alwaysSizeToContent: true,
+      child: SystemBarCard(
+        accent: accent,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: _cellSegment(
+          vertical: vertical,
+          cells: <Widget>[...pinCells, ...windowCells],
+        ),
       ),
     );
   }
@@ -472,20 +635,26 @@ class AppsTrayPill extends StatelessWidget {
       if (appCells.isNotEmpty)
         _cellSegment(vertical: vertical, cells: appCells),
     ];
-    return SystemBarCard(
-      accent: accent,
-      padding: const EdgeInsets.symmetric(horizontal: 5),
-      child: BarFlow(
-        horizontal: !vertical,
-        alignment: MainAxisAlignment.start,
-        spacing: 0,
-        children: children,
+    return Overlay.wrap(
+      clipBehavior: Clip.none,
+      alwaysSizeToContent: true,
+      child: SystemBarCard(
+        accent: accent,
+        padding: const EdgeInsets.symmetric(horizontal: 5),
+        child: BarFlow(
+          horizontal: !vertical,
+          alignment: MainAxisAlignment.start,
+          spacing: 0,
+          children: children,
+        ),
       ),
     );
   }
 }
 
-class _AppCell extends StatelessWidget {
+enum _CrescentMotion { none, orbit, launchPendulum, attentionPendulum }
+
+class _AppCell extends StatefulWidget {
   const _AppCell({
     required this.accent,
     required this.label,
@@ -494,6 +663,10 @@ class _AppCell extends StatelessWidget {
     required this.onSecondaryTap,
     this.running = false,
     this.runningKey,
+    this.crescentSide = RunningCrescentSide.bottom,
+    this.launchPendulumOnTap = false,
+    this.attention = false,
+    required this.hoverKey,
     super.key,
   });
 
@@ -504,51 +677,240 @@ class _AppCell extends StatelessWidget {
   final ValueChanged<Offset> onSecondaryTap;
   final bool running;
   final Key? runningKey;
+  final RunningCrescentSide crescentSide;
+
+  /// Runs one pendulum when tapped (idle pin launch). The tap action always
+  /// fires immediately; the animation never delays it.
+  final bool launchPendulumOnTap;
+
+  /// Looping pendulum for an urgent window or urgent matching pin window.
+  final bool attention;
+
+  /// Key on the popped-out enlarged icon painted in the pill overlay.
+  final Key hoverKey;
+
+  @override
+  State<_AppCell> createState() => _AppCellState();
+}
+
+class _AppCellState extends State<_AppCell>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _motion;
+  var _disableAnimations = false;
+  var _initialMotionHandled = false;
+  var _motionMode = _CrescentMotion.none;
+  var _hovered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _motion = AnimationController(vsync: this, duration: appsOrbitDuration)
+      ..addStatusListener(_handleStatus);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final disabled = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (disabled != _disableAnimations) {
+      _disableAnimations = disabled;
+      if (disabled) {
+        _stopMotion();
+      } else if (widget.attention) {
+        _startAttentionPendulum();
+      }
+    }
+    if (!_initialMotionHandled) {
+      _initialMotionHandled = true;
+      if (widget.attention) {
+        _startAttentionPendulum();
+      } else if (widget.running) {
+        _startOrbit();
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _AppCell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final attentionChanged = oldWidget.attention != widget.attention;
+    if (widget.attention) {
+      if (attentionChanged) {
+        _startAttentionPendulum();
+      }
+      return;
+    }
+    if (attentionChanged) {
+      _stopMotion();
+    }
+    if (oldWidget.running && !widget.running) {
+      _stopMotion();
+    } else if (!oldWidget.running && widget.running) {
+      _startOrbit();
+    }
+  }
+
+  void _handleStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      _motion.reset();
+      _motionMode = _CrescentMotion.none;
+      if (mounted) {
+        setState(() {});
+      }
+    }
+  }
+
+  void _stopMotion() {
+    _motion.stop();
+    _motion.duration = appsOrbitDuration;
+    _motion.value = 0;
+    _motionMode = _CrescentMotion.none;
+  }
+
+  void _startAttentionPendulum() {
+    if (_disableAnimations) {
+      return;
+    }
+    if (_motionMode == _CrescentMotion.attentionPendulum &&
+        _motion.isAnimating) {
+      return;
+    }
+    _motion.stop();
+    _motion.duration = RunningCrescentPendulum.period;
+    _motion.value = 0;
+    _motionMode = _CrescentMotion.attentionPendulum;
+    _motion.repeat();
+  }
+
+  void _startLaunchPendulum({bool rebuild = false}) {
+    if (_disableAnimations || widget.attention) {
+      return;
+    }
+    if (_motionMode == _CrescentMotion.launchPendulum && _motion.isAnimating) {
+      return;
+    }
+    _motion.stop();
+    _motion.duration = RunningCrescentPendulum.period;
+    _motion.value = 0;
+    _motionMode = _CrescentMotion.launchPendulum;
+    _motion.forward(from: 0);
+    if (rebuild) {
+      setState(() {});
+    }
+  }
+
+  void _startOrbit() {
+    if (_disableAnimations || widget.attention) {
+      return;
+    }
+    if (_motionMode == _CrescentMotion.orbit && _motion.isAnimating) {
+      return;
+    }
+    _motion.stop();
+    _motion.duration = appsOrbitDuration;
+    _motion.value = 0;
+    _motionMode = _CrescentMotion.orbit;
+    _motion.forward(from: 0);
+  }
+
+  void _handleTap() {
+    widget.onTap();
+    if (widget.launchPendulumOnTap) {
+      _startLaunchPendulum(rebuild: true);
+    }
+  }
+
+  double _crescentAngle() {
+    if (_disableAnimations) {
+      return 0;
+    }
+    return switch (_motionMode) {
+      _CrescentMotion.none => 0,
+      _CrescentMotion.orbit => _motion.value * 2 * math.pi,
+      _CrescentMotion.launchPendulum || _CrescentMotion.attentionPendulum =>
+        RunningCrescentPendulum.rotationAt(_motion.value),
+    };
+  }
+
+  @override
+  void dispose() {
+    _motion.removeStatusListener(_handleStatus);
+    _motion.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final showCrescent =
+        widget.running ||
+        widget.attention ||
+        _motionMode != _CrescentMotion.none;
     return PillTooltip(
-      accent: accent,
-      label: label,
-      child: Semantics(
-        button: true,
-        label: label,
-        onTap: onTap,
-        child: ExcludeSemantics(
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              borderRadius: const BorderRadius.all(Radius.circular(999)),
-              mouseCursor: SystemMouseCursors.click,
-              splashFactory: NoSplash.splashFactory,
-              overlayColor: WidgetStateProperty.resolveWith((states) {
-                if (states.contains(WidgetState.focused)) {
-                  return accent.color.withValues(alpha: 0.12);
-                }
-                if (states.contains(WidgetState.hovered) ||
-                    states.contains(WidgetState.pressed)) {
-                  return accent.color.withValues(alpha: 0.08);
-                }
-                return ShellMediaColors.transparentDark;
-              }),
-              onTap: onTap,
-              onSecondaryTapUp: (details) =>
-                  onSecondaryTap(details.globalPosition),
-              child: SizedBox(
-                width: AppsPill.itemWidth,
-                height: AppsPill.crossExtent,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    icon,
-                    if (running)
-                      Positioned.fill(
-                        child: RunningCrescent(
-                          key: runningKey,
-                          color: accent.color,
-                        ),
+      accent: widget.accent,
+      label: widget.label,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: Semantics(
+          button: true,
+          label: widget.label,
+          onTap: _handleTap,
+          child: ExcludeSemantics(
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: const BorderRadius.all(Radius.circular(999)),
+                mouseCursor: SystemMouseCursors.click,
+                splashFactory: NoSplash.splashFactory,
+                overlayColor: WidgetStateProperty.resolveWith((states) {
+                  if (states.contains(WidgetState.focused)) {
+                    return widget.accent.color.withValues(alpha: 0.12);
+                  }
+                  if (states.contains(WidgetState.hovered) ||
+                      states.contains(WidgetState.pressed)) {
+                    return widget.accent.color.withValues(alpha: 0.08);
+                  }
+                  return ShellMediaColors.transparentDark;
+                }),
+                onTap: _handleTap,
+                onSecondaryTapUp: (details) =>
+                    widget.onSecondaryTap(details.globalPosition),
+                child: SizedBox(
+                  width: AppsPill.itemWidth,
+                  height: AppsPill.crossExtent,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.center,
+                    children: [
+                      HoverIconOverlay(
+                        hovered: _hovered,
+                        enabled: !_disableAnimations,
+                        icon: widget.icon,
+                        overlayKey: widget.hoverKey,
                       ),
-                  ],
+                      if (showCrescent)
+                        Positioned.fill(
+                          child: AnimatedBuilder(
+                            animation: _motion,
+                            builder: (context, child) {
+                              final angle = _crescentAngle();
+                              if (angle == 0) {
+                                return child!;
+                              }
+                              return Transform.rotate(
+                                angle: angle,
+                                child: child,
+                              );
+                            },
+                            child: RunningCrescent(
+                              key: widget.runningKey,
+                              color: widget.accent.color,
+                              side: widget.crescentSide,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -557,99 +919,6 @@ class _AppCell extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The accent running-pin indicator: a crescent-moon band hugging the bottom
-/// of the icon cell, thickest at bottom center and tapering to pointed tips
-/// that wrap up the sides. It sits outside the icon with a visible gap.
-class RunningCrescent extends StatelessWidget {
-  const RunningCrescent({required this.color, super.key});
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: CustomPaint(painter: RunningCrescentPainter(color: color)),
-    );
-  }
-}
-
-/// Paints the crescent as the boundary of an outer circle minus an upward
-/// offset inner circle. The outer arc spans the lower 3/4 circle from the
-/// upper-right to the upper-left tip; the inner circle intersects it exactly
-/// at those tips, so the band is [bottomThickness] thick at bottom center and
-/// tapers smoothly to zero at both ends. The inner hole stays outside the
-/// centered [AppsPill.iconExtent] icon with a ~2 px gap.
-class RunningCrescentPainter extends CustomPainter {
-  const RunningCrescentPainter({required this.color});
-
-  final Color color;
-
-  static const double outerRadius = 10.8;
-  static const double bottomThickness = 2.0;
-  static const double startAngle = -math.pi / 4;
-  static const double sweepAngle = 3 * math.pi / 2;
-
-  /// Upward offset of the inner circle center that puts the circle
-  /// intersections at the ±45° outer arc tips while keeping
-  /// [bottomThickness]. The inner circle clears the centered 10x10 icon with
-  /// ~2 logical px of empty space at its closest (bottom-corner) point.
-  static double get innerOffset {
-    const r = outerRadius;
-    const t = bottomThickness;
-    return (2 * r * t - t * t) / (2 * r - 2 * t + math.sqrt(2) * r);
-  }
-
-  static double get innerRadius => outerRadius - bottomThickness + innerOffset;
-
-  /// Radial thickness of the crescent at [angle] (screen coordinates: 0 is
-  /// right, +π/2 is bottom). Zero at the two tips, maximal at bottom center.
-  static double thicknessAt(double angle) {
-    final offset = innerOffset;
-    final radius = innerRadius;
-    final cos = math.cos(angle);
-    final sin = math.sin(angle);
-    final innerHit =
-        -offset * sin +
-        math.sqrt(math.max(0, radius * radius - offset * offset * cos * cos));
-    return math.max(0, outerRadius - innerHit);
-  }
-
-  /// Builds the closed crescent path for a cell of [size].
-  Path buildPath(Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final outer = Rect.fromCircle(center: center, radius: outerRadius);
-    final inner = Rect.fromCircle(
-      center: Offset(center.dx, center.dy - innerOffset),
-      radius: innerRadius,
-    );
-    final tipX = outerRadius * math.cos(math.pi / 4);
-    final tipY = -outerRadius * math.sin(math.pi / 4);
-    final innerTipY = tipY + innerOffset;
-    final innerStart = math.atan2(innerTipY, -tipX);
-    final innerEnd = math.atan2(innerTipY, tipX);
-    final innerSweep = -(2 * math.pi - (innerEnd - innerStart));
-    return Path()
-      ..arcTo(outer, startAngle, sweepAngle, true)
-      ..arcTo(inner, innerStart, innerSweep, false)
-      ..close();
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawPath(
-      buildPath(size),
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.fill
-        ..isAntiAlias = true,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant RunningCrescentPainter oldDelegate) =>
-      oldDelegate.color != color;
 }
 
 /// Loads the resolved desktop icon through [PipArtworkCache], resolving the

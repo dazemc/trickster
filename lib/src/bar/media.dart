@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:trickster/src/bar/metric_icons.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/bar/stable_width.dart';
@@ -335,6 +336,15 @@ class _MediaPillState extends State<MediaPill> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (!showEqualizer) ...[
+                    ExcludeSemantics(
+                      child: metricGlyph(
+                        metricModuleIcon('media'),
+                        color: widget.accent.captionColor(),
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                  ],
                   if (showEqualizer) ...[
                     ExcludeSemantics(
                       child: _MediaEqualizer(

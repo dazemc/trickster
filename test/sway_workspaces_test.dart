@@ -57,7 +57,7 @@ const _initialTree = '''
       {"id":41,"type":"con","name":"Docs","app_id":"firefox","pid":101,
        "focused":false,"window":null,"nodes":[],"floating_nodes":[]},
       {"id":42,"type":"con","name":"Editor","app_id":"code","pid":102,
-       "focused":true,"window":null,"nodes":[],"floating_nodes":[]}
+       "focused":true,"urgent":true,"window":null,"nodes":[],"floating_nodes":[]}
     ],"floating_nodes":[]},
     {"id":4,"type":"workspace","name":"2","num":2,"nodes":[],
      "floating_nodes":[]}
@@ -422,8 +422,10 @@ void main() {
     expect(windows.single[0].workspaceName, '1:web');
     expect(windows.single[0].output, 'eDP-1');
     expect(windows.single[0].pid, 101);
+    expect(windows.single[0].urgent, isFalse);
     expect(windows.single[1].appId, 'code');
     expect(windows.single[1].focused, isTrue);
+    expect(windows.single[1].urgent, isTrue);
     expect(windows.single[2].id, '43');
     expect(windows.single[2].appId, 'Alacritty');
     expect(windows.single[2].output, 'HDMI-A-1');

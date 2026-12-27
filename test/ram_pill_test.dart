@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/src/bar/meter.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/bar/ram.dart';
@@ -63,9 +64,12 @@ Future<void> _pump(
 }
 
 void main() {
-  testWidgets('ram pill shows RAM and the used percentage', (tester) async {
+  testWidgets('ram pill shows the RAM glyph and the used percentage', (
+    tester,
+  ) async {
     await _pump(tester, _sample);
-    expect(find.text('RAM'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.memoryStick), findsOneWidget);
+    expect(find.text('RAM'), findsNothing);
     expect(find.text('50%', findRichText: true), findsOneWidget);
     expect(find.byKey(LoadMeter.sparklineKey), paints..path());
     final tooltip = tester.widget<PillTooltip>(find.byType(PillTooltip));
@@ -154,7 +158,7 @@ void main() {
     expect(_percentColor(tester, '88%'), _accent.color);
   });
 
-  testWidgets('a custom prefix replaces the RAM caption', (tester) async {
+  testWidgets('a custom prefix sits beside the RAM glyph', (tester) async {
     await _pump(
       tester,
       _sample,
@@ -162,6 +166,7 @@ void main() {
       captionPrefix: 'MEM',
     );
     expect(find.text('MEM'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.memoryStick), findsOneWidget);
     expect(find.text('RAM'), findsNothing);
   });
 
@@ -169,7 +174,12 @@ void main() {
     tester,
   ) async {
     await _pump(tester, _sample, captionSource: MeterCaptionSource.custom);
-    expect(find.text('RAM'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.memoryStick), findsOneWidget);
+    expect(find.text('RAM'), findsNothing);
+    expect(
+      tester.widget<PillTooltip>(find.byType(PillTooltip)).label,
+      startsWith('RAM 50%'),
+    );
   });
 
   testWidgets('sparkline and vertical layout follow the options', (
@@ -179,7 +189,8 @@ void main() {
     expect(find.byKey(LoadMeter.sparklineKey), findsNothing);
 
     await _pump(tester, _sample, vertical: true);
-    expect(find.text('RAM'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.memoryStick), findsOneWidget);
+    expect(find.text('RAM'), findsNothing);
     expect(find.text('50%'), findsOneWidget);
     expect(find.byKey(LoadMeter.sparklineKey), findsOneWidget);
   });

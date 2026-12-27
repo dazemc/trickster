@@ -1,7 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/src/bar/gpu.dart';
 import 'package:trickster/src/bar/meter.dart';
+import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/locale.dart';
 import 'package:trickster/src/services/gpu.dart';
@@ -41,9 +43,38 @@ void main() {
         ),
       ),
     );
+    expect(find.byIcon(LucideIcons.gpu), findsOneWidget);
     expect(find.text('AMD0'), findsOneWidget);
     expect(find.text('42%', findRichText: true), findsOneWidget);
     expect(find.byKey(LoadMeter.sparklineKey), paints..path());
+  });
+
+  testWidgets('generic GPU caption paints only the glyph and keeps the label', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      withOverlayBlocs(
+        const TricksterLocalizationScope(
+          child: Center(
+            child: GpuPill(
+              accent: _accent,
+              load: GpuLoad(
+                id: 'card0',
+                label: GpuLoad.genericLabel,
+                usage: 0.42,
+                history: [0.42],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byIcon(LucideIcons.gpu), findsOneWidget);
+    expect(find.text('GPU'), findsNothing);
+    expect(
+      tester.widget<PillTooltip>(find.byType(PillTooltip)).label,
+      startsWith('GPU 42%'),
+    );
   });
 
   testWidgets('thresholds and their colors tint the reading', (tester) async {
@@ -118,6 +149,7 @@ void main() {
       ),
     );
     expect(find.text('GPU0'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.gpu), findsOneWidget);
     expect(find.text('AMD0'), findsNothing);
   });
 
@@ -142,6 +174,7 @@ void main() {
       ),
     );
     expect(find.text('NVIDIA GeForce RTX 4070 Ti'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.gpu), findsOneWidget);
     expect(find.text('AMD0'), findsNothing);
   });
 }

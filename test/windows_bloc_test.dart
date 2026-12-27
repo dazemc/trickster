@@ -103,12 +103,15 @@ void main() {
         output: 'eDP-1',
         pid: 101,
         focused: true,
+        urgent: true,
       ),
     ]);
     final decoded = WindowsState.fromJson(state.toJson());
     expect(decoded, state);
     expect(decoded.windows.single.pid, 101);
     expect(decoded.windows.single.focused, isTrue);
+    expect(decoded.windows.single.urgent, isTrue);
+    expect(state.toJson()['windows'], [containsPair('urgent', true)]);
   });
 
   test('action events reach the backend with their arguments', () async {

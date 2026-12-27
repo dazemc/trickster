@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:trickster/l10n/generated/app_localizations.dart';
 import 'package:trickster/src/bar/format.dart';
+import 'package:trickster/src/bar/metric_icons.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/bar/stable_width.dart';
@@ -171,6 +172,10 @@ class NetworkPill extends StatelessWidget {
     // The localized state vocabulary bounds the identity: SSIDs longer than
     // the widest state label ellipsize, and switching SSIDs never resizes the
     // pill. The tooltip and semantics keep the full SSID.
+    final showIdentityText =
+        sample.pillState == NetworkPillState.wifi &&
+        sample.ssid != null &&
+        sample.ssid!.isNotEmpty;
     final identitySamples = <String>[
       stateText,
       for (final state in NetworkPillState.values)
@@ -198,11 +203,21 @@ class NetworkPill extends StatelessWidget {
       samples: ratesSamples,
       style: ratesStyle,
     );
+    final icon = metricGlyph(
+      networkMetricIcon(sample),
+      color: accent.captionColor(),
+    );
+    final identityWidth = showIdentityText
+        ? metricIconSize +
+              metricIconGap +
+              (identityExtent ??
+                  reservedTextWidth(context, identitySamples, stateStyle))
+        : metricIconSize;
     // A side strip reserves the rates extent without painting an empty line,
     // so a link transition changes neither the width nor the height.
     final verticalExtent = vertical
         ? math.max(
-            identityExtent ?? 0.0,
+            identityWidth,
             showRates
                 ? reservedTextWidth(context, ratesSamples, ratesStyle)
                 : 0.0,
@@ -218,7 +233,16 @@ class NetworkPill extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    identity,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        icon,
+                        if (showIdentityText) ...[
+                          const SizedBox(width: metricIconGap),
+                          Flexible(child: identity),
+                        ],
+                      ],
+                    ),
                     if (ratesText != null) rates,
                   ],
                 ),
@@ -226,9 +250,13 @@ class NetworkPill extends StatelessWidget {
             : Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Flexible so a strip narrower than both reserves shrinks
-                  // the cells instead of overflowing the pill.
-                  Flexible(child: identity),
+                  icon,
+                  if (showIdentityText) ...[
+                    const SizedBox(width: metricIconGap),
+                    // Flexible so a strip narrower than both reserves shrinks
+                    // the cells instead of overflowing the pill.
+                    Flexible(child: identity),
+                  ],
                   if (showRates) ...[
                     const SizedBox(width: 8),
                     Flexible(child: rates),

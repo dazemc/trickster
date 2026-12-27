@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/src/bar/apps.dart';
 import 'package:trickster/src/bar/bar.dart';
 import 'package:trickster/src/bar/battery.dart';
@@ -1142,7 +1143,8 @@ void main() {
       find.byKey(const ValueKey<String>('system-bar-keyboard-layout')),
       findsOneWidget,
     );
-    expect(find.text('KB'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.keyboard), findsOneWidget);
+    expect(find.text('KB'), findsNothing);
     expect(find.text('US'), findsOneWidget);
   });
 

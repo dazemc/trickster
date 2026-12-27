@@ -894,4 +894,37 @@ class AppLocalizationsEn extends AppLocalizations {
   String settingsAppsRemove(String name) {
     return 'Remove $name from the bar';
   }
+
+  @override
+  String get settingsModulesGroups => 'Module groups';
+
+  @override
+  String get settingsModuleGroupWith => 'Group with…';
+
+  @override
+  String settingsModuleGroupWithLabel(String module) {
+    return 'Group $module with another module';
+  }
+
+  @override
+  String settingsModuleGroupChoice(String name) {
+    return 'Group with $name';
+  }
+
+  @override
+  String get settingsModuleGroupNoCandidates =>
+      'No other enabled modules to group with';
+
+  @override
+  String get settingsModuleGroupUngroup => 'Ungroup';
+
+  @override
+  String settingsModuleGroupUngroupLabel(String members) {
+    return 'Ungroup $members';
+  }
+
+  @override
+  String settingsModuleGroupRemove(String name) {
+    return 'Remove $name from its group';
+  }
 }

@@ -1679,6 +1679,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remove {name} from the bar'**
   String settingsAppsRemove(String name);
+
+  /// Heading above the configured module groups.
+  ///
+  /// In en, this message translates to:
+  /// **'Module groups'**
+  String get settingsModulesGroups;
+
+  /// Action label that opens the list of modules to group a module with.
+  ///
+  /// In en, this message translates to:
+  /// **'Group with…'**
+  String get settingsModuleGroupWith;
+
+  /// Accessible label for a module row's grouping action.
+  ///
+  /// In en, this message translates to:
+  /// **'Group {module} with another module'**
+  String settingsModuleGroupWithLabel(String module);
+
+  /// Accessible label for one candidate in the grouping list.
+  ///
+  /// In en, this message translates to:
+  /// **'Group with {name}'**
+  String settingsModuleGroupChoice(String name);
+
+  /// Note shown when a module has no enabled module left to group with.
+  ///
+  /// In en, this message translates to:
+  /// **'No other enabled modules to group with'**
+  String get settingsModuleGroupNoCandidates;
+
+  /// Action that dissolves one module group.
+  ///
+  /// In en, this message translates to:
+  /// **'Ungroup'**
+  String get settingsModuleGroupUngroup;
+
+  /// Accessible label for a group's ungroup action.
+  ///
+  /// In en, this message translates to:
+  /// **'Ungroup {members}'**
+  String settingsModuleGroupUngroupLabel(String members);
+
+  /// Accessible label for removing one member from a module group.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name} from its group'**
+  String settingsModuleGroupRemove(String name);
 }
 
 class _AppLocalizationsDelegate

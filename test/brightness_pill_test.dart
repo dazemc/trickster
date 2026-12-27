@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/src/bar/brightness.dart';
 import 'package:trickster/src/bar/meter.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
@@ -40,15 +41,17 @@ Future<void> _pump(
 }
 
 void main() {
-  testWidgets('brightness pill shows BRI and the driver percentage', (
+  testWidgets('brightness pill shows the sun glyph and the driver percentage', (
     tester,
   ) async {
     await _pump(tester, _sample);
-    expect(find.text('BRI'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.sun), findsOneWidget);
+    expect(find.text('BRI'), findsNothing);
     expect(find.text('63%', findRichText: true), findsOneWidget);
     final meter = tester.widget<LoadMeter>(find.byType(LoadMeter));
     expect(meter.valueColor, isNull);
     expect(meter.sparkline, isFalse);
+    expect(meter.label, 'BRI');
   });
 
   testWidgets('tooltip names the backlight device', (tester) async {
@@ -98,7 +101,8 @@ void main() {
     final meter = tester.widget<LoadMeter>(find.byType(LoadMeter));
     expect(meter.vertical, isTrue);
     expect(meter.stacked, isTrue);
-    expect(find.text('BRI'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.sun), findsOneWidget);
+    expect(find.text('BRI'), findsNothing);
     expect(find.text('63%', findRichText: true), findsOneWidget);
   });
 }

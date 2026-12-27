@@ -11,6 +11,23 @@ import 'package:trickster/src/theme/backdrop_blur.dart';
 import 'package:trickster/src/theme/motion.dart';
 import 'package:trickster/src/theme/tokens.dart';
 
+/// Marks a subtree as already painted inside a shared pill card. [SystemBarCard]
+/// checks this and paints only its child, so modules grouped into one pill do
+/// not stack translucent card chrome on top of each other.
+class PillCardScope extends InheritedWidget {
+  const PillCardScope({required this.bare, required super.child, super.key});
+
+  final bool bare;
+
+  static bool isBare(BuildContext context) {
+    return context.dependOnInheritedWidgetOfExactType<PillCardScope>()?.bare ??
+        false;
+  }
+
+  @override
+  bool updateShouldNotify(PillCardScope oldWidget) => oldWidget.bare != bare;
+}
+
 class SystemBarCard extends StatelessWidget {
   const SystemBarCard({
     required this.accent,
@@ -31,6 +48,9 @@ class SystemBarCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (PillCardScope.isBare(context)) {
+      return child;
+    }
     final topFill = highlighted
         ? Color.lerp(accent.cardFillTop(), accent.color, 0.12)!
         : accent.cardFillTop();

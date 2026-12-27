@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:trickster/l10n/generated/app_localizations.dart';
+import 'package:trickster/src/bar/metric_icons.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/bar/stable_width.dart';
@@ -19,15 +20,13 @@ class BatteryPill extends StatelessWidget {
     super.key,
   });
 
-  static const Key gaugeKey = ValueKey<String>('battery-gauge');
-
   final WallpaperAccent accent;
   final BatteryStatus status;
   final VoidCallback onPressed;
   final int warn;
   final int critical;
 
-  /// Side strips stack the gauge over the percent.
+  /// Side strips keep the short glyph-and-percent layout.
   final bool vertical;
 
   @override
@@ -61,19 +60,13 @@ class BatteryPill extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            CustomPaint(
-              key: gaugeKey,
-              size: const Size(24, 14),
-              painter: _BatteryPainter(
-                capacity: capacity / 100.0,
-                charging: status.charging,
-                accent: accent.color,
-                levelColor: levelColor,
-              ),
+            metricGlyph(
+              batteryMetricIcon(status, warn: warn, critical: critical),
+              color: accent.captionColor(),
             ),
             const SizedBox(width: 8),
             // `0%` through `100%` share one box, so a charge change never
-            // moves the gauge or the pills after this one.
+            // moves the glyph or the pills after this one.
             StableWidthText(
               text: '$capacity%',
               samples: const <String>['0%', '9%', '99%', '100%'],
@@ -120,83 +113,4 @@ String _formatDuration(AppLocalizations l10n, Duration duration) {
     return l10n.batteryDurationHours(hours);
   }
   return l10n.batteryDurationMinutes(minutes);
-}
-
-class _BatteryPainter extends CustomPainter {
-  _BatteryPainter({
-    required this.capacity,
-    required this.charging,
-    required this.accent,
-    required this.levelColor,
-  });
-
-  final double capacity;
-  final bool charging;
-  final Color accent;
-  final Color? levelColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final body = RRect.fromRectAndRadius(
-      Rect.fromLTWH(0.75, 1.25, size.width - 4.0, size.height - 2.5),
-      const Radius.circular(3),
-    );
-    canvas.drawRRect(
-      body,
-      Paint()
-        ..color = ShellMediaColors.lightForeground
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.35,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          size.width - 2.55,
-          size.height * 0.34,
-          1.8,
-          size.height * 0.32,
-        ),
-        const Radius.circular(0.8),
-      ),
-      Paint()..color = ShellMediaColors.lightForeground,
-    );
-    final fillWidth = (body.width - 4.0) * capacity.clamp(0.0, 1.0);
-    if (fillWidth > 0) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(
-            body.left + 2.0,
-            body.top + 2.0,
-            fillWidth,
-            body.height - 4.0,
-          ),
-          const Radius.circular(1.5),
-        ),
-        Paint()
-          ..color = charging
-              ? ShellTelemetryColors.charging
-              : levelColor ?? accent,
-      );
-    }
-    if (charging) {
-      final center = body.center;
-      final bolt = Path()
-        ..moveTo(center.dx + 0.6, body.top + 1.7)
-        ..lineTo(center.dx - 3.0, center.dy + 0.4)
-        ..lineTo(center.dx - 0.6, center.dy + 0.4)
-        ..lineTo(center.dx - 1.5, body.bottom - 1.6)
-        ..lineTo(center.dx + 3.0, center.dy - 0.8)
-        ..lineTo(center.dx + 0.5, center.dy - 0.8)
-        ..close();
-      canvas.drawPath(bolt, Paint()..color = ShellMediaColors.lightForeground);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _BatteryPainter oldDelegate) {
-    return oldDelegate.capacity != capacity ||
-        oldDelegate.charging != charging ||
-        oldDelegate.accent != accent ||
-        oldDelegate.levelColor != levelColor;
-  }
 }

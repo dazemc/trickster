@@ -9,11 +9,13 @@ import 'package:trickster/src/bar/battery.dart';
 import 'package:trickster/src/bar/brightness.dart';
 import 'package:trickster/src/bar/clock.dart';
 import 'package:trickster/src/bar/cpu.dart';
+import 'package:trickster/src/bar/crescent_divider.dart';
 import 'package:trickster/src/bar/disk.dart';
 import 'package:trickster/src/bar/flow.dart';
 import 'package:trickster/src/bar/gpu.dart';
 import 'package:trickster/src/bar/keyboard_layout.dart';
 import 'package:trickster/src/bar/media.dart';
+import 'package:trickster/src/bar/module_group.dart';
 import 'package:trickster/src/bar/network.dart';
 import 'package:trickster/src/bar/opencode.dart';
 import 'package:trickster/src/bar/pill.dart';
@@ -622,6 +624,308 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
       ),
     };
 
+    // Bare per-module pill bodies used inside a shared group card: no
+    // SystemBarEntrance, outer gap padding, or card chrome of their own. The
+    // single-module builders above stay unchanged for ungrouped stations.
+    final bareBuilders = <String, Widget Function()>{
+      'media': () => Builder(
+        builder: (context) {
+          final available = context.select(
+            (MediaBloc bloc) => bloc.state.available,
+          );
+          if (!available) {
+            return const SizedBox.shrink();
+          }
+          return MediaPill(
+            accent: accent,
+            mode: settings.media.mode,
+            bars: settings.media.bars,
+            volumeStep: settings.media.volumeStep / 100,
+            vertical: vertical,
+          );
+        },
+      ),
+      'workspaces': () => _WorkspacesRail(
+        accent: accent,
+        output: output,
+        thickness: thickness,
+        vertical: vertical,
+        pipStyle: settings.workspaces.pipStyle,
+        imageSource: settings.workspaces.imageSource,
+        imageByWorkspace: settings.workspaces.imageByWorkspace,
+        tintSvg: settings.workspaces.tintSvg,
+      ),
+      'apps': () => BlocBuilder<AppsBloc, AppsState>(
+        builder: (context, apps) => BlocBuilder<WindowsBloc, WindowsState>(
+          builder: (context, windows) => BlocBuilder<TrayBloc, TrayState>(
+            builder: (context, tray) {
+              if (tray.items.isEmpty &&
+                  apps.pins.isEmpty &&
+                  windows.windows.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              return AppsTrayPill(
+                accent: accent,
+                apps: apps,
+                windows: windows,
+                trayItems: tray.items,
+                side: side,
+                thickness: thickness,
+                vertical: vertical,
+                onActivateTray: (item, position2) => unawaited(
+                  context.read<TrayBloc>().invoke(
+                    item,
+                    SystemTrayAction.activate,
+                    position2,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+      'gpu': () => BlocBuilder<GpuBloc, GpuState>(
+        builder: (context, state) {
+          final loads = state.loads
+              .where((load) => load.usage != null)
+              .toList(growable: false);
+          if (loads.isEmpty) {
+            return const SizedBox.shrink();
+          }
+          return Flex(
+            direction: horizontal ? Axis.horizontal : Axis.vertical,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final load in loads)
+                KeyedSubtree(
+                  key: ValueKey<String>('system-bar-gpu-${load.id}'),
+                  child: GpuPill(
+                    accent: accent,
+                    load: load,
+                    warn: settings.gpu.warn,
+                    critical: settings.gpu.critical,
+                    captionSource: settings.gpu.captionSource,
+                    captionPrefix: settings.gpu.captionPrefix,
+                    warnColor: settings.gpu.warnColor,
+                    criticalColor: settings.gpu.criticalColor,
+                    sparkline: settings.gpu.sparkline,
+                    vertical: vertical,
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+      'vram': () => BlocBuilder<GpuBloc, GpuState>(
+        builder: (context, state) {
+          final loads = state.loads
+              .where((load) => load.memoryFraction != null)
+              .toList(growable: false);
+          if (loads.isEmpty) {
+            return const SizedBox.shrink();
+          }
+          return Flex(
+            direction: horizontal ? Axis.horizontal : Axis.vertical,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < loads.length; i += 1)
+                KeyedSubtree(
+                  key: ValueKey<String>('system-bar-vram-${loads[i].id}'),
+                  child: VramPill(
+                    accent: accent,
+                    load: loads[i],
+                    index: i,
+                    count: loads.length,
+                    warn: settings.vram.warn,
+                    critical: settings.vram.critical,
+                    captionSource: settings.vram.captionSource,
+                    captionPrefix: settings.vram.captionPrefix,
+                    warnColor: settings.vram.warnColor,
+                    criticalColor: settings.vram.criticalColor,
+                    sparkline: settings.vram.sparkline,
+                    vertical: vertical,
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+      'cpu': () => BlocBuilder<CpuBloc, CpuSample>(
+        builder: (context, sample) {
+          if (sample.current == null) {
+            return const SizedBox.shrink();
+          }
+          return CpuPill(
+            accent: accent,
+            sample: sample,
+            warn: settings.cpu.warn,
+            critical: settings.cpu.critical,
+            captionSource: settings.cpu.captionSource,
+            captionPrefix: settings.cpu.captionPrefix,
+            warnColor: settings.cpu.warnColor,
+            criticalColor: settings.cpu.criticalColor,
+            sparkline: settings.cpu.sparkline,
+            showLoadAverage: settings.cpu.showLoadAverage,
+            vertical: vertical,
+          );
+        },
+      ),
+      'ram': () => BlocBuilder<RamBloc, RamSample>(
+        builder: (context, sample) {
+          if (sample.current == null) {
+            return const SizedBox.shrink();
+          }
+          return RamPill(
+            accent: accent,
+            sample: sample,
+            warn: settings.ram.warn,
+            critical: settings.ram.critical,
+            captionSource: settings.ram.captionSource,
+            captionPrefix: settings.ram.captionPrefix,
+            warnColor: settings.ram.warnColor,
+            criticalColor: settings.ram.criticalColor,
+            sparkline: settings.ram.sparkline,
+            vertical: vertical,
+          );
+        },
+      ),
+      'temperature': () => BlocBuilder<TemperatureBloc, TemperatureSample>(
+        builder: (context, sample) {
+          if (sample.celsius == null) {
+            return const SizedBox.shrink();
+          }
+          return TemperaturePill(
+            accent: accent,
+            sample: sample,
+            warn: settings.temperature.warn,
+            critical: settings.temperature.critical,
+            captionSource: settings.temperature.captionSource,
+            captionPrefix: settings.temperature.captionPrefix,
+            warnColor: settings.temperature.warnColor,
+            criticalColor: settings.temperature.criticalColor,
+            sparkline: settings.temperature.sparkline,
+            vertical: vertical,
+          );
+        },
+      ),
+      'disk': () => BlocBuilder<DiskBloc, DiskSample>(
+        builder: (context, sample) {
+          if (sample.fraction == null) {
+            return const SizedBox.shrink();
+          }
+          return DiskPill(
+            accent: accent,
+            sample: sample,
+            warn: settings.disk.warn,
+            critical: settings.disk.critical,
+            captionSource: settings.disk.captionSource,
+            captionPrefix: settings.disk.captionPrefix,
+            warnColor: settings.disk.warnColor,
+            criticalColor: settings.disk.criticalColor,
+            vertical: vertical,
+          );
+        },
+      ),
+      'brightness': () => BlocBuilder<BrightnessBloc, BrightnessSample>(
+        builder: (context, sample) {
+          if (sample.fraction == null) {
+            return const SizedBox.shrink();
+          }
+          return BrightnessPill(
+            accent: accent,
+            sample: sample,
+            vertical: vertical,
+          );
+        },
+      ),
+      'keyboard_layout': () =>
+          BlocBuilder<KeyboardLayoutBloc, KeyboardLayoutState>(
+            builder: (context, state) {
+              if (!state.hasLayout) {
+                return const SizedBox.shrink();
+              }
+              return KeyboardLayoutPill(
+                accent: accent,
+                state: state,
+                vertical: vertical,
+              );
+            },
+          ),
+      'battery': () => BlocBuilder<BatteryBloc, BatteryStatus>(
+        builder: (context, status) {
+          if (status.capacity == null) {
+            return const SizedBox.shrink();
+          }
+          return BatteryPill(
+            accent: accent,
+            status: status,
+            onPressed: onOpenPowerSettings,
+            warn: settings.battery.warn,
+            critical: settings.battery.critical,
+            vertical: vertical,
+          );
+        },
+      ),
+      'network': () => BlocBuilder<NetworkBloc, NetworkSample>(
+        builder: (context, sample) {
+          if (!sample.visible) {
+            return const SizedBox.shrink();
+          }
+          return NetworkPill(
+            accent: accent,
+            sample: sample,
+            showRates: settings.network.showRates,
+            vertical: vertical,
+          );
+        },
+      ),
+      'clock': () => ClockPill(
+        accent: accent,
+        format: settings.clock.format,
+        showDate: settings.clock.showDate,
+        showSeconds: settings.clock.showSeconds,
+        dateStyle: settings.clock.dateStyle,
+        vertical: vertical,
+      ),
+      'opencode': () => BlocBuilder<OpencodeBloc, OpencodeUsage>(
+        builder: (context, usage) {
+          if (!usage.available) {
+            return const SizedBox.shrink();
+          }
+          return OpencodePill(
+            accent: accent,
+            usage: usage,
+            meter: settings.opencode.meter,
+            showCost: settings.opencode.showCost,
+            vertical: vertical,
+            onPressed: () =>
+                unawaited(launchOpencodeUsage(usageUrl: usage.usageUrl)),
+          );
+        },
+      ),
+    };
+
+    Widget stationBuilder(ModuleStation station) {
+      if (!station.isGroup) {
+        return builders[station.module]?.call(station.position) ??
+            const SizedBox.shrink();
+      }
+      return _GroupedStation(
+        members: station.modules,
+        position: station.position,
+        settings: settings,
+        accent: accent,
+        horizontal: horizontal,
+        vertical: vertical,
+        thickness: thickness,
+        output: output,
+        bareBuilder: (module) =>
+            bareBuilders[module]?.call() ?? const SizedBox.shrink(),
+        singleBuilder: (module, position) =>
+            builders[module]?.call(position) ?? const SizedBox.shrink(),
+      );
+    }
+
     final strip = LayoutBuilder(
       builder: (context, constraints) {
         _surfaceCross = horizontal
@@ -677,7 +981,7 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
                         horizontal: horizontal,
                         child: _moduleZone(
                           settings: settings,
-                          builders: builders,
+                          stationBuilder: stationBuilder,
                           zone: ModuleZone.leading,
                           horizontal: horizontal,
                           bandCross: bandCross,
@@ -691,7 +995,7 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
                         horizontal: horizontal,
                         child: _moduleZone(
                           settings: settings,
-                          builders: builders,
+                          stationBuilder: stationBuilder,
                           zone: ModuleZone.center,
                           horizontal: horizontal,
                           bandCross: bandCross,
@@ -705,7 +1009,7 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
                         horizontal: horizontal,
                         child: _moduleZone(
                           settings: settings,
-                          builders: builders,
+                          stationBuilder: stationBuilder,
                           zone: ModuleZone.trailing,
                           horizontal: horizontal,
                           bandCross: bandCross,
@@ -740,7 +1044,7 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
 /// shrink-wrapped along the main axis.
 Widget _moduleZone({
   required BarSettings settings,
-  required Map<String, Widget Function(int position)> builders,
+  required Widget Function(ModuleStation station) stationBuilder,
   required ModuleZone zone,
   required bool horizontal,
   required double bandCross,
@@ -754,11 +1058,8 @@ Widget _moduleZone({
     },
     crossExtent: bandCross,
     children: [
-      for (final (position, module) in BarSettings.renderableModules(
-        settings.modules,
-      ).indexed)
-        if (settings.zoneFor(module) == zone)
-          builders[module]?.call(position) ?? const SizedBox.shrink(),
+      for (final station in settings.moduleStations)
+        if (station.zone == zone) stationBuilder(station),
     ],
   );
 }
@@ -946,6 +1247,182 @@ class TricksterBar {
   final double thickness;
   final BarSettings settings;
   final WallpaperAccent accent;
+}
+
+/// A configured module group station: resolves which members currently paint,
+/// renders a lone surviving member as an ordinary ungrouped station, and
+/// otherwise glues the visible members inside one [ModuleGroupPill] with a
+/// [CrossedCrescentDivider] between adjacent visible members only.
+class _GroupedStation extends StatelessWidget {
+  const _GroupedStation({
+    required this.members,
+    required this.position,
+    required this.settings,
+    required this.accent,
+    required this.horizontal,
+    required this.vertical,
+    required this.thickness,
+    required this.output,
+    required this.bareBuilder,
+    required this.singleBuilder,
+  });
+
+  /// Enabled group members in stored member order.
+  final List<String> members;
+  final int position;
+  final BarSettings settings;
+  final WallpaperAccent accent;
+  final bool horizontal;
+  final bool vertical;
+  final double thickness;
+  final String? output;
+  final Widget Function(String module) bareBuilder;
+  final Widget Function(String module, int position) singleBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = <String>[
+      for (final module in members)
+        if (_moduleVisible(context, module, settings, output)) module,
+    ];
+    if (visible.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    if (visible.length == 1) {
+      return singleBuilder(visible.single, position);
+    }
+    final children = <Widget>[];
+    for (var index = 0; index < visible.length; index += 1) {
+      if (index > 0) {
+        children.add(
+          CrossedCrescentDivider(
+            key: ValueKey<String>(
+              'module-group-divider-${visible[index - 1]}-${visible[index]}',
+            ),
+            color: accent.color,
+            vertical: vertical,
+          ),
+        );
+      }
+      children.add(
+        KeyedSubtree(
+          key: ValueKey<String>('module-group-member-${visible[index]}'),
+          child: RepaintBoundary(child: bareBuilder(visible[index])),
+        ),
+      );
+    }
+    final groupName = members.join('+');
+    final card = ModuleGroupPill(
+      key: ValueKey<String>('module-group-$groupName'),
+      cardKey: ValueKey<String>('module-group-card-$groupName'),
+      accent: accent,
+      vertical: vertical,
+      child: BarFlow(
+        horizontal: horizontal,
+        alignment: MainAxisAlignment.start,
+        spacing: 4,
+        children: children,
+      ),
+    );
+    final sized = vertical
+        ? ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: thickness - 2 * TricksterBarStrip._cardMargin,
+            ),
+            child: FittedBox(fit: BoxFit.scaleDown, child: card),
+          )
+        : card;
+    return SystemBarEntrance(
+      index: position,
+      horizontal: horizontal,
+      child: Padding(
+        padding: vertical
+            ? const EdgeInsets.only(bottom: TricksterBarStrip._cardGap)
+            : const EdgeInsets.only(right: TricksterBarStrip._cardGap),
+        child: RepaintBoundary(child: sized),
+      ),
+    );
+  }
+}
+
+/// Whether one grouped module currently has content to paint. Mirrors the
+/// emptiness gates in the module builders and pills so a hidden member cannot
+/// leave a divider or gap in its group card.
+bool _moduleVisible(
+  BuildContext context,
+  String module,
+  BarSettings settings,
+  String? output,
+) {
+  switch (module) {
+    case 'media':
+      return context.select((MediaBloc bloc) => bloc.state.available);
+    case 'workspaces':
+      return context.select(
+        (WorkspacesBloc bloc) =>
+            _outputRail(bloc.state.workspaces, output).isNotEmpty,
+      );
+    case 'apps':
+      final pins = context.select(
+        (AppsBloc bloc) => bloc.state.pins.isNotEmpty,
+      );
+      final windows = context.select(
+        (WindowsBloc bloc) => bloc.state.windows.isNotEmpty,
+      );
+      final tray = context.select(
+        (TrayBloc bloc) => bloc.state.items.isNotEmpty,
+      );
+      return pins || windows || tray;
+    case 'gpu':
+      return context.select(
+        (GpuBloc bloc) => bloc.state.loads.any((load) => load.usage != null),
+      );
+    case 'vram':
+      return context.select(
+        (GpuBloc bloc) =>
+            bloc.state.loads.any((load) => load.memoryFraction != null),
+      );
+    case 'cpu':
+      return context.select((CpuBloc bloc) => bloc.state.current != null);
+    case 'ram':
+      return context.select((RamBloc bloc) => bloc.state.current != null);
+    case 'temperature':
+      return context.select(
+        (TemperatureBloc bloc) => bloc.state.celsius != null,
+      );
+    case 'disk':
+      return context.select((DiskBloc bloc) {
+        final sample = bloc.state;
+        return sample.fraction != null &&
+            sample.usedBytes != null &&
+            sample.totalBytes != null &&
+            sample.freeBytes != null;
+      });
+    case 'brightness':
+      return context.select(
+        (BrightnessBloc bloc) => bloc.state.fraction != null,
+      );
+    case 'keyboard_layout':
+      return context.select((KeyboardLayoutBloc bloc) => bloc.state.hasLayout);
+    case 'battery':
+      return context.select((BatteryBloc bloc) => bloc.state.capacity != null);
+    case 'network':
+      return context.select((NetworkBloc bloc) => bloc.state.visible);
+    case 'clock':
+      return true;
+    case 'opencode':
+      return context.select((OpencodeBloc bloc) {
+        final usage = bloc.state;
+        final primary = switch (settings.opencode.meter) {
+          OpencodeMeter.rolling => usage.rolling,
+          OpencodeMeter.weekly => usage.weekly,
+          OpencodeMeter.monthly => usage.monthly,
+        };
+        return usage.available && primary != null;
+      });
+    default:
+      return false;
+  }
 }
 
 void _noop() {}

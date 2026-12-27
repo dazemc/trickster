@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:trickster/src/bar/meter.dart';
+import 'package:trickster/src/bar/metric_icons.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/locale.dart';
@@ -42,6 +43,8 @@ class BrightnessPill extends StatelessWidget {
         child: LoadMeter(
           accent: accent,
           label: label,
+          icon: metricModuleIcon('brightness'),
+          showLabel: false,
           current: sample.fraction,
           history: const [],
           capacity: 1,

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:trickster/src/bar/meter.dart';
+import 'package:trickster/src/bar/metric_icons.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/config/settings.dart';
@@ -58,14 +59,15 @@ class VramPill extends StatelessWidget {
     final generic = count > 1
         ? '${context.l10n.desktopVramLabel}$index'
         : context.l10n.desktopVramLabel;
-    final label = switch (captionSource) {
-      MeterCaptionSource.device
-          when !vertical && name != null && name.isNotEmpty =>
-        name,
-      MeterCaptionSource.custom when captionPrefix?.isNotEmpty ?? false =>
-        captionPrefix!,
-      _ => generic,
-    };
+    final deviceLabel =
+        captionSource == MeterCaptionSource.device && !vertical ? name : null;
+    final customLabel = captionSource == MeterCaptionSource.custom
+        ? captionPrefix
+        : null;
+    final explicitLabel =
+        (deviceLabel != null && deviceLabel.isNotEmpty ? deviceLabel : null) ??
+        (customLabel != null && customLabel.isNotEmpty ? customLabel : null);
+    final label = explicitLabel ?? generic;
     return PillTooltip(
       accent: accent,
       label: '$label ${(current * 100).round()}%',
@@ -75,6 +77,8 @@ class VramPill extends StatelessWidget {
         child: LoadMeter(
           accent: accent,
           label: label,
+          icon: metricModuleIcon('vram'),
+          showLabel: explicitLabel != null,
           current: current,
           history: load.memoryHistory,
           capacity: GpuLoad.capacity,

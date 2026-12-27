@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/src/bar/workspaces.dart';
 import 'package:trickster/src/config/settings.dart' show PipStyle;
 import 'package:trickster/src/locale.dart';
@@ -112,6 +113,7 @@ Finder get _pill => find.byType(WorkspacesPill);
 void main() {
   testWidgets('rail prints one label per workspace', (tester) async {
     await _pump(tester, _focused('2'));
+    expect(find.byIcon(LucideIcons.layers), findsOneWidget);
     expect(find.text('1'), findsOneWidget);
     expect(find.text('web'), findsOneWidget);
     expect(find.text('3'), findsOneWidget);

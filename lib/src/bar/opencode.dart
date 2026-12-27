@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:trickster/l10n/generated/app_localizations.dart';
+import 'package:trickster/src/bar/metric_icons.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/bar/stable_width.dart';
@@ -79,16 +79,16 @@ class OpencodePill extends StatelessWidget {
       ),
     );
     final cost = showCost ? _costText(context, captionColor) : null;
+    final terminalIcon = metricGlyph(
+      metricModuleIcon('opencode'),
+      key: terminalIconKey,
+      color: captionColor,
+    );
     final content = vertical
         ? Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                LucideIcons.squareTerminal,
-                key: terminalIconKey,
-                size: 14,
-                color: captionColor,
-              ),
+              terminalIcon,
               const SizedBox(height: 2),
               percent,
             ],
@@ -96,12 +96,7 @@ class OpencodePill extends StatelessWidget {
         : Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                LucideIcons.squareTerminal,
-                key: terminalIconKey,
-                size: 14,
-                color: captionColor,
-              ),
+              terminalIcon,
               const SizedBox(width: 6),
               percent,
               if (cost != null) ...[const SizedBox(width: 6), cost],

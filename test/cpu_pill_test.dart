@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/src/bar/cpu.dart';
 import 'package:trickster/src/bar/meter.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
@@ -46,6 +47,7 @@ void main() {
     tester,
   ) async {
     await _pump(tester, const CpuSample(0.42, history: [0.1, 0.42]));
+    expect(find.byIcon(LucideIcons.cpu), findsOneWidget);
     expect(find.byKey(LoadMeter.sparklineKey), paints..path());
   });
 
@@ -105,15 +107,20 @@ void main() {
     expect(find.byKey(LoadMeter.sparklineKey), isNot(paints..path()));
   });
 
-  testWidgets('caption stays the generic CPU tag while the name is data', (
+  testWidgets('generic caption paints the CPU glyph and keeps the label', (
     tester,
   ) async {
     await _pump(tester, const CpuSample(0.42, name: 'AMD Ryzen 9 5950X'));
-    expect(find.text('CPU'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.cpu), findsOneWidget);
+    expect(find.text('CPU'), findsNothing);
     expect(find.text('AMD Ryzen 9 5950X'), findsNothing);
+    expect(
+      tester.widget<PillTooltip>(find.byType(PillTooltip)).label,
+      startsWith('CPU 42%'),
+    );
   });
 
-  testWidgets('vertical shows the caption and percent', (tester) async {
+  testWidgets('vertical shows the glyph and percent', (tester) async {
     await tester.pumpWidget(
       withOverlayBlocs(
         const TricksterLocalizationScope(
@@ -128,11 +135,12 @@ void main() {
       ),
     );
     expect(find.text('42%'), findsOneWidget);
-    expect(find.text('CPU'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.cpu), findsOneWidget);
+    expect(find.text('CPU'), findsNothing);
     expect(find.byKey(LoadMeter.sparklineKey), findsOneWidget);
   });
 
-  testWidgets('a custom prefix replaces the caption', (tester) async {
+  testWidgets('a custom prefix sits beside the glyph', (tester) async {
     await _pump(
       tester,
       const CpuSample(0.42),
@@ -140,15 +148,21 @@ void main() {
       captionPrefix: 'CPU0',
     );
     expect(find.text('CPU0'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.cpu), findsOneWidget);
     expect(find.text('CPU'), findsNothing);
 
-    // Custom without a prefix falls back to the generic caption.
+    // Custom without a prefix falls back to the generic glyph.
     await _pump(
       tester,
       const CpuSample(0.42),
       captionSource: MeterCaptionSource.custom,
     );
-    expect(find.text('CPU'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.cpu), findsOneWidget);
+    expect(find.text('CPU'), findsNothing);
+    expect(
+      tester.widget<PillTooltip>(find.byType(PillTooltip)).label,
+      startsWith('CPU 42%'),
+    );
   });
 
   testWidgets('a vertical caption ellipsizes inside a thin strip', (
@@ -190,6 +204,7 @@ void main() {
       captionSource: MeterCaptionSource.device,
     );
     expect(find.text('AMD Ryzen 9 5950X'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.cpu), findsOneWidget);
     expect(find.text('CPU'), findsNothing);
 
     await _pump(tester, const CpuSample(0.97));

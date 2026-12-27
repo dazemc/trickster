@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:trickster/src/bar/meter.dart';
+import 'package:trickster/src/bar/metric_icons.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/config/settings.dart';
@@ -47,13 +48,16 @@ class TemperaturePill extends StatelessWidget {
     if (celsius == null) {
       return const SizedBox.shrink();
     }
-    final label =
+    final customLabel =
         captionSource == MeterCaptionSource.custom &&
             (captionPrefix?.isNotEmpty ?? false)
-        ? captionPrefix!
-        : sample.isCpu
-        ? context.l10n.metricCpu
-        : context.l10n.metricTemperature;
+        ? captionPrefix
+        : null;
+    final label =
+        customLabel ??
+        (sample.isCpu
+            ? context.l10n.metricCpu
+            : context.l10n.metricTemperature);
     final reading = celsius.round();
     return PillTooltip(
       accent: accent,
@@ -64,6 +68,8 @@ class TemperaturePill extends StatelessWidget {
         child: LoadMeter(
           accent: accent,
           label: label,
+          icon: metricModuleIcon('temperature'),
+          showLabel: customLabel != null,
           current: (celsius / 100).clamp(0.0, 1.0),
           history: sample.meterHistory,
           capacity: TemperatureSample.capacity,

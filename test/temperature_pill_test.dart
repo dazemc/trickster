@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/src/bar/meter.dart';
+import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/bar/temperature.dart';
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/locale.dart';
@@ -56,21 +58,33 @@ Future<void> _pump(
 }
 
 void main() {
-  testWidgets('temperature pill shows CPU and Celsius', (tester) async {
+  testWidgets('temperature pill shows the thermometer glyph and Celsius', (
+    tester,
+  ) async {
     await _pump(tester, _cpu);
-    expect(find.text('CPU'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.thermometer), findsOneWidget);
+    expect(find.text('CPU'), findsNothing);
     expect(find.text('36°C', findRichText: true), findsOneWidget);
     expect(find.byKey(LoadMeter.sparklineKey), paints..path());
+    expect(
+      tester.widget<PillTooltip>(find.byType(PillTooltip)).label,
+      startsWith('CPU 36°C'),
+    );
   });
 
-  testWidgets('a non-CPU fallback uses TEMP', (tester) async {
+  testWidgets('a non-CPU fallback keeps TEMP in the tooltip', (tester) async {
     await _pump(
       tester,
       const TemperatureSample(celsius: 45, chip: 'nvme', history: [45]),
     );
-    expect(find.text('TEMP'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.thermometer), findsOneWidget);
+    expect(find.text('TEMP'), findsNothing);
     expect(find.text('CPU'), findsNothing);
     expect(find.text('45°C', findRichText: true), findsOneWidget);
+    expect(
+      tester.widget<PillTooltip>(find.byType(PillTooltip)).label,
+      startsWith('TEMP 45°C'),
+    );
   });
 
   testWidgets('a missing sensor renders nothing, never 0°C', (tester) async {
@@ -87,6 +101,7 @@ void main() {
       captionPrefix: 'SoC',
     );
     expect(find.text('SoC'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.thermometer), findsOneWidget);
     expect(find.text('CPU'), findsNothing);
   });
 
@@ -139,7 +154,8 @@ void main() {
     expect(find.byKey(LoadMeter.sparklineKey), findsNothing);
 
     await _pump(tester, _cpu, vertical: true);
-    expect(find.text('CPU'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.thermometer), findsOneWidget);
+    expect(find.text('CPU'), findsNothing);
     expect(find.text('36°C'), findsOneWidget);
     expect(find.byKey(LoadMeter.sparklineKey), findsOneWidget);
   });

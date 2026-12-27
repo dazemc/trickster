@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:trickster/src/bar/metric_icons.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/bar/stable_width.dart';
@@ -7,8 +8,8 @@ import 'package:trickster/src/services/keyboard_layout.dart';
 import 'package:trickster/src/theme/accent.dart';
 import 'package:trickster/src/theme/tokens.dart';
 
-/// Keyboard caption plus the active short layout. The full layout set lives
-/// in the hover tooltip. No click target and no icon.
+/// Keyboard glyph plus the active short layout. The full caption and layout
+/// set live in the hover tooltip and semantics. No click target.
 class KeyboardLayoutPill extends StatelessWidget {
   const KeyboardLayoutPill({
     required this.accent,
@@ -31,8 +32,10 @@ class KeyboardLayoutPill extends StatelessWidget {
     final layouts = state.names.isEmpty
         ? active
         : state.names.map((name) => name.toUpperCase()).join(' / ');
-    final captionStyle = ShellText.systemBarCaption.copyWith(
-      color: accent.captionColor(),
+    final captionColor = accent.captionColor();
+    final keyboardIcon = metricGlyph(
+      metricModuleIcon('keyboard_layout'),
+      color: captionColor,
     );
     final valueStyle = ShellText.systemBarValue;
     // Reserve the widest layout in the configured set, so switching the
@@ -49,7 +52,8 @@ class KeyboardLayoutPill extends StatelessWidget {
             ? Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(caption, style: captionStyle),
+                  keyboardIcon,
+                  const SizedBox(height: 2),
                   StableWidthText(
                     text: active,
                     samples: activeSamples,
@@ -61,8 +65,8 @@ class KeyboardLayoutPill extends StatelessWidget {
             : Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(caption, style: captionStyle),
-                  const SizedBox(width: 5),
+                  keyboardIcon,
+                  const SizedBox(width: metricIconGap),
                   StableWidthText(
                     text: active,
                     samples: activeSamples,

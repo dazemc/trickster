@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:trickster/src/bar/format.dart';
 import 'package:trickster/src/bar/meter.dart';
+import 'package:trickster/src/bar/metric_icons.dart';
 import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/config/settings.dart';
@@ -47,11 +48,12 @@ class DiskPill extends StatelessWidget {
     if (fraction == null || used == null || total == null || free == null) {
       return const SizedBox.shrink();
     }
-    final label =
+    final customLabel =
         captionSource == MeterCaptionSource.custom &&
             (captionPrefix?.isNotEmpty ?? false)
-        ? captionPrefix!
-        : context.l10n.metricDisk;
+        ? captionPrefix
+        : null;
+    final label = customLabel ?? context.l10n.metricDisk;
     final percent = (fraction * 100).round();
     final detail = context.l10n.diskUsageDetail(
       formatIecBytes(used),
@@ -67,6 +69,8 @@ class DiskPill extends StatelessWidget {
         child: LoadMeter(
           accent: accent,
           label: label,
+          icon: metricModuleIcon('disk'),
+          showLabel: customLabel != null,
           current: fraction,
           history: const [],
           capacity: 1,

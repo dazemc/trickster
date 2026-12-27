@@ -611,6 +611,35 @@ void main() {
     }
   });
 
+  test('j/clients carries per-window urgency', () async {
+    final server = await _FakeHyprlandServer.bind(keepOpen: false);
+    server.replies['j/clients'] = utf8.encode(
+      '[{"address":"0x1","urgent":true,"workspace":{"id":1,"name":"1"},'
+      '"monitor":0,"class":"firefox","title":"Urgent","pid":101,'
+      '"focusHistoryID":1},'
+      '{"address":"0x2","urgent":false,"workspace":{"id":2,"name":"2"},'
+      '"monitor":1,"class":"kitty","title":"Shell","pid":202,'
+      '"focusHistoryID":0}]',
+    );
+    try {
+      final backend = HyprlandWorkspaces(socketDir: server.dir);
+      final expectation = expectLater(
+        backend.windows,
+        emits(
+          predicate<List<WindowInfo>>(
+            (windows) =>
+                windows.length == 2 && windows[0].urgent && !windows[1].urgent,
+          ),
+        ),
+      );
+      await backend.start().timeout(const Duration(seconds: 5));
+      await expectation.timeout(const Duration(seconds: 5));
+      await backend.dispose();
+    } finally {
+      await server.dispose();
+    }
+  });
+
   test('a window event refreshes the window list', () async {
     final server = await _FakeHyprlandServer.bind(
       keepOpen: false,

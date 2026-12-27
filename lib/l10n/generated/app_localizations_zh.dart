@@ -879,4 +879,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String settingsAppsRemove(String name) {
     return '从状态栏移除 $name';
   }
+
+  @override
+  String get settingsModulesGroups => '模块分组';
+
+  @override
+  String get settingsModuleGroupWith => '与…分组';
+
+  @override
+  String settingsModuleGroupWithLabel(String module) {
+    return '将 $module 与另一个模块分组';
+  }
+
+  @override
+  String settingsModuleGroupChoice(String name) {
+    return '与 $name 分组';
+  }
+
+  @override
+  String get settingsModuleGroupNoCandidates => '没有其他已启用模块可分组';
+
+  @override
+  String get settingsModuleGroupUngroup => '取消分组';
+
+  @override
+  String settingsModuleGroupUngroupLabel(String members) {
+    return '取消分组 $members';
+  }
+
+  @override
+  String settingsModuleGroupRemove(String name) {
+    return '将 $name 移出分组';
+  }
 }

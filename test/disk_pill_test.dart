@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/src/bar/disk.dart';
 import 'package:trickster/src/bar/format.dart';
 import 'package:trickster/src/bar/meter.dart';
@@ -62,13 +63,17 @@ void main() {
     expect(formatIecBytes(620 * 1024 * 1024 * 1024), '620 GiB');
   });
 
-  testWidgets('disk pill shows DISK and the used percentage', (tester) async {
+  testWidgets('disk pill shows the drive glyph and the used percentage', (
+    tester,
+  ) async {
     await _pump(tester, _sample);
-    expect(find.text('DISK'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.hardDrive), findsOneWidget);
+    expect(find.text('DISK'), findsNothing);
     expect(find.text('61%', findRichText: true), findsOneWidget);
     expect(find.byKey(LoadMeter.sparklineKey), findsNothing);
 
     final tooltip = tester.widget<PillTooltip>(find.byType(PillTooltip));
+    expect(tooltip.label, startsWith('DISK 61%'));
     expect(tooltip.label, contains('620 GiB'));
     expect(tooltip.label, contains('1 TiB'));
     expect(tooltip.label, contains('404 GiB'));
@@ -88,6 +93,7 @@ void main() {
       captionPrefix: 'ROOT',
     );
     expect(find.text('ROOT'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.hardDrive), findsOneWidget);
     expect(find.text('DISK'), findsNothing);
   });
 
@@ -134,9 +140,12 @@ void main() {
     expect(_valueColor(tester, '85%'), _accent.color);
   });
 
-  testWidgets('vertical layout stacks DISK over the reading', (tester) async {
+  testWidgets('vertical layout stacks the glyph over the reading', (
+    tester,
+  ) async {
     await _pump(tester, _sample, vertical: true);
-    expect(find.text('DISK'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.hardDrive), findsOneWidget);
+    expect(find.text('DISK'), findsNothing);
     expect(find.text('61%'), findsOneWidget);
     expect(find.byKey(LoadMeter.sparklineKey), findsNothing);
   });

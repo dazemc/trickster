@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/src/bar/apps.dart';
 import 'package:trickster/src/bar/bar.dart';
 import 'package:trickster/src/bar/brightness.dart';
@@ -94,7 +95,12 @@ void main() {
   ) async {
     await pumpBarHarness(tester, output: 'HDMI-A-1');
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('CPU'), findsNWidgets(2));
+    expect(find.text('CPU'), findsNothing);
+    expect(find.byIcon(LucideIcons.cpu), findsOneWidget);
+    expect(find.byIcon(LucideIcons.thermometer), findsOneWidget);
+    expect(find.byIcon(LucideIcons.clock), findsOneWidget);
+    expect(find.byIcon(LucideIcons.layers), findsOneWidget);
+    expect(find.byIcon(LucideIcons.batteryCharging), findsOneWidget);
     expect(find.text('42%', findRichText: true), findsOneWidget);
     expect(find.text('87%'), findsOneWidget);
     expect(
@@ -113,6 +119,9 @@ void main() {
       settings: const BarSettings(modules: ['clock']),
     );
     await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byIcon(LucideIcons.cpu), findsNothing);
+    expect(find.byIcon(LucideIcons.thermometer), findsNothing);
+    expect(find.byIcon(LucideIcons.batteryCharging), findsNothing);
     expect(find.text('CPU'), findsNothing);
     expect(find.text('42%', findRichText: true), findsNothing);
     expect(find.text('87%'), findsNothing);
@@ -129,7 +138,8 @@ void main() {
       find.byKey(const ValueKey<String>('system-bar-ram')),
       findsOneWidget,
     );
-    expect(find.text('RAM'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.memoryStick), findsOneWidget);
+    expect(find.text('RAM'), findsNothing);
     expect(find.text('50%', findRichText: true), findsOneWidget);
 
     final ram = tester.element(find.byType(TricksterBarStrip)).read<RamBloc>();
@@ -177,7 +187,8 @@ void main() {
         find.byKey(const ValueKey<String>('system-bar-vram-card0')),
         findsOneWidget,
       );
-      expect(find.text('VRAM'), findsOneWidget);
+      expect(find.byIcon(LucideIcons.microchip), findsOneWidget);
+      expect(find.text('VRAM'), findsNothing);
       expect(find.text('60%', findRichText: true), findsOneWidget);
 
       final gpu = tester
@@ -206,10 +217,11 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(TemperaturePill),
-          matching: find.text('CPU'),
+          matching: find.byIcon(LucideIcons.thermometer),
         ),
         findsOneWidget,
       );
+      expect(find.text('CPU'), findsNothing);
       expect(find.text('36°C', findRichText: true), findsOneWidget);
 
       final temperature = tester
@@ -245,7 +257,8 @@ void main() {
       find.byKey(const ValueKey<String>('system-bar-disk')),
       findsOneWidget,
     );
-    expect(find.text('DISK'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.hardDrive), findsOneWidget);
+    expect(find.text('DISK'), findsNothing);
     expect(find.text('61%', findRichText: true), findsOneWidget);
 
     final disk = tester
@@ -274,7 +287,8 @@ void main() {
       find.byKey(const ValueKey<String>('system-bar-brightness')),
       findsOneWidget,
     );
-    expect(find.text('BRI'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.sun), findsOneWidget);
+    expect(find.text('BRI'), findsNothing);
     expect(find.text('63%', findRichText: true), findsOneWidget);
 
     final brightness = tester
@@ -309,7 +323,8 @@ void main() {
       find.byKey(const ValueKey<String>('system-bar-network')),
       findsOneWidget,
     );
-    expect(find.text('Ethernet'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.ethernetPort), findsOneWidget);
+    expect(find.text('Ethernet'), findsNothing);
     expect(find.text('↓1.2M/s ↑78.1K/s'), findsOneWidget);
 
     final network = tester
@@ -331,7 +346,8 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('Wi-Fi'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.wifi), findsOneWidget);
+    expect(find.text('Wi-Fi'), findsNothing);
     expect(find.text('↓1K/s ↑512 B/s'), findsOneWidget);
 
     network.add(const NetworkSampled(NetworkSample.none()));
@@ -343,7 +359,8 @@ void main() {
     await pumpBarHarness(tester);
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(KeyboardLayoutPill), findsOneWidget);
-    expect(find.text('KB'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.keyboard), findsOneWidget);
+    expect(find.text('KB'), findsNothing);
     expect(find.text('US'), findsOneWidget);
 
     final keyboard = tester
@@ -399,6 +416,7 @@ void main() {
       find.byKey(const ValueKey<String>('system-bar-gpu-card1')),
       findsOneWidget,
     );
+    expect(find.byIcon(LucideIcons.gpu), findsNWidgets(2));
     expect(find.text('AMD0'), findsOneWidget);
     expect(find.text('AMD1'), findsOneWidget);
 
@@ -429,8 +447,12 @@ void main() {
   testWidgets('vertical clock drops the date', (tester) async {
     await _pumpClock(tester, const Locale('en', 'US'), vertical: true);
     await tester.pump(const Duration(milliseconds: 500));
-    final texts = tester.widgetList<RichText>(find.byType(RichText)).length;
-    expect(texts, 1);
+    expect(find.byIcon(LucideIcons.clock), findsOneWidget);
+    final timeTexts = tester
+        .widgetList<RichText>(find.byType(RichText))
+        .map((text) => text.text.toPlainText())
+        .where((text) => text.contains(':'));
+    expect(timeTexts, hasLength(1));
   });
 
   testWidgets('vertical strips stack upright pills', (tester) async {
@@ -442,7 +464,8 @@ void main() {
       settle: const Duration(milliseconds: 500),
     );
     expect(find.byType(RotatedBox), findsNothing);
-    expect(find.text('CPU'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.cpu), findsOneWidget);
+    expect(find.text('CPU'), findsNothing);
     expect(find.text('42%'), findsOneWidget);
   });
 

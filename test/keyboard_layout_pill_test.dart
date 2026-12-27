@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/src/bar/keyboard_layout.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/locale.dart';
@@ -38,9 +39,12 @@ Future<void> _pump(
 }
 
 void main() {
-  testWidgets('keyboard pill shows KB and the active layout', (tester) async {
+  testWidgets('keyboard pill shows the keyboard glyph and active layout', (
+    tester,
+  ) async {
     await _pump(tester, _state);
-    expect(find.text('KB'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.keyboard), findsOneWidget);
+    expect(find.text('KB'), findsNothing);
     expect(find.text('US'), findsOneWidget);
     final tooltip = tester.widget<PillTooltip>(find.byType(PillTooltip));
     expect(tooltip.label, contains('US / RU'));
@@ -70,9 +74,12 @@ void main() {
     expect(find.text('KB'), findsNothing);
   });
 
-  testWidgets('vertical layout stacks KB over the layout', (tester) async {
+  testWidgets('vertical layout stacks the glyph over the layout', (
+    tester,
+  ) async {
     await _pump(tester, _state, vertical: true);
-    expect(find.text('KB'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.keyboard), findsOneWidget);
+    expect(find.text('KB'), findsNothing);
     expect(find.text('US'), findsOneWidget);
   });
 

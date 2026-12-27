@@ -1345,5 +1345,61 @@
         "example": "Firefox"
       }
     }
+  },
+  "settingsModulesGroups": "模块分组",
+  "@settingsModulesGroups": {
+    "description": "Heading above the configured module groups."
+  },
+  "settingsModuleGroupWith": "与…分组",
+  "@settingsModuleGroupWith": {
+    "description": "Action label that opens the list of modules to group a module with."
+  },
+  "settingsModuleGroupWithLabel": "将 {module} 与另一个模块分组",
+  "@settingsModuleGroupWithLabel": {
+    "description": "Accessible label for a module row's grouping action.",
+    "placeholders": {
+      "module": {
+        "type": "String",
+        "example": "Clock"
+      }
+    }
+  },
+  "settingsModuleGroupChoice": "与 {name} 分组",
+  "@settingsModuleGroupChoice": {
+    "description": "Accessible label for one candidate in the grouping list.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "CPU"
+      }
+    }
+  },
+  "settingsModuleGroupNoCandidates": "没有其他已启用模块可分组",
+  "@settingsModuleGroupNoCandidates": {
+    "description": "Note shown when a module has no enabled module left to group with."
+  },
+  "settingsModuleGroupUngroup": "取消分组",
+  "@settingsModuleGroupUngroup": {
+    "description": "Action that dissolves one module group."
+  },
+  "settingsModuleGroupUngroupLabel": "取消分组 {members}",
+  "@settingsModuleGroupUngroupLabel": {
+    "description": "Accessible label for a group's ungroup action.",
+    "placeholders": {
+      "members": {
+        "type": "String",
+        "example": "Clock, CPU"
+      }
+    }
+  },
+  "settingsModuleGroupRemove": "将 {name} 移出分组",
+  "@settingsModuleGroupRemove": {
+    "description": "Accessible label for removing one member from a module group.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Clock"
+      }
+    }
   }
 }

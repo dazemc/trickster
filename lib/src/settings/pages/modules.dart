@@ -40,6 +40,16 @@ String moduleLabel(AppLocalizations l10n, String module) {
   };
 }
 
+/// The configured group containing [module], or null when it is ungrouped.
+List<String>? moduleGroupContaining(BarSettings settings, String module) {
+  for (final group in settings.moduleGroups) {
+    if (group.contains(module)) {
+      return group;
+    }
+  }
+  return null;
+}
+
 String _reasonLabel(AppLocalizations l10n, ModuleUnavailableReason reason) {
   return switch (reason) {
     ModuleUnavailableReason.noBattery => l10n.settingsUnavailableNoBattery,
@@ -108,6 +118,9 @@ class _ModulesPageState extends State<ModulesPage> {
   );
 
   final GlobalKey _disabledKey = GlobalKey();
+
+  /// The module row whose "Group with…" candidate list is open, if any.
+  String? _groupingModule;
 
   Timer? _autoScrollTimer;
   Offset? _autoScrollPointer;
@@ -487,6 +500,81 @@ class _ModulesPageState extends State<ModulesPage> {
       String? note,
     }) {
       final hasOptions = moduleHasOptions(module);
+      final showGrouping = reorderable && !draggableOut;
+      final currentGroup = showGrouping
+          ? moduleGroupContaining(settings, module)
+          : null;
+      final candidates = showGrouping
+          ? <String>[
+              for (final candidate in BarSettings.renderableModules(
+                settings.modules,
+              ))
+                if (candidate != module &&
+                    !(currentGroup?.contains(candidate) ?? false))
+                  candidate,
+            ]
+          : const <String>[];
+      final groupingExpanded = showGrouping && _groupingModule == module;
+      Widget? groupAction;
+      Widget? groupPanel;
+      if (showGrouping) {
+        groupAction = _GroupActionButton(
+          key: ValueKey<String>('module-group-action-$module'),
+          label: l10n.settingsModuleGroupWith,
+          semanticLabel: l10n.settingsModuleGroupWithLabel(
+            moduleLabel(l10n, module),
+          ),
+          expanded: groupingExpanded,
+          onPressed: () => setState(() {
+            _groupingModule = groupingExpanded ? null : module;
+          }),
+        );
+        if (groupingExpanded) {
+          groupPanel = Padding(
+            padding: const EdgeInsets.only(
+              left: 52,
+              right: 16,
+              top: 4,
+              bottom: 4,
+            ),
+            child: candidates.isEmpty
+                ? Text(
+                    l10n.settingsModuleGroupNoCandidates,
+                    key: ValueKey<String>(
+                      'module-group-candidates-empty-$module',
+                    ),
+                    style: ShellText.systemBarCaption.copyWith(
+                      color: ShellMediaColors.lightForegroundSecondary,
+                    ),
+                  )
+                : Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final candidate in candidates)
+                        _GroupActionButton(
+                          key: ValueKey<String>(
+                            'module-group-with-$module-$candidate',
+                          ),
+                          label: moduleLabel(l10n, candidate),
+                          semanticLabel: l10n.settingsModuleGroupChoice(
+                            moduleLabel(l10n, candidate),
+                          ),
+                          onPressed: () {
+                            modules.add(
+                              ModulesGroupJoined(
+                                module: module,
+                                other: candidate,
+                              ),
+                            );
+                            setState(() => _groupingModule = null);
+                          },
+                        ),
+                    ],
+                  ),
+          );
+        }
+      }
       return _ModuleRow(
         key: ValueKey<String>('module-$module'),
         module: module,
@@ -499,6 +587,8 @@ class _ModulesPageState extends State<ModulesPage> {
         onToggleOptions: hasOptions
             ? () => _toggleOptions(modules, module)
             : null,
+        groupAction: groupAction,
+        groupPanel: state.dragging == module ? null : groupPanel,
         feedbackWidth: feedbackWidth,
         onDragStart: () {
           modules.add(
@@ -597,12 +687,89 @@ class _ModulesPageState extends State<ModulesPage> {
                   label: l10n.settingsResetOption(l10n.settingsModulesTitle),
                   enabled:
                       !listEquals(settings.modules, BarSettings.knownModules) ||
-                      settings.modulePlacement.isNotEmpty,
+                      settings.modulePlacement.isNotEmpty ||
+                      settings.moduleGroups.isNotEmpty,
                   onPressed: () => modules.add(const ModulesReset()),
                 ),
               ],
             ),
             const SizedBox(height: 20),
+            if (settings.moduleGroups.isNotEmpty) ...[
+              SettingsHeading(
+                key: const ValueKey<String>('module-groups-heading'),
+                title: l10n.settingsModulesGroups,
+              ),
+              const SizedBox(height: 10),
+              SettingsCard(
+                key: const ValueKey<String>('module-groups-card'),
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(
+                  children: [
+                    for (final group in settings.moduleGroups)
+                      Padding(
+                        key: ValueKey<String>(
+                          'module-group-row-${group.join('+')}',
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  for (final module in group)
+                                    _GroupMemberChip(
+                                      key: ValueKey<String>(
+                                        'module-group-chip-$module',
+                                      ),
+                                      label: moduleLabel(l10n, module),
+                                      removeKey: ValueKey<String>(
+                                        'module-group-remove-$module',
+                                      ),
+                                      removeLabel: l10n
+                                          .settingsModuleGroupRemove(
+                                            moduleLabel(l10n, module),
+                                          ),
+                                      onRemove: () => modules.add(
+                                        ModulesGroupMemberRemoved(
+                                          member: module,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            _GroupActionButton(
+                              key: ValueKey<String>(
+                                'module-group-ungroup-${group.join('+')}',
+                              ),
+                              label: l10n.settingsModuleGroupUngroup,
+                              semanticLabel: l10n
+                                  .settingsModuleGroupUngroupLabel(
+                                    group
+                                        .map(
+                                          (module) => moduleLabel(l10n, module),
+                                        )
+                                        .join(', '),
+                                  ),
+                              onPressed: () => modules.add(
+                                ModulesGroupUngrouped(module: group.first),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
             for (final entry in groups.entries) ...[
               KeyedSubtree(
                 key: _zoneHeadingKey(entry.key),
@@ -864,6 +1031,8 @@ class _ModuleRow extends StatelessWidget {
     required this.optionsFocusNode,
     required this.optionsExpanded,
     required this.onToggleOptions,
+    this.groupAction,
+    this.groupPanel,
     required this.feedbackWidth,
     required this.onDragStart,
     required this.onDragUpdate,
@@ -883,6 +1052,8 @@ class _ModuleRow extends StatelessWidget {
   final FocusNode? optionsFocusNode;
   final bool optionsExpanded;
   final VoidCallback? onToggleOptions;
+  final Widget? groupAction;
+  final Widget? groupPanel;
   final double feedbackWidth;
   final VoidCallback onDragStart;
   final ValueChanged<Offset> onDragUpdate;
@@ -923,6 +1094,10 @@ class _ModuleRow extends StatelessWidget {
               ),
             ),
           ),
+          if (groupAction case final action?) ...[
+            action,
+            const SizedBox(width: 8),
+          ],
           if (onToggleOptions != null) ...[
             _ModuleOptionsButton(
               key: ValueKey<String>('module-options-$module'),
@@ -978,7 +1153,142 @@ class _ModuleRow extends StatelessWidget {
               ),
             ),
           ),
+        ?groupPanel,
       ],
+    );
+  }
+}
+
+/// Compact pill-like action used by module grouping controls.
+class _GroupActionButton extends StatefulWidget {
+  const _GroupActionButton({
+    required this.label,
+    required this.semanticLabel,
+    required this.onPressed,
+    this.expanded = false,
+    super.key,
+  });
+
+  final String label;
+  final String semanticLabel;
+  final VoidCallback onPressed;
+  final bool expanded;
+
+  @override
+  State<_GroupActionButton> createState() => _GroupActionButtonState();
+}
+
+class _GroupActionButtonState extends State<_GroupActionButton> {
+  final FocusNode _focus = FocusNode(debugLabel: 'module-group-action');
+  var _focused = false;
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: widget.semanticLabel,
+      onTap: widget.onPressed,
+      child: ExcludeSemantics(
+        child: FocusableActionDetector(
+          focusNode: _focus,
+          onShowFocusHighlight: (value) => setState(() => _focused = value),
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onPressed();
+                return null;
+              },
+            ),
+          },
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onPressed,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: widget.expanded
+                      ? ShellBrandColors.defaultAccent.withValues(alpha: 0.12)
+                      : SettingsColors.surface,
+                  borderRadius: const BorderRadius.all(Radius.circular(999)),
+                  border: Border.all(
+                    color: _focused || widget.expanded
+                        ? ShellBrandColors.defaultAccent
+                        : SettingsColors.outline,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  child: Text(
+                    widget.label,
+                    style: ShellText.systemBarCaption.copyWith(
+                      color: widget.expanded
+                          ? ShellBrandColors.defaultAccent
+                          : ShellMediaColors.lightForegroundSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One member of a module group with a remove action.
+class _GroupMemberChip extends StatelessWidget {
+  const _GroupMemberChip({
+    required this.label,
+    required this.removeKey,
+    required this.removeLabel,
+    required this.onRemove,
+    super.key,
+  });
+
+  final String label;
+  final Key removeKey;
+  final String removeLabel;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: SettingsColors.surfaceHigh,
+        borderRadius: const BorderRadius.all(Radius.circular(999)),
+        border: Border.all(color: SettingsColors.outline),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.only(left: 10, right: 4, top: 3, bottom: 3),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label, style: ShellText.systemBarValue.copyWith(fontSize: 12)),
+            const SizedBox(width: 4),
+            _GroupActionButton(
+              key: removeKey,
+              label: '×',
+              semanticLabel: removeLabel,
+              onPressed: onRemove,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/l10n/generated/app_localizations_en.dart';
 import 'package:trickster/src/bar/network.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
@@ -81,9 +82,10 @@ void main() {
     expect(networkStateLabel(l10n, NetworkPillState.limited), 'Limited');
   });
 
-  testWidgets('Ethernet shows its state and compact rates', (tester) async {
+  testWidgets('Ethernet shows its glyph and compact rates', (tester) async {
     await _pump(tester, _ethernet);
-    expect(find.text('Ethernet'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.ethernetPort), findsOneWidget);
+    expect(find.text('Ethernet'), findsNothing);
     expect(find.text('↓1.2M/s ↑78.1K/s'), findsOneWidget);
     final tooltip = tester.widget<PillTooltip>(find.byType(PillTooltip));
     expect(tooltip.label, contains('enp42s0'));
@@ -95,9 +97,12 @@ void main() {
     expect(tooltip.label, contains('1.0 GiB sent'));
   });
 
-  testWidgets('Wi-Fi shows Wi-Fi without fabricating an SSID', (tester) async {
+  testWidgets('Wi-Fi shows the Wi-Fi glyph without fabricating an SSID', (
+    tester,
+  ) async {
     await _pump(tester, _wifi);
-    expect(find.text('Wi-Fi'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.wifi), findsOneWidget);
+    expect(find.text('Wi-Fi'), findsNothing);
     expect(find.text('↓1K/s ↑0 B/s'), findsOneWidget);
     expect(find.textContaining('%'), findsNothing);
   });
@@ -124,6 +129,7 @@ void main() {
     );
     await _pump(tester, sample);
     expect(find.text('home'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.wifiHigh), findsOneWidget);
     expect(find.text('Wi-Fi'), findsNothing);
     final tooltip = tester.widget<PillTooltip>(find.byType(PillTooltip));
     expect(tooltip.label, contains('wlan0'));
@@ -155,13 +161,17 @@ void main() {
     }
 
     await pumpStatus(NetworkStatus.local);
-    expect(find.text('Local'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.network), findsOneWidget);
+    expect(find.text('Local'), findsNothing);
     await pumpStatus(NetworkStatus.limited);
-    expect(find.text('Limited'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.triangleAlert), findsOneWidget);
+    expect(find.text('Limited'), findsNothing);
     await pumpStatus(NetworkStatus.captive);
-    expect(find.text('Limited'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.triangleAlert), findsOneWidget);
+    expect(find.text('Limited'), findsNothing);
     await pumpStatus(NetworkStatus.disabled);
-    expect(find.text('Off'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.wifiOff), findsOneWidget);
+    expect(find.text('Off'), findsNothing);
   });
 
   testWidgets('linked, disconnected, off, and connected are distinct', (
@@ -176,7 +186,8 @@ void main() {
         adminUp: true,
       ),
     );
-    expect(find.text('Linked'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.ethernetPort), findsOneWidget);
+    expect(find.text('Linked'), findsNothing);
 
     await _pump(
       tester,
@@ -189,7 +200,8 @@ void main() {
         txBytesPerSecond: 100,
       ),
     );
-    expect(find.text('Disconnected'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.unplug), findsOneWidget);
+    expect(find.text('Disconnected'), findsNothing);
     expect(find.textContaining('↓'), findsNothing);
 
     await _pump(
@@ -201,7 +213,8 @@ void main() {
         adminUp: false,
       ),
     );
-    expect(find.text('Off'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.unplug), findsOneWidget);
+    expect(find.text('Off'), findsNothing);
 
     await _pump(
       tester,
@@ -213,14 +226,16 @@ void main() {
         defaultRoute: true,
       ),
     );
-    expect(find.text('Connected'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.network), findsOneWidget);
+    expect(find.text('Connected'), findsNothing);
   });
 
   testWidgets('showRates false keeps detail in the tooltip only', (
     tester,
   ) async {
     await _pump(tester, _ethernet, showRates: false);
-    expect(find.text('Ethernet'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.ethernetPort), findsOneWidget);
+    expect(find.text('Ethernet'), findsNothing);
     expect(find.textContaining('↓'), findsNothing);
     final tooltip = tester.widget<PillTooltip>(find.byType(PillTooltip));
     expect(tooltip.label, contains('received 1.2M/s'));
@@ -228,13 +243,15 @@ void main() {
 
   testWidgets('no interface renders nothing', (tester) async {
     await _pump(tester, const NetworkSample.none());
+    expect(find.byIcon(LucideIcons.ethernetPort), findsNothing);
     expect(find.text('Ethernet'), findsNothing);
     expect(find.byType(PillTooltip), findsNothing);
   });
 
-  testWidgets('vertical stacks the state over the rates', (tester) async {
+  testWidgets('vertical stacks the glyph over the rates', (tester) async {
     await _pump(tester, _ethernet, vertical: true);
-    expect(find.text('Ethernet'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.ethernetPort), findsOneWidget);
+    expect(find.text('Ethernet'), findsNothing);
     expect(find.text('↓1.2M/s ↑78.1K/s'), findsOneWidget);
   });
 
