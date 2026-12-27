@@ -141,10 +141,23 @@ with an active layout) and falls back to the settings process environment.
   workspace rail centers, and every other module trails. The settings
   application exposes the same choice per module and has no Tray row; legacy
   `tray` placement migrates as described above.
+- `module_groups` (optional array of arrays) — groups of known modules that
+  render as one shared pill, with a crossed-crescent divider between adjacent
+  visible members only. Each module appears in at most one group; duplicates
+  keep the first occurrence, groups with fewer than two members are trimmed,
+  and an empty list omits the key on canonical writes. Members keep stored
+  order; disabled or currently empty members are omitted, and a group left
+  with fewer than two visible members renders as ordinary ungrouped modules.
+  A group takes its first enabled member's zone and its earliest enabled
+  member's position in `modules`.
 - The settings modules page groups rows by zone, drags them between zones
   with edge auto-scroll, and supports `Ctrl+Arrow` reorder plus
-  `Ctrl+Shift+Arrow` zone moves from the drag handle. An enabled row follows
-  the nearest zone while it is dragged. A disabled row enables and moves only
+  `Ctrl+Shift+Arrow` zone moves from the drag handle. Each enabled row also
+  has a `Group with…` action listing other enabled modules to create or join
+  a group; a Module groups card lists each group's members with remove-member
+  and ungroup controls, saved through the same live-reloading settings saver.
+  An enabled row follows the nearest zone while it is dragged. A disabled row
+  enables and moves only
   when released inside a zone's heading or card; releasing over the page
   header, outside every zone, or back on the Disabled card leaves it disabled
   where it was. A disabled row keeps its options gear; opening it shows a
@@ -184,6 +197,10 @@ with an active layout) and falls back to the settings process environment.
   `clock.date_style` (`short`, `long`, or `weekday`, default `short`). On a
   left or right strip the bar hides the date and seconds regardless of these
   keys; the settings inspector disables both toggles and says why.
+- Metric pills paint a Lucide glyph in their caption slot (`metric_icons.dart`);
+  generic captions are glyph-only, configured device or custom captions add
+  text beside the glyph, and tooltips and semantics always retain the full
+  readable label. Network and battery glyphs reflect their current state.
 - `cpu.warn` / `cpu.critical` and `gpu.warn` / `gpu.critical` (number 0–1,
   defaults `0.85` / `0.95`) — tint the load percent when it crosses each
   level; `warn` must stay below `critical`.
@@ -191,8 +208,9 @@ with an active layout) and falls back to the settings process environment.
   optional) — override the default warning and danger tints; the settings
   application picks them on the same color wheel as the accent.
 - `cpu.caption_source` / `gpu.caption_source` (`generic`, `device`, or
-  `custom`, default `generic`) — label each meter with its generic tag, the
-  queried device name, or the typed `caption_prefix`.
+  `custom`, default `generic`) — `generic` paints the Lucide glyph, `device`
+  adds the queried device name (horizontal strips; GPU vendor tags stay
+  textual), and `custom` adds the typed `caption_prefix` beside the glyph.
 - `cpu.sparkline` / `gpu.sparkline` (bool, default `true`) — hide the
   recent-history sparkline.
 - `cpu.show_load_average` (bool, default `true`) — append normalized
@@ -203,9 +221,10 @@ with an active layout) and falls back to the settings process environment.
 - `ram.warn_color` / `ram.critical_color` (`#RRGGBB`, optional) — override
   the default warning and danger tints.
 - `ram.caption_source` (`generic` or `custom`, default `generic`) and
-  `ram.caption_prefix` — label the meter with `RAM` or the typed prefix. RAM
-  has no device-name source. The hover tooltip adds swap used, total, and
-  percentage when the kernel publishes a swap area.
+  `ram.caption_prefix` — `generic` paints the Lucide glyph, `custom` adds the
+  typed prefix beside it; the tooltip keeps the `RAM` label. RAM has no
+  device-name source. The hover tooltip adds swap used, total, and percentage
+  when the kernel publishes a swap area.
 - `ram.sparkline` (bool, default `true`) — hide the recent-history sparkline.
 - `ram` is enabled in the default module list; a document that explicitly
   lists `modules` keeps that list, so an existing setup only gains the pill
@@ -216,8 +235,10 @@ with an active layout) and falls back to the settings process environment.
 - `vram.warn_color` / `vram.critical_color` (`#RRGGBB`, optional) — override
   the default warning and danger tints.
 - `vram.caption_source` (`generic`, `device`, or `custom`, default `generic`)
-  and `vram.caption_prefix` — label each GPU with `VRAM`, its queried device
-  name (NVIDIA), or the typed prefix.
+  and `vram.caption_prefix` — `generic` paints the Lucide glyph, `device`
+  adds its queried device name (NVIDIA, horizontal strips), and `custom` adds
+  the typed prefix beside the glyph; the tooltip keeps the `VRAM`/`VRAM<n>`
+  label.
 - `vram.sparkline` (bool, default `true`) — hide the recent-history sparkline.
 - `vram` is enabled in the default module list and renders only on GPUs that
   publish dedicated memory; existing explicit `modules` lists keep their
@@ -228,8 +249,9 @@ with an active layout) and falls back to the settings process environment.
 - `temperature.warn_color` / `temperature.critical_color` (`#RRGGBB`,
   optional) — override the default warning and danger tints.
 - `temperature.caption_source` (`generic` or `custom`, default `generic`) and
-  `temperature.caption_prefix` — label the meter `CPU` for a CPU sensor,
-  `TEMP` for a fallback sensor, or the typed prefix.
+  `temperature.caption_prefix` — `generic` paints the Lucide thermometer
+  glyph, while `custom` adds the typed prefix beside it; the tooltip keeps
+  the `CPU` (CPU sensor) or `TEMP` (fallback) label.
 - `temperature.sparkline` (bool, default `true`) — hide the recent-history
   sparkline.
 - `temperature` is enabled in the default module list and hides when no hwmon
@@ -244,8 +266,9 @@ with an active layout) and falls back to the settings process environment.
 - `disk.warn_color` / `disk.critical_color` (`#RRGGBB`, optional) — override
   the default warning and danger tints.
 - `disk.caption_source` (`generic` or `custom`, default `generic`) and
-  `disk.caption_prefix` — label the meter `DISK` or the typed prefix. The
-  hover tooltip carries used, total, and free in IEC units.
+  `disk.caption_prefix` — `generic` paints the Lucide hard-drive glyph, while
+  `custom` adds the typed prefix beside it. The hover tooltip carries the
+  `DISK` label plus used, total, and free in IEC units.
 - `disk` is enabled in the default module list and has no sparkline or
   history; it hides when the mount is missing or unreadable.
 - `keyboard_layout` has no options. It auto-detects Hyprland, Sway, or niri,
@@ -268,10 +291,11 @@ with an active layout) and falls back to the settings process environment.
   system bus, its identity and connectivity metadata enriches the pill and
   tooltip; otherwise the kernel link/route reading remains the fallback.
 - `battery.warn` / `battery.critical` (int 1–100, defaults `20` / `10`) —
-  tint the battery gauge and percent while discharging; `critical` must stay
-  below `warn`. The hover tooltip adds the kernel charge state and a
-  minute-rounded time to empty or full when the battery publishes usable
-  power/current counters.
+  select the battery glyph's normal, low, or warning state and tint the
+  percent while discharging; charging always paints the charging glyph;
+  `critical` must stay below `warn`. The hover tooltip adds the kernel charge
+  state and a minute-rounded time to empty or full when the battery publishes
+  usable power/current counters.
 - `media.mode` (`full`, `semi`, or `compact`, default `semi`) — full shows
   the equalizer, now-playing text, and transport keys; semi the equalizer
   and keys; compact only the keys. Right-clicking the pill cycles the modes
