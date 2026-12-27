@@ -157,6 +157,24 @@ services — settings document, wallpaper accent, tray menus, tooltips,
 calendar, volume slider, automatic volume OSD — are blocs too. The settings
 application carries its own blocs under the same rule.
 
+`BarSettings.moduleStations` resolves `module_groups` against `modules`:
+enabled members keep stored order, a group takes the first enabled member's
+zone and the earliest enabled member's position, and groups with fewer than
+two enabled members dissolve to ordinary stations. The strip renders a group
+as one `ModuleGroupPill` with a single `SystemBarEntrance`, a `PillCardScope`
+that makes member `SystemBarCard`s bare inside the shared card, and
+`CrossedCrescentDivider` marks between adjacent currently non-empty members
+(empty members are resolved before the card so they leave no gap). The
+settings modules page edits the same list through `ModulesGroupJoined`,
+`ModulesGroupMemberRemoved`, and `ModulesGroupUngrouped`, which preview and
+save through the shared `DebouncedSaver`; `ModulesReset` clears groups too.
+
+Metric pills share a caption slot: `metric_icons.dart` maps each module to a
+Lucide glyph, `networkMetricIcon` and `batteryMetricIcon` select state-aware
+variants, and `LoadMeter.icon`/`showLabel` paints the glyph alone for generic
+captions or beside configured device/custom text. Tooltips and semantics
+always retain the full readable label.
+
 States that cross a process, control-socket, or diagnostic boundary are
 JSON-shaped. The convention lives on the state's model type
 (`BatteryStatus`, `CpuSample`, `RamSample`, `TemperatureSample`, `DiskSample`,
@@ -290,18 +308,56 @@ memory; already-pinned desktop ids are excluded from its candidates.
 pinned launchers, and running windows; there is no separate `tray` module
 in the catalog. `ModuleScope` provides one `TrayBloc` whenever `apps` is
 enabled, and the strip always renders `AppsTrayPill`: tray items, then one
-apps segment, separated by a single accent-colored tray|apps divider (2 px
-thick, 22 px long, rounded ends) rendered only when both sides are non-empty.
-The apps segment contains every visible pinned launcher in config order,
-whether idle or running, followed by unpinned running windows with no second
-divider. A running pin stays in place and shows an accent-colored crescent-moon
-running indicator wrapping outside the bottom of its icon with a clear ~2 px
-gap (keyed `apps-running-<desktopId>`, thickest at bottom center and tapering
-to pointed tips up the sides, using the pill's `accent.color`);
-its windows are not duplicated as separate running icons. Clicking an idle pin
-launches it; clicking a running pin focuses its focused or first matching
-window; right-click keeps the pin menu. Closing the last matching window clears
-the indicator, and unpinned windows keep focus-workspace, close,
+apps segment, separated by a single accent-colored tray|apps divider rendered
+only when both sides are non-empty. The divider is a genuinely crossed
+twin-crescent X: two slender, pointed accent crescents tilted on opposite
+diagonals (±40 degrees) with coincident bounding centers overlapping at the
+middle, so the strokes visibly intersect like an X (16x22 px centered in the
+22 px band on a horizontal strip, rotated to 22x16 px on a vertical strip,
+keyed `apps-tray-divider`). The apps
+segment contains every visible pinned launcher in config order, whether idle
+or running, followed by unpinned running windows with no second divider. Every
+running app cell paints an accent-colored crescent-moon running indicator with
+a clear ~2 px gap, using the pill's `accent.color`: a running pin uses
+`apps-running-<desktopId>`, stays in place, and wraps the bottom (thick at
+bottom center, pointed tips up the sides) while its windows are not duplicated
+as separate running icons; each unpinned running window uses
+`apps-window-running-<windowId>` and wraps the right side (vertically oriented,
+thick at right-middle, pointed tips top and bottom). All app cells are 22x22
+with a 10x10 icon. Each tray item represents a running tray app and paints the
+inverted top crescent (thick at top center, pointed tips down the sides, keyed
+`tray-running-<itemId>`) in the same 22x22 cell; tray icons shrink from 18 px
+to 10 px to keep the same ~2 px inner gap (11 px would leave ~1.3 px and 12 px
+~0.6 px at the top corners). Each `_AppCell` owns a per-cell
+`AnimationController` (single ticker, disposed on unmount) with three motions.
+Clicking an idle pin to launch fires `AppsLaunchRequested` immediately, never
+awaiting the animation, while one pendulum plays and settles back to idle.
+A newly shown running indicator (idle pin becoming running, a running window
+cell appearing) plays one 800 ms circular 360-degree orbit and settles to its
+static bottom/right crescent. Attention/urgency loops a pendulum: the crescent
+rocks from 3/4 amplitude on one side to 3/4 on the other, grows through 5/6 and
+full 3/4-pi sweep, then reverses back to 3/4 on a smooth cosine envelope.
+Tray `SystemTrayStatus.needsAttention` pendulums its top crescent (keyed
+`tray-attention-<itemId>` over `tray-running-<itemId>`); an urgent unpinned
+window pendulums the right crescent, and an urgent window matching a pin
+pendulums the bottom crescent. `resolveAppsTraySegments` prefers an urgent
+window as the running-pin match (then focused) so that state reaches the pin.
+`WindowInfo.urgent` is populated by Hyprland `j/clients` (`urgent`), Sway
+`get_tree` (`urgent`), and niri windows (`is_urgent`), serialized in
+`toJson`/`fromJson`, while workspace urgency stays derived from the existing
+compositor joins. MediaQuery `disableAnimations` skips orbit and pendulum
+motion while keeping static crescents; tray attention then falls back to the
+bottom-center static dot clear of the top crescent. Icons in both app and tray
+cells pop out at 2x on hover (150 ms ease-out) through the pill's own
+unclipped sizing `Overlay` and `OverlayPortal`/`CompositedTransformFollower`:
+the enlarged copy paints above sibling cells and card chrome at highest
+z-order, unclipped by the cell or pill, while the original icon stays in the
+fixed 22x22 layout so neighbours and hit targets never move; 2x of the 10 px
+icon is 20 px, inside the 32 px strip band. `disableAnimations` suppresses the
+pop-out scale. Clicking an
+idle pin launches it; clicking a running pin focuses its focused or first
+matching window; right-click keeps the pin menu. Closing the last matching
+window clears the indicator, and unpinned windows keep focus-workspace, close,
 send-to-workspace, and pin menus. Tray preference hides both the matching pin
 and its running windows. Dedupe uses `trayItemIdentities` (title, icon
 name, and non-unique StatusNotifier id parts; `:1.23` unique bus names and
