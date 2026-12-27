@@ -11,9 +11,12 @@ Trickster takes Denial's system bar — the floating pills, the accent, the moti
 
 - One Flutter Linux process, one `wlr-layer-shell` surface per output, plus retained overlay surfaces for menus, the calendar, the volume slider, and tooltips — mapped only while open, hidden rather than destroyed so the engine never tears down a live view.
 - Denial-parity modules: clock, battery, media, apps (system tray, pins, and running windows), CPU/GPU, workspaces.
+- Metric pills paint Lucide glyphs in their caption slots (state-aware for
+  network and battery); configured device or custom captions stay as text
+  beside the glyph, with full labels in tooltips and semantics.
 - OpenCode usage: the local server's Go allowance windows and the newest
   session's tokens and cost.
-- RAM: a 1 Hz `/proc/meminfo` meter with thresholds, captions, and a
+- RAM: a 1 Hz `/proc/meminfo` meter with thresholds, optional captions, and a
   sparkline (user-requested addition, not Denial parity).
 - VRAM: a per-GPU dedicated-memory meter from sysfs or NVML, sharing the GPU
   sampler (user-requested addition, not Denial parity).
