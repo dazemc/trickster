@@ -294,8 +294,10 @@ apps segment, separated by a single accent-colored tray|apps divider (2 px
 thick, 22 px long, rounded ends) rendered only when both sides are non-empty.
 The apps segment contains every visible pinned launcher in config order,
 whether idle or running, followed by unpinned running windows with no second
-divider. A running pin stays in place and shows an accent-colored running
-indicator using the pill's `accent.color` (keyed `apps-running-<desktopId>`);
+divider. A running pin stays in place and shows an accent-colored crescent-moon
+running indicator wrapping outside the bottom of its icon with a clear ~2 px
+gap (keyed `apps-running-<desktopId>`, thickest at bottom center and tapering
+to pointed tips up the sides, using the pill's `accent.color`);
 its windows are not duplicated as separate running icons. Clicking an idle pin
 launches it; clicking a running pin focuses its focused or first matching
 window; right-click keeps the pin menu. Closing the last matching window clears
