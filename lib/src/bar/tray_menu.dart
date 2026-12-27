@@ -15,9 +15,13 @@ import 'package:material_ui/material_ui.dart'
         RoundedRectangleBorder,
         SubmenuButton,
         WidgetStatePropertyAll;
+import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/locale.dart';
+import 'package:trickster/src/services/app_launcher.dart';
 import 'package:trickster/src/services/status_notifier.dart';
+import 'package:trickster/src/state/apps_bloc.dart';
+import 'package:trickster/src/state/settings_bloc.dart';
 import 'package:trickster/src/state/tray_bloc.dart';
 import 'package:trickster/src/state/tray_menu.dart';
 import 'package:trickster/src/theme/accent.dart';
@@ -108,18 +112,39 @@ class _TrayMenuSurfaceState extends State<TrayMenuSurface> {
             child: Focus(
               focusNode: _focusNode,
               onKeyEvent: _handleKeyEvent,
-              child: MenuAnchor(
-                controller: _menuController,
-                consumeOutsideTap: true,
-                style: _menuStyle(context, session.accent),
-                onClose: () =>
-                    context.read<TrayMenuBloc>().add(const TrayMenuDismissed()),
-                menuChildren: _buildMenuChildren(
-                  context,
-                  session.accent,
-                  session.entries,
+              child: BlocBuilder<SettingsBloc, BarSettings>(
+                buildWhen: (previous, next) => previous.apps != next.apps,
+                builder: (context, _) => BlocBuilder<AppsBloc, AppsState>(
+                  builder: (context, _) {
+                    final apps = context.read<AppsBloc>();
+                    final pin = apps.pinForTrayItem(session.item);
+                    final desktop = pin == null
+                        ? apps.desktopForTrayItem(session.item)
+                        : null;
+                    return MenuAnchor(
+                      controller: _menuController,
+                      consumeOutsideTap: true,
+                      style: _menuStyle(context, session.accent),
+                      onClose: () => context.read<TrayMenuBloc>().add(
+                        const TrayMenuDismissed(),
+                      ),
+                      menuChildren: <Widget>[
+                        ..._buildMenuChildren(
+                          context,
+                          session.accent,
+                          session.entries,
+                        ),
+                        ..._pinFooter(
+                          context,
+                          session.accent,
+                          pin: pin,
+                          desktop: desktop,
+                        ),
+                      ],
+                      child: const SizedBox.shrink(),
+                    );
+                  },
                 ),
-                child: const SizedBox.shrink(),
               ),
             ),
           ),
@@ -193,6 +218,79 @@ class _TrayMenuSurfaceState extends State<TrayMenuSurface> {
       );
     }
     return output;
+  }
+
+  List<Widget> _pinFooter(
+    BuildContext context,
+    WallpaperAccent accent, {
+    required AppPin? pin,
+    required DesktopApp? desktop,
+  }) {
+    if (pin == null && desktop == null) {
+      return const <Widget>[];
+    }
+    final unpin = pin != null;
+    final l10n = context.l10n;
+    return <Widget>[
+      const Divider(
+        height: 9,
+        thickness: 1,
+        indent: 8,
+        endIndent: 8,
+        color: ShellMediaColors.glassSurface,
+      ),
+      MenuItemButton(
+        key: ValueKey<String>(unpin ? 'tray-menu-unpin' : 'tray-menu-pin'),
+        style: _menuButtonStyle(
+          accent: accent,
+          enabled: true,
+          destructive: false,
+        ),
+        closeOnActivate: false,
+        leadingIcon: Icon(
+          unpin ? LucideIcons.pinOff : LucideIcons.pin,
+          size: 13,
+          color: ShellMediaColors.lightForeground,
+        ),
+        onPressed: () => _togglePin(pin: pin, desktop: desktop),
+        child: Text(
+          unpin ? l10n.appsMenuUnpin : l10n.appsMenuPin,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    ];
+  }
+
+  /// Pins or unpins the tray item's matched app through the settings document,
+  /// then closes the tray menu. The pin write is dispatched before dismissal.
+  void _togglePin({required AppPin? pin, required DesktopApp? desktop}) {
+    final settingsBloc = context.read<SettingsBloc>();
+    final menuBloc = context.read<TrayMenuBloc>();
+    final pins = settingsBloc.state.apps.pins;
+    if (pin != null) {
+      settingsBloc.add(
+        SettingsAppsPinsChanged([
+          for (final candidate in pins)
+            if (candidate.desktopId != pin.desktopId) candidate,
+        ]),
+      );
+    } else if (desktop != null &&
+        !pins.any((candidate) => candidate.desktopId == desktop.desktopId)) {
+      settingsBloc.add(
+        SettingsAppsPinsChanged([
+          ...pins,
+          AppPin(
+            desktopId: desktop.desktopId,
+            name: desktop.name,
+            icon: desktop.icon ?? '',
+            wmClass: desktop.wmClass ?? '',
+          ),
+        ]),
+      );
+    }
+    menuBloc.add(const TrayMenuDismissed());
   }
 
   MenuStyle _menuStyle(BuildContext context, WallpaperAccent accent) {

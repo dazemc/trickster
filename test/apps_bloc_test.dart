@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/services/app_launcher.dart';
+import 'package:trickster/src/services/status_notifier.dart';
 import 'package:trickster/src/services/workspaces.dart';
 import 'package:trickster/src/state/apps_bloc.dart';
 
@@ -62,6 +63,73 @@ const _missingPin = AppPin(
   name: 'Gone',
   icon: 'gone',
   wmClass: '',
+);
+
+const _qbittorrent = DesktopApp(
+  desktopId: 'org.qbittorrent.qBittorrent.desktop',
+  name: 'qBittorrent',
+  icon: 'qbittorrent',
+  exec: 'qbittorrent',
+  wmClass: 'org.qbittorrent.qBittorrent',
+  desktopFilePath: '/apps/org.qbittorrent.qBittorrent.desktop',
+);
+
+const _qbittorrentPin = AppPin(
+  desktopId: 'org.qbittorrent.qBittorrent.desktop',
+  name: 'qBittorrent',
+  icon: 'qbittorrent',
+  wmClass: 'org.qbittorrent.qBittorrent',
+);
+
+const _appImagePin = AppPin(
+  desktopId: 'appimage.desktop',
+  name: 'AppImage',
+  icon: 'appimage',
+  wmClass: '',
+);
+
+const _qbittorrentTray = SystemTrayItem(
+  id: 'status-notifier:org.qbittorrent.qBittorrent:/StatusNotifierItem',
+  title: 'qBittorrent',
+  status: SystemTrayStatus.active,
+  iconName: 'qbittorrent',
+  iconThemePath: '',
+  iconPixmap: null,
+  menuAvailable: true,
+  primaryOpensMenu: false,
+);
+
+const _firefoxTray = SystemTrayItem(
+  id: 'status-notifier:firefox:/StatusNotifierItem',
+  title: 'Firefox',
+  status: SystemTrayStatus.active,
+  iconName: 'firefox',
+  iconThemePath: '',
+  iconPixmap: null,
+  menuAvailable: true,
+  primaryOpensMenu: false,
+);
+
+const _uniqueTray = SystemTrayItem(
+  id: 'status-notifier::1.23:/StatusNotifierItem',
+  title: '',
+  status: SystemTrayStatus.active,
+  iconName: '',
+  iconThemePath: '',
+  iconPixmap: null,
+  menuAvailable: false,
+  primaryOpensMenu: false,
+);
+
+const _shortAppTray = SystemTrayItem(
+  id: 'status-notifier:app:/StatusNotifierItem',
+  title: 'App',
+  status: SystemTrayStatus.active,
+  iconName: 'app',
+  iconThemePath: '',
+  iconPixmap: null,
+  menuAvailable: false,
+  primaryOpensMenu: false,
 );
 
 void main() {
@@ -180,6 +248,48 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(started, isFalse);
       expect(logs, ['trickster: Gone is not installed']);
+    });
+
+    test('matches a tray item to its desktop entry once loaded', () async {
+      final bloc = AppsBloc(
+        catalog: _FakeCatalog(const [_qbittorrent, _browser]),
+      );
+      addTearDown(bloc.close);
+
+      expect(bloc.desktopForTrayItem(_qbittorrentTray), isNull);
+
+      final loaded = bloc.stream.firstWhere(
+        (state) => state.resolved.isNotEmpty,
+      );
+      bloc.add(const AppsConfigured([_browserPin]));
+      await loaded;
+
+      expect(bloc.desktopForTrayItem(_qbittorrentTray), _qbittorrent);
+      expect(bloc.desktopForTrayItem(_firefoxTray), _browser);
+      expect(bloc.desktopForTrayItem(_uniqueTray), isNull);
+      expect(bloc.desktopForTrayItem(_shortAppTray), isNull);
+    });
+
+    test('matches a tray item to its pin with the dedupe heuristic', () {
+      final bloc = AppsBloc(
+        catalog: _FakeCatalog(const [_qbittorrent, _browser]),
+        initial: const AppsState(
+          pins: [_browserPin, _appImagePin, _qbittorrentPin],
+        ),
+      );
+      addTearDown(bloc.close);
+
+      expect(bloc.pinForTrayItem(_qbittorrentTray), _qbittorrentPin);
+      expect(bloc.pinForTrayItem(_firefoxTray), _browserPin);
+      expect(bloc.pinForTrayItem(_uniqueTray), isNull);
+      expect(bloc.pinForTrayItem(_shortAppTray), isNull);
+
+      final unrelated = AppsBloc(
+        catalog: _FakeCatalog(const [_browser]),
+        initial: const AppsState(pins: [_browserPin, _appImagePin]),
+      );
+      addTearDown(unrelated.close);
+      expect(unrelated.pinForTrayItem(_qbittorrentTray), isNull);
     });
   });
 

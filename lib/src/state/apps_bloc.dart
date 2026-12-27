@@ -4,6 +4,8 @@ import 'package:equatable/equatable.dart';
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/logging.dart';
 import 'package:trickster/src/services/app_launcher.dart';
+import 'package:trickster/src/services/status_notifier.dart';
+import 'package:trickster/src/services/tray_app_match.dart';
 import 'package:trickster/src/services/workspaces.dart';
 
 sealed class AppsEvent extends Equatable {
@@ -160,6 +162,37 @@ class AppsBloc extends Bloc<AppsEvent, AppsState> {
       if (normalizeAppIdentity(_withoutDesktopSuffix(pin.desktopId)) ==
               identity ||
           normalizeAppIdentity(pin.name) == identity) {
+        return pin;
+      }
+    }
+    return null;
+  }
+
+  /// The catalog entry that best matches [item]'s tray identities using the
+  /// same rules the tray/apps dedupe uses. Null until the catalog has loaded
+  /// or when nothing matches.
+  DesktopApp? desktopForTrayItem(SystemTrayItem item) {
+    final identities = trayItemIdentities(item);
+    if (identities.isEmpty) {
+      return null;
+    }
+    for (final app in _catalogApps) {
+      if (desktopAppMatchesTrayIdentities(app, identities)) {
+        return app;
+      }
+    }
+    return null;
+  }
+
+  /// The pinned launcher that represents [item], when one matches its tray
+  /// identities with the same rules the merged pill uses to hide duplicates.
+  AppPin? pinForTrayItem(SystemTrayItem item) {
+    final identities = trayItemIdentities(item);
+    if (identities.isEmpty) {
+      return null;
+    }
+    for (final pin in state.pins) {
+      if (pinMatchesTrayIdentities(pin, identities)) {
         return pin;
       }
     }
