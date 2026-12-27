@@ -31,11 +31,8 @@ export 'package:trickster/src/services/tray_app_match.dart'
         minTrayAppContainmentLength,
         trayItemIdentities;
 
-/// Key on the divider between the system-tray and pinned-app segments.
+/// Key on the divider between the system-tray and apps segments.
 const Key appsTrayDividerKey = ValueKey<String>('apps-tray-divider');
-
-/// Key on the divider between the pinned-app and running-window segments.
-const Key appsPinsDividerKey = ValueKey<String>('apps-pins-divider');
 
 Set<String> _windowTrayIdentities(WindowInfo window, DesktopApp? desktop) {
   return <String>{
@@ -44,33 +41,44 @@ Set<String> _windowTrayIdentities(WindowInfo window, DesktopApp? desktop) {
   };
 }
 
-/// The segments of the tray/apps cluster. Pinned icons are idle-only; every
-/// running window is in [runningWindows], including windows belonging to a
-/// pinned app. Tray items win over both app sections.
+/// The segments of the tray/apps cluster. Pinned launchers stay in [pins] in
+/// config order whether idle or running; [runningPins] maps each visible
+/// running pin to the window a click focuses. [runningWindows] holds only
+/// unpinned windows that are not represented by a tray item. Tray items win
+/// over both app sections.
 class AppsTraySegments {
   const AppsTraySegments({
     this.trayItems = const <SystemTrayItem>[],
-    this.idlePins = const <AppPin>[],
+    this.pins = const <AppPin>[],
+    this.runningPins = const <String, WindowInfo>{},
     this.runningWindows = const <WindowInfo>[],
   });
 
   final List<SystemTrayItem> trayItems;
-  final List<AppPin> idlePins;
+  final List<AppPin> pins;
+  final Map<String, WindowInfo> runningPins;
   final List<WindowInfo> runningWindows;
 
   bool get hasTray => trayItems.isNotEmpty;
-  bool get hasIdlePins => idlePins.isNotEmpty;
+  bool get hasPins => pins.isNotEmpty;
   bool get hasRunningWindows => runningWindows.isNotEmpty;
-  bool get isEmpty => !hasTray && !hasIdlePins && !hasRunningWindows;
+  bool get hasApps => hasPins || hasRunningWindows;
+  bool get isEmpty => !hasTray && !hasApps;
+
+  bool isRunning(AppPin pin) => runningPins.containsKey(pin.desktopId);
+
+  WindowInfo? runningWindowFor(AppPin pin) => runningPins[pin.desktopId];
 }
 
 /// Splits tray items, configured pins, and running windows into the pill's
-/// three segments.
+/// tray and apps segments.
 ///
-/// A pin is idle unless one of its windows is open; a running pin is hidden
-/// from the idle segment and its windows show in the running segment. A tray
-/// item representing an app hides both that app's pin and its running
-/// windows, so the tray icon is the single representative.
+/// Pins stay in the apps segment in config order whether idle or running. A
+/// running pin keeps its place and gets an entry in
+/// [AppsTraySegments.runningPins]; its windows are not duplicated in
+/// [AppsTraySegments.runningWindows]. A tray item representing an app hides
+/// both that app's pin and its running windows, so the tray icon is the single
+/// representative.
 AppsTraySegments resolveAppsTraySegments({
   required List<SystemTrayItem> trayItems,
   required AppsState apps,
@@ -105,36 +113,42 @@ AppsTraySegments resolveAppsTraySegments({
     }
     candidates.add((window, pin));
   }
-  final runningPins = <String>{};
+  final runningPins = <String, WindowInfo>{};
   final runningWindows = <WindowInfo>[];
   for (final (window, pin) in candidates) {
     if (pin != null && hiddenPins.contains(pin.desktopId)) {
       continue;
     }
-    if (pin != null) {
-      runningPins.add(pin.desktopId);
+    if (pin == null) {
+      runningWindows.add(window);
+      continue;
     }
-    runningWindows.add(window);
+    // Prefer the focused window when an app has several open windows.
+    final previous = runningPins[pin.desktopId];
+    if (previous == null || (!previous.focused && window.focused)) {
+      runningPins[pin.desktopId] = window;
+    }
   }
-  final idlePins = <AppPin>[
+  final pins = <AppPin>[
     for (final pin in apps.pins)
-      if (!hiddenPins.contains(pin.desktopId) &&
-          !runningPins.contains(pin.desktopId))
-        pin,
+      if (!hiddenPins.contains(pin.desktopId)) pin,
   ];
   return AppsTraySegments(
     trayItems: List<SystemTrayItem>.unmodifiable(trayItems),
-    idlePins: List<AppPin>.unmodifiable(idlePins),
+    pins: List<AppPin>.unmodifiable(pins),
+    runningPins: Map<String, WindowInfo>.unmodifiable(runningPins),
     runningWindows: List<WindowInfo>.unmodifiable(runningWindows),
   );
 }
 
-/// Builds the idle pinned-launcher cells: click launches, right-click opens
-/// the pin menu (Launch, Unpin).
+/// Builds the pinned-launcher cells in config order: click launches an idle
+/// pin or focuses a running pin's matched window; right-click opens the pin
+/// menu (Launch, Unpin). A running pin shows an accent-colored dot.
 List<Widget> _buildPinCells(
   BuildContext context, {
   required WallpaperAccent accent,
   required List<AppPin> pins,
+  required Map<String, WindowInfo> runningPins,
   required Map<String, DesktopApp> resolved,
   required SystemBarSide side,
   required double thickness,
@@ -144,27 +158,44 @@ List<Widget> _buildPinCells(
   final l10n = context.l10n;
   return <Widget>[
     for (final pin in pins)
-      _AppCell(
-        key: ValueKey<String>('apps-pin-${pin.desktopId}'),
-        accent: accent,
-        label: l10n.appsPinTooltipIdle(pin.name),
-        icon: _AppIcon(
-          path: resolved[pin.desktopId]?.iconPath,
-          resolve: () => bloc.iconPathForPin(pin),
-          token: 'pin:${pin.desktopId}:${resolved[pin.desktopId]?.iconPath}',
-          cache: cache,
-          dimension: AppsPill._iconExtent,
-          fallback: _fallbackGlyph(),
-        ),
-        onTap: () => context.read<AppsBloc>().add(AppsLaunchRequested(pin)),
-        onSecondaryTap: (position) => openAppsMenu(
-          context: context,
-          target: AppsMenuPinTarget(pin),
-          accent: accent,
-          click: position,
-          side: side,
-          thickness: thickness,
-        ),
+      Builder(
+        builder: (context) {
+          final running = runningPins[pin.desktopId];
+          final isRunning = running != null;
+          return _AppCell(
+            key: ValueKey<String>('apps-pin-${pin.desktopId}'),
+            accent: accent,
+            label: isRunning
+                ? l10n.appsPinTooltipRunning(pin.name)
+                : l10n.appsPinTooltipIdle(pin.name),
+            running: isRunning,
+            runningKey: ValueKey<String>('apps-running-${pin.desktopId}'),
+            icon: _AppIcon(
+              path: resolved[pin.desktopId]?.iconPath,
+              resolve: () => bloc.iconPathForPin(pin),
+              token:
+                  'pin:${pin.desktopId}:${resolved[pin.desktopId]?.iconPath}',
+              cache: cache,
+              dimension: AppsPill._iconExtent,
+              fallback: _fallbackGlyph(),
+            ),
+            onTap: () {
+              if (running != null) {
+                context.read<WindowsBloc>().add(WindowsFocusRequested(running));
+              } else {
+                context.read<AppsBloc>().add(AppsLaunchRequested(pin));
+              }
+            },
+            onSecondaryTap: (position) => openAppsMenu(
+              context: context,
+              target: AppsMenuPinTarget(pin),
+              accent: accent,
+              click: position,
+              side: side,
+              thickness: thickness,
+            ),
+          );
+        },
       ),
   ];
 }
@@ -274,10 +305,10 @@ Widget _segmentDivider({
 Map<String, DesktopApp> _resolvedByDesktopId(AppsState apps) =>
     <String, DesktopApp>{for (final app in apps.resolved) app.desktopId: app};
 
-/// The Apps pill: idle pinned launchers first, then every running window
-/// (including windows of pinned apps). A divider separates the two when both
-/// are present. Each icon keeps a fixed cell so live window churn never
-/// resizes an icon.
+/// The Apps pill: pinned launchers in config order, then unpinned running
+/// windows, all in one segment with no divider. Running pins show their
+/// running indicator in place. Each icon keeps a fixed cell so live window
+/// churn never resizes an icon.
 class AppsPill extends StatelessWidget {
   const AppsPill({
     required this.accent,
@@ -314,7 +345,7 @@ class AppsPill extends StatelessWidget {
       pinForWindow: bloc.pinForWindow,
       desktopForWindow: bloc.desktopForWindow,
     );
-    if (!segments.hasIdlePins && !segments.hasRunningWindows) {
+    if (!segments.hasPins && !segments.hasRunningWindows) {
       return const SizedBox.shrink();
     }
     final cache = artwork ?? PipArtworkCache.shared;
@@ -322,7 +353,8 @@ class AppsPill extends StatelessWidget {
     final pinCells = _buildPinCells(
       context,
       accent: accent,
-      pins: segments.idlePins,
+      pins: segments.pins,
+      runningPins: segments.runningPins,
       resolved: resolved,
       side: side,
       thickness: thickness,
@@ -336,36 +368,24 @@ class AppsPill extends StatelessWidget {
       thickness: thickness,
       cache: cache,
     );
-    final children = <Widget>[
-      if (pinCells.isNotEmpty)
-        _cellSegment(vertical: vertical, cells: pinCells),
-      if (pinCells.isNotEmpty && windowCells.isNotEmpty)
-        _segmentDivider(
-          key: appsPinsDividerKey,
-          vertical: vertical,
-          accent: accent,
-        ),
-      if (windowCells.isNotEmpty)
-        _cellSegment(vertical: vertical, cells: windowCells),
-    ];
     return SystemBarCard(
       accent: accent,
       padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Flex(
-        direction: vertical ? Axis.vertical : Axis.horizontal,
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: children,
+      child: _cellSegment(
+        vertical: vertical,
+        cells: <Widget>[...pinCells, ...windowCells],
       ),
     );
   }
 }
 
-/// The unified Apps module pill: system-tray items, a divider, idle pinned
-/// launchers, another divider, then running windows. Empty segments and
-/// dividers adjacent to them disappear; a divider only sits between two
-/// non-empty segments. Tray items win over matching pins and running windows.
-/// One Apps toggle owns the whole cluster.
+/// The unified Apps module pill: system-tray items, then one apps segment
+/// with pinned launchers in config order (running or idle) followed by
+/// unpinned running windows. A single accent-colored divider separates the
+/// tray from the apps segment only when both sides are non-empty. Running
+/// pins show an accent-colored running indicator in place and are not
+/// duplicated as running-window icons. Tray items win over matching pins and
+/// running windows. One Apps toggle owns the whole cluster.
 class AppsTrayPill extends StatelessWidget {
   const AppsTrayPill({
     required this.accent,
@@ -381,7 +401,6 @@ class AppsTrayPill extends StatelessWidget {
   });
 
   static const Key trayDividerKey = appsTrayDividerKey;
-  static const Key pinsDividerKey = appsPinsDividerKey;
 
   final WallpaperAccent accent;
   final AppsState apps;
@@ -428,7 +447,8 @@ class AppsTrayPill extends StatelessWidget {
     final pinCells = _buildPinCells(
       context,
       accent: accent,
-      pins: segments.idlePins,
+      pins: segments.pins,
+      runningPins: segments.runningPins,
       resolved: resolved,
       side: side,
       thickness: thickness,
@@ -442,27 +462,18 @@ class AppsTrayPill extends StatelessWidget {
       thickness: thickness,
       cache: cache,
     );
-    final ordered = <(String, Widget)>[
-      if (segments.hasTray) ('tray', traySegment),
-      if (pinCells.isNotEmpty)
-        ('pins', _cellSegment(vertical: vertical, cells: pinCells)),
-      if (windowCells.isNotEmpty)
-        ('running', _cellSegment(vertical: vertical, cells: windowCells)),
+    final appCells = <Widget>[...pinCells, ...windowCells];
+    final children = <Widget>[
+      if (segments.hasTray) traySegment,
+      if (segments.hasTray && appCells.isNotEmpty)
+        _segmentDivider(
+          key: appsTrayDividerKey,
+          vertical: vertical,
+          accent: accent,
+        ),
+      if (appCells.isNotEmpty)
+        _cellSegment(vertical: vertical, cells: appCells),
     ];
-    final children = <Widget>[];
-    for (var index = 0; index < ordered.length; index += 1) {
-      if (index > 0) {
-        final left = ordered[index - 1].$1;
-        children.add(
-          _segmentDivider(
-            key: left == 'pins' ? appsPinsDividerKey : appsTrayDividerKey,
-            vertical: vertical,
-            accent: accent,
-          ),
-        );
-      }
-      children.add(ordered[index].$2);
-    }
     return SystemBarCard(
       accent: accent,
       padding: const EdgeInsets.symmetric(horizontal: 5),
@@ -483,6 +494,8 @@ class _AppCell extends StatelessWidget {
     required this.icon,
     required this.onTap,
     required this.onSecondaryTap,
+    this.running = false,
+    this.runningKey,
     super.key,
   });
 
@@ -491,6 +504,8 @@ class _AppCell extends StatelessWidget {
   final Widget icon;
   final VoidCallback onTap;
   final ValueChanged<Offset> onSecondaryTap;
+  final bool running;
+  final Key? runningKey;
 
   @override
   Widget build(BuildContext context) {
@@ -524,7 +539,32 @@ class _AppCell extends StatelessWidget {
               child: SizedBox(
                 width: AppsPill.itemWidth,
                 height: AppsPill.crossExtent,
-                child: Stack(alignment: Alignment.center, children: [icon]),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    icon,
+                    if (running)
+                      Positioned(
+                        right: 1,
+                        bottom: 1,
+                        child: Container(
+                          key: runningKey,
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: accent.color,
+                            border: Border.all(
+                              color: ShellMediaColors.darkness.withValues(
+                                alpha: 0.55,
+                              ),
+                              width: 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),

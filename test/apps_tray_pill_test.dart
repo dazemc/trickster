@@ -317,7 +317,7 @@ void main() {
       title: window.title,
     );
 
-    test('launch moves a pin to running; close returns it to idle', () {
+    test('pins stay in place while running; close clears the indicator', () {
       const apps = AppsState(pins: [_alacrittyPin], resolved: [_alacritty]);
       final idle = resolveAppsTraySegments(
         trayItems: const [],
@@ -326,18 +326,31 @@ void main() {
         pinForWindow: pinFor,
         desktopForWindow: desktopFor,
       );
-      expect(idle.idlePins, [_alacrittyPin]);
+      expect(idle.pins, [_alacrittyPin]);
+      expect(idle.runningPins, isEmpty);
+      expect(idle.isRunning(_alacrittyPin), isFalse);
       expect(idle.runningWindows, isEmpty);
 
+      const focused = WindowInfo(
+        id: 'w-alacritty-focused',
+        title: 'htop',
+        appId: 'Alacritty',
+        workspaceId: '3',
+        workspaceName: '3',
+        focused: true,
+      );
       final running = resolveAppsTraySegments(
         trayItems: const [],
         apps: apps,
-        windows: const WindowsState([_alacrittyWindow, _alacrittyWindow2]),
+        windows: const WindowsState([_alacrittyWindow, focused]),
         pinForWindow: pinFor,
         desktopForWindow: desktopFor,
       );
-      expect(running.idlePins, isEmpty);
-      expect(running.runningWindows, [_alacrittyWindow, _alacrittyWindow2]);
+      expect(running.pins, [_alacrittyPin]);
+      expect(running.isRunning(_alacrittyPin), isTrue);
+      expect(running.runningWindowFor(_alacrittyPin), focused);
+      expect(running.runningPins.keys, ['Alacritty.desktop']);
+      expect(running.runningWindows, isEmpty);
 
       final closed = resolveAppsTraySegments(
         trayItems: const [],
@@ -346,7 +359,8 @@ void main() {
         pinForWindow: pinFor,
         desktopForWindow: desktopFor,
       );
-      expect(closed.idlePins, [_alacrittyPin]);
+      expect(closed.pins, [_alacrittyPin]);
+      expect(closed.runningPins, isEmpty);
       expect(closed.runningWindows, isEmpty);
     });
 
@@ -365,25 +379,27 @@ void main() {
         desktopForWindow: desktopFor,
       );
       expect(segments.trayItems, [_trayQbittorrent]);
-      expect(segments.idlePins, [_alacrittyPin]);
+      expect(segments.pins, [_alacrittyPin]);
+      expect(segments.runningPins, isEmpty);
       expect(segments.runningWindows, [_firefoxWindow]);
     });
 
-    test('a running unpinned window stays in the running segment', () {
+    test('unpinned running windows follow pins in the apps segment', () {
       final segments = resolveAppsTraySegments(
         trayItems: const [],
         apps: const AppsState(pins: [_alacrittyPin], resolved: [_alacritty]),
-        windows: const WindowsState([_firefoxWindow]),
+        windows: const WindowsState([_alacrittyWindow, _firefoxWindow]),
         pinForWindow: pinFor,
         desktopForWindow: desktopFor,
       );
-      expect(segments.idlePins, [_alacrittyPin]);
+      expect(segments.pins, [_alacrittyPin]);
+      expect(segments.isRunning(_alacrittyPin), isTrue);
       expect(segments.runningWindows, [_firefoxWindow]);
     });
   });
 
   group('AppsTrayPill', () {
-    testWidgets('renders tray, divider, pins, divider, running in one card', (
+    testWidgets('renders tray, divider, then pins and running in one card', (
       tester,
     ) async {
       final apps = const AppsState(
@@ -402,24 +418,23 @@ void main() {
       final tray = find.byKey(_trayQbittorrentKey);
       final trayDivider = find.byKey(appsTrayDividerKey);
       final pin = find.byKey(_alacrittyPinKey);
-      final pinsDivider = find.byKey(appsPinsDividerKey);
       final window = find.byKey(_firefoxWindowKey);
       expect(tray, findsOneWidget);
       expect(trayDivider, findsOneWidget);
       expect(pin, findsOneWidget);
-      expect(pinsDivider, findsOneWidget);
       expect(window, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('apps-pins-divider')),
+        findsNothing,
+      );
       expect(tester.getSize(trayDivider), const Size(2, 22));
-      expect(tester.getSize(pinsDivider), const Size(2, 22));
-      for (final divider in [trayDivider, pinsDivider]) {
-        final box = tester.widget<Container>(divider);
-        final decoration = box.decoration! as BoxDecoration;
-        expect(decoration.color, _accent.color);
-        expect(
-          decoration.borderRadius,
-          const BorderRadius.all(Radius.circular(1)),
-        );
-      }
+      final box = tester.widget<Container>(trayDivider);
+      final decoration = box.decoration! as BoxDecoration;
+      expect(decoration.color, _accent.color);
+      expect(
+        decoration.borderRadius,
+        const BorderRadius.all(Radius.circular(1)),
+      );
       expect(
         tester.getCenter(tray).dx,
         lessThan(tester.getCenter(trayDivider).dx),
@@ -428,17 +443,10 @@ void main() {
         tester.getCenter(trayDivider).dx,
         lessThan(tester.getCenter(pin).dx),
       );
-      expect(
-        tester.getCenter(pin).dx,
-        lessThan(tester.getCenter(pinsDivider).dx),
-      );
-      expect(
-        tester.getCenter(pinsDivider).dx,
-        lessThan(tester.getCenter(window).dx),
-      );
+      expect(tester.getCenter(pin).dx, lessThan(tester.getCenter(window).dx));
     });
 
-    testWidgets('draws only dividers between non-empty adjacent segments', (
+    testWidgets('draws only the tray|apps divider between non-empty sides', (
       tester,
     ) async {
       final apps = const AppsState(
@@ -446,7 +454,7 @@ void main() {
         resolved: [_alacritty],
       );
 
-      // No tray: pinned | divider | running.
+      // No tray: pins and unpinned windows share one segment, no divider.
       await _pumpMerged(
         tester,
         apps: apps,
@@ -455,7 +463,12 @@ void main() {
         catalog: const [_alacritty, _firefox],
       );
       expect(find.byKey(appsTrayDividerKey), findsNothing);
-      expect(find.byKey(appsPinsDividerKey), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('apps-pins-divider')),
+        findsNothing,
+      );
+      expect(find.byKey(_alacrittyPinKey), findsOneWidget);
+      expect(find.byKey(_firefoxWindowKey), findsOneWidget);
 
       // No pins: tray | divider | running.
       await tester.pumpWidget(const SizedBox.shrink());
@@ -467,7 +480,10 @@ void main() {
         catalog: const [_firefox, _qbittorrent],
       );
       expect(find.byKey(appsTrayDividerKey), findsOneWidget);
-      expect(find.byKey(appsPinsDividerKey), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('apps-pins-divider')),
+        findsNothing,
+      );
 
       // No running: tray | divider | pinned.
       await tester.pumpWidget(const SizedBox.shrink());
@@ -479,9 +495,12 @@ void main() {
         catalog: const [_alacritty, _qbittorrent],
       );
       expect(find.byKey(appsTrayDividerKey), findsOneWidget);
-      expect(find.byKey(appsPinsDividerKey), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('apps-pins-divider')),
+        findsNothing,
+      );
 
-      // One segment only: no divider.
+      // One side only: no divider.
       await tester.pumpWidget(const SizedBox.shrink());
       await _pumpMerged(
         tester,
@@ -491,7 +510,10 @@ void main() {
         catalog: const [_alacritty],
       );
       expect(find.byKey(appsTrayDividerKey), findsNothing);
-      expect(find.byKey(appsPinsDividerKey), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('apps-pins-divider')),
+        findsNothing,
+      );
       expect(find.byKey(_alacrittyPinKey), findsOneWidget);
     });
 
@@ -504,11 +526,14 @@ void main() {
       );
       expect(find.byType(SystemBarCard), findsNothing);
       expect(find.byKey(appsTrayDividerKey), findsNothing);
-      expect(find.byKey(appsPinsDividerKey), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('apps-pins-divider')),
+        findsNothing,
+      );
       expect(tester.getSize(find.byType(AppsTrayPill)), Size.zero);
     });
 
-    testWidgets('vertical layout stacks segments with horizontal dividers', (
+    testWidgets('vertical layout stacks tray and apps with one divider', (
       tester,
     ) async {
       final apps = const AppsState(
@@ -529,19 +554,19 @@ void main() {
       final tray = find.byKey(_trayQbittorrentKey);
       final trayDivider = find.byKey(appsTrayDividerKey);
       final pin = find.byKey(_alacrittyPinKey);
-      final pinsDivider = find.byKey(appsPinsDividerKey);
       final window = find.byKey(_firefoxWindowKey);
+      expect(
+        find.byKey(const ValueKey<String>('apps-pins-divider')),
+        findsNothing,
+      );
       expect(tester.getSize(trayDivider), const Size(22, 2));
-      expect(tester.getSize(pinsDivider), const Size(22, 2));
-      for (final divider in [trayDivider, pinsDivider]) {
-        final box = tester.widget<Container>(divider);
-        final decoration = box.decoration! as BoxDecoration;
-        expect(decoration.color, _accent.color);
-        expect(
-          decoration.borderRadius,
-          const BorderRadius.all(Radius.circular(1)),
-        );
-      }
+      final box = tester.widget<Container>(trayDivider);
+      final decoration = box.decoration! as BoxDecoration;
+      expect(decoration.color, _accent.color);
+      expect(
+        decoration.borderRadius,
+        const BorderRadius.all(Radius.circular(1)),
+      );
       expect(
         tester.getCenter(tray).dy,
         lessThan(tester.getCenter(trayDivider).dy),
@@ -550,14 +575,7 @@ void main() {
         tester.getCenter(trayDivider).dy,
         lessThan(tester.getCenter(pin).dy),
       );
-      expect(
-        tester.getCenter(pin).dy,
-        lessThan(tester.getCenter(pinsDivider).dy),
-      );
-      expect(
-        tester.getCenter(pinsDivider).dy,
-        lessThan(tester.getCenter(window).dy),
-      );
+      expect(tester.getCenter(pin).dy, lessThan(tester.getCenter(window).dy));
     });
 
     testWidgets('prefers the tray over matching pins and windows', (
@@ -581,7 +599,10 @@ void main() {
       expect(find.byKey(_alacrittyPinKey), findsOneWidget);
       expect(find.byKey(_firefoxWindowKey), findsOneWidget);
       expect(find.byKey(appsTrayDividerKey), findsOneWidget);
-      expect(find.byKey(appsPinsDividerKey), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('apps-pins-divider')),
+        findsNothing,
+      );
     });
 
     testWidgets('drops an exact-name pin and its windows in favor of tray', (
@@ -603,30 +624,94 @@ void main() {
       expect(find.byKey(_alacrittyWindowKey), findsNothing);
       expect(find.byKey(_trayAlacrittyKey), findsOneWidget);
       expect(find.byKey(appsTrayDividerKey), findsNothing);
-      expect(find.byKey(appsPinsDividerKey), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('apps-pins-divider')),
+        findsNothing,
+      );
     });
 
-    testWidgets('shows a running pinned app in running and hides its pin', (
+    testWidgets('shows a running pin in place with an accent indicator', (
       tester,
     ) async {
       final apps = const AppsState(
         pins: [_alacrittyPin],
         resolved: [_alacritty],
       );
+      final windows = const WindowsState([
+        _alacrittyWindow,
+        _alacrittyWindow2,
+        WindowInfo(
+          id: 'w-alacritty-focused',
+          title: 'htop',
+          appId: 'Alacritty',
+          workspaceId: '3',
+          workspaceName: '3',
+          focused: true,
+        ),
+      ]);
+      final harness = await _pumpMerged(
+        tester,
+        apps: apps,
+        windows: windows,
+        trayItems: const [_trayQbittorrent],
+        catalog: const [_alacritty, _qbittorrent],
+      );
+
+      expect(find.byKey(_trayQbittorrentKey), findsOneWidget);
+      expect(find.byKey(_alacrittyPinKey), findsOneWidget);
+      expect(find.byKey(_alacrittyWindowKey), findsNothing);
+      expect(find.byKey(_alacrittyWindow2Key), findsNothing);
+      final indicator = find.byKey(
+        const ValueKey<String>('apps-running-Alacritty.desktop'),
+      );
+      expect(indicator, findsOneWidget);
+      final decoration =
+          tester.widget<Container>(indicator).decoration! as BoxDecoration;
+      expect(decoration.color, _accent.color);
+      expect(decoration.shape, BoxShape.circle);
+      expect(find.byKey(appsTrayDividerKey), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('apps-pins-divider')),
+        findsNothing,
+      );
+
+      await tester.tap(find.byKey(_alacrittyPinKey));
+      await tester.pump();
+      expect(harness.windows.events.single, isA<WindowsFocusRequested>());
+      expect(
+        (harness.windows.events.single as WindowsFocusRequested).window.id,
+        'w-alacritty-focused',
+      );
+      expect(harness.apps.events, isEmpty);
+
+      final menu = tester
+          .element(find.byType(AppsTrayPill))
+          .read<AppsMenuBloc>();
+
+      await tester.tap(
+        find.byKey(_alacrittyPinKey),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+      expect(menu.state.isOpen, isTrue);
+      expect(
+        (menu.state.session!.target as AppsMenuPinTarget).pin.desktopId,
+        'Alacritty.desktop',
+      );
+      menu.add(const AppsMenuDismissed());
+      await tester.pump();
+      await tester.pump();
+
       await _pumpMerged(
         tester,
         apps: apps,
-        windows: const WindowsState([_alacrittyWindow, _alacrittyWindow2]),
-        trayItems: const [],
-        catalog: const [_alacritty],
+        windows: const WindowsState(),
+        trayItems: const [_trayQbittorrent],
+        catalog: const [_alacritty, _qbittorrent],
       );
-
-      expect(find.byKey(_alacrittyPinKey), findsNothing);
-      expect(find.byKey(_alacrittyWindowKey), findsOneWidget);
-      expect(find.byKey(_alacrittyWindow2Key), findsOneWidget);
-      // Only the running segment is present.
-      expect(find.byKey(appsPinsDividerKey), findsNothing);
-      expect(find.byKey(appsTrayDividerKey), findsNothing);
+      expect(find.byKey(_alacrittyPinKey), findsOneWidget);
+      expect(find.byKey(appsTrayDividerKey), findsOneWidget);
+      expect(indicator, findsNothing);
     });
 
     testWidgets('keeps unrelated apps beside the tray', (tester) async {
@@ -645,7 +730,10 @@ void main() {
       expect(find.byKey(_trayFirefoxKey), findsOneWidget);
       expect(find.byKey(_alacrittyPinKey), findsOneWidget);
       expect(find.byKey(appsTrayDividerKey), findsOneWidget);
-      expect(find.byKey(appsPinsDividerKey), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('apps-pins-divider')),
+        findsNothing,
+      );
     });
 
     testWidgets('preserves tray and apps interactions and keys', (
@@ -756,7 +844,10 @@ void main() {
       expect(find.byKey(_alacrittyPinKey), findsOneWidget);
       expect(find.byKey(_firefoxWindowKey), findsOneWidget);
       expect(find.byKey(appsTrayDividerKey), findsOneWidget);
-      expect(find.byKey(appsPinsDividerKey), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('apps-pins-divider')),
+        findsNothing,
+      );
 
       final leading = find.byKey(const ValueKey<String>('strip-zone-leading'));
       final trailing = find.byKey(
@@ -872,7 +963,10 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byType(AppsTrayPill), findsOneWidget);
       expect(tester.getSize(find.byKey(appsTrayDividerKey)), const Size(22, 2));
-      expect(tester.getSize(find.byKey(appsPinsDividerKey)), const Size(22, 2));
+      expect(
+        find.byKey(const ValueKey<String>('apps-pins-divider')),
+        findsNothing,
+      );
     });
   });
 }

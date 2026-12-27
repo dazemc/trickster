@@ -142,7 +142,7 @@ Future<void> _pump(
 void main() {
   setUp(() => _FakeCatalogCache.apps = const [_alacritty, _firefox]);
 
-  testWidgets('running pinned windows stay in the running segment', (
+  testWidgets('a running pin stays in place with an accent indicator', (
     tester,
   ) async {
     final apps = const AppsState(pins: [_alacrittyPin], resolved: [_alacritty]);
@@ -179,31 +179,28 @@ void main() {
       windows: windows,
     );
 
-    // The pinned Alacritty window hides its idle pin and appears in running.
+    // The pinned app keeps its slot and shows an accent running dot; its
+    // window is not duplicated as a separate running icon.
+    final pin = find.byKey(
+      const ValueKey<String>('apps-pin-Alacritty.desktop'),
+    );
+    expect(pin, findsOneWidget);
+    final indicator = find.byKey(
+      const ValueKey<String>('apps-running-Alacritty.desktop'),
+    );
+    expect(indicator, findsOneWidget);
+    final decoration =
+        tester.widget<Container>(indicator).decoration! as BoxDecoration;
+    expect(decoration.color, _accent.color);
+    expect(decoration.shape, BoxShape.circle);
+    expect(find.byKey(const ValueKey<String>('apps-window-w1')), findsNothing);
+    final window = find.byKey(const ValueKey<String>('apps-window-w2'));
+    expect(window, findsOneWidget);
     expect(
-      find.byKey(const ValueKey<String>('apps-pin-Alacritty.desktop')),
+      find.byKey(const ValueKey<String>('apps-pins-divider')),
       findsNothing,
     );
-    expect(
-      find.byKey(const ValueKey<String>('apps-window-w1')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey<String>('apps-window-w2')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey<String>('apps-running-Alacritty.desktop')),
-      findsNothing,
-    );
-    expect(find.byKey(appsPinsDividerKey), findsNothing);
-    final firstX = tester
-        .getTopLeft(find.byKey(const ValueKey<String>('apps-window-w1')))
-        .dx;
-    final secondX = tester
-        .getTopLeft(find.byKey(const ValueKey<String>('apps-window-w2')))
-        .dx;
-    expect(firstX, lessThan(secondX));
+    expect(tester.getTopLeft(pin).dx, lessThan(tester.getTopLeft(window).dx));
   });
 
   testWidgets('a running pin focuses its window; idle pin launches', (
@@ -234,11 +231,15 @@ void main() {
       apps: apps,
       windows: running,
     );
-    expect(
-      find.byKey(const ValueKey<String>('apps-pin-Alacritty.desktop')),
-      findsNothing,
+    final pin = find.byKey(
+      const ValueKey<String>('apps-pin-Alacritty.desktop'),
     );
-    await tester.tap(find.byKey(const ValueKey<String>('apps-window-w1')));
+    expect(pin, findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('apps-running-Alacritty.desktop')),
+      findsOneWidget,
+    );
+    await tester.tap(pin);
     await tester.pump();
     expect(windowsBloc.events.single, isA<WindowsFocusRequested>());
     expect(
@@ -254,9 +255,11 @@ void main() {
       apps: apps,
       windows: const WindowsState(),
     );
-    await tester.tap(
-      find.byKey(const ValueKey<String>('apps-pin-Alacritty.desktop')),
+    expect(
+      find.byKey(const ValueKey<String>('apps-running-Alacritty.desktop')),
+      findsNothing,
     );
+    await tester.tap(pin);
     await tester.pump();
     expect(appsBloc.events.single, isA<AppsLaunchRequested>());
     expect(
@@ -367,7 +370,60 @@ void main() {
 
     expect(find.bySemanticsLabel('Alacritty — not running'), findsOneWidget);
     expect(find.bySemanticsLabel('Inbox — 1'), findsOneWidget);
-    expect(find.byKey(appsPinsDividerKey), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('apps-pins-divider')),
+      findsNothing,
+    );
+    semantics.dispose();
+  });
+
+  testWidgets('a running pin reports running and clears when closed', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final apps = const AppsState(pins: [_alacrittyPin], resolved: [_alacritty]);
+    final running = const WindowsState([
+      WindowInfo(
+        id: 'w1',
+        title: 'Terminal',
+        appId: 'Alacritty',
+        workspaceId: '2',
+        workspaceName: '2',
+      ),
+    ]);
+    final appsBloc = _RecordingAppsBloc(
+      catalog: const [_alacritty],
+      initial: apps,
+    );
+    final windowsBloc = _RecordingWindowsBloc(initial: running);
+    addTearDown(appsBloc.close);
+    addTearDown(windowsBloc.close);
+
+    await _pump(
+      tester,
+      appsBloc: appsBloc,
+      windowsBloc: windowsBloc,
+      apps: apps,
+      windows: running,
+    );
+    expect(find.bySemanticsLabel('Alacritty — running'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('apps-running-Alacritty.desktop')),
+      findsOneWidget,
+    );
+
+    await _pump(
+      tester,
+      appsBloc: appsBloc,
+      windowsBloc: windowsBloc,
+      apps: apps,
+      windows: const WindowsState(),
+    );
+    expect(find.bySemanticsLabel('Alacritty — not running'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('apps-running-Alacritty.desktop')),
+      findsNothing,
+    );
     semantics.dispose();
   });
 
