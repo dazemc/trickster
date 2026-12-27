@@ -144,18 +144,21 @@ with an active layout) and falls back to the settings process environment.
 - `module_groups` (optional array of arrays) — groups of known modules that
   render as one shared pill, with a crossed-crescent divider between adjacent
   visible members only. Each module appears in at most one group; duplicates
-  keep the first occurrence, groups with fewer than two members are trimmed,
-  and an empty list omits the key on canonical writes. Members keep stored
-  order; disabled or currently empty members are omitted, and a group left
-  with fewer than two visible members renders as ordinary ungrouped modules.
-  A group takes its first enabled member's zone and its earliest enabled
-  member's position in `modules`.
+  keep the first occurrence, empty groups are dropped while one-member groups
+  are kept for the New group drop target, and an empty list omits the key on
+  canonical writes. Members keep stored order; disabled or currently empty
+  members are omitted, and a group left with fewer than two visible members
+  renders as ordinary ungrouped modules. A group takes its first enabled
+  member's zone and its earliest enabled member's position in `modules`.
 - The settings modules page groups rows by zone, drags them between zones
   with edge auto-scroll, and supports `Ctrl+Arrow` reorder plus
-  `Ctrl+Shift+Arrow` zone moves from the drag handle. Each enabled row also
-  has a `Group with…` action listing other enabled modules to create or join
-  a group; a Module groups card lists each group's members with remove-member
-  and ungroup controls, saved through the same live-reloading settings saver.
+  `Ctrl+Shift+Arrow` zone moves from the drag handle. A Module groups card is
+  always shown with a New group drop target: drag an enabled module onto New
+  group to create a group, drag onto an existing group row to join it, and
+  drag member chips between groups; each row keeps remove-member and ungroup
+  controls, saved through the same live-reloading settings saver.
+  Disabled-origin drags only enable into zones, not into groups. Hovering a
+  group target suppresses the zone insertion preview.
   An enabled row follows the nearest zone while it is dragged. A disabled row
   enables and moves only
   when released inside a zone's heading or card; releasing over the page
@@ -197,10 +200,11 @@ with an active layout) and falls back to the settings process environment.
   `clock.date_style` (`short`, `long`, or `weekday`, default `short`). On a
   left or right strip the bar hides the date and seconds regardless of these
   keys; the settings inspector disables both toggles and says why.
-- Metric pills paint a Lucide glyph in their caption slot (`metric_icons.dart`);
-  generic captions are glyph-only, configured device or custom captions add
-  text beside the glyph, and tooltips and semantics always retain the full
-  readable label. Network and battery glyphs reflect their current state.
+- Measurement metric pills paint a Lucide glyph in their caption slot
+  (`metric_icons.dart`); generic captions are glyph-only, configured device or
+  custom captions add text beside the glyph, and tooltips and semantics always
+  retain the full readable label. Network and battery glyphs reflect their
+  current state; clock and workspaces keep their text/rail presentation.
 - `cpu.warn` / `cpu.critical` and `gpu.warn` / `gpu.critical` (number 0–1,
   defaults `0.85` / `0.95`) — tint the load percent when it crosses each
   level; `warn` must stay below `critical`.
