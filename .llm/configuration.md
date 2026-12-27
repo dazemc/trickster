@@ -157,6 +157,18 @@ The document carries:
   leads, workspaces center, rest trailing. A legacy `tray` entry is dropped
   and maps to `apps` only when `apps` has no explicit placement; invalid zone
   values still reject the document.
+- `module_groups`: optional list of module-name lists rendering as shared
+  pills. Decode is strict on shape and accepts known module names only;
+  duplicates and a module repeated across groups keep the first occurrence,
+  and groups left with fewer than two members are dropped. Canonical writes
+  omit the key when empty. Members keep stored order; disabled members are
+  omitted at render time and a group below two enabled members renders as
+  ordinary modules. A group takes the zone of its first enabled member and
+  the strip slot of its earliest enabled member in `modules`; visible members
+  share one card with a crossed-crescent divider between adjacent visible
+  members only. The settings Modules page exposes `Group with…` per enabled
+  row plus group rows with remove-member and ungroup controls, saved through
+  the shared settings saver and live-reloaded by the bar.
 - `apps.pins`: the ordered pinned-launcher list, each entry
   `{desktop_id, name, icon, wm_class}`. The cached name and icon keep a pin
   readable when its desktop file disappears, and the settings pin editor
@@ -168,7 +180,9 @@ The document carries:
   attached;
 - `appearance`, `workspaces`, `apps`, `cpu`, `ram`, `temperature`, `disk`,
   `clock`, `battery`, `network`, `gpu`, `vram`, `media`, `opencode`: nested
-  module options;
+  module options. Metric pills paint a Lucide glyph in the caption slot for
+  generic captions; configured device/custom captions add text beside it, and
+  tooltips/semantics keep the full readable label;
 - `appearance.accent_image`: trimmed string path or null. When set while the
   wallpaper source is active, every output samples that image through the
   bounded reader/thumbnailer path and `WallpaperAccentBloc` skips the cache
