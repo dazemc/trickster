@@ -299,9 +299,18 @@ the last window returns the idle pin. Tray preference hides both the matching
 pin and its running windows. Dedupe uses `trayItemIdentities` (title, icon
 name, and non-unique StatusNotifier id parts; `:1.23` unique bus names and
 generic SNI bus names are ignored) against normalized app identities, with
-exact matches or containment on both sides of at least four characters.
-Disabling Apps removes the entire tray/pins/running cluster and disposes the
-tray bloc; enabling it restores all three. Legacy `settings.json` documents
+exact matches or containment on both sides of at least four characters. The
+shared identity helpers live in `lib/src/services/tray_app_match.dart`;
+`AppsBloc.desktopForTrayItem` and `AppsBloc.pinForTrayItem` reuse them
+synchronously once the catalog has loaded (null before that and on no match).
+`TrayMenuSurface` appends a separator and a keyed pin/unpin footer after the
+tray item's own D-Bus entries when a current pin matches (Unpin removes it via
+`SettingsAppsPinsChanged`) or an installed desktop entry matches (Pin appends
+without duplicating a desktop id, then dismisses the menu); no match omits the
+footer, and items with no D-Bus menu keep the native context menu, leaving the
+settings pin editor as the fallback. Disabling Apps removes the entire
+tray/pins/running cluster and disposes the tray bloc; enabling it restores all
+three. Legacy `settings.json` documents
 listing `tray` migrate on decode: `apps` takes the tray position when absent,
 a document listing both keeps `apps` once and drops `tray`, and a legacy tray
 `module_placement` maps to `apps` only when `apps` has no explicit placement.
