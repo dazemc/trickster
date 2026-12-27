@@ -669,6 +669,9 @@ void main() {
           tester.widget<Container>(indicator).decoration! as BoxDecoration;
       expect(decoration.color, _accent.color);
       expect(decoration.shape, BoxShape.circle);
+      expect(tester.getSize(indicator), const Size(10, 10));
+      expect(decoration.border, isA<Border>());
+      expect((decoration.border! as Border).top.width, 1.5);
       expect(find.byKey(appsTrayDividerKey), findsOneWidget);
       expect(
         find.byKey(const ValueKey<String>('apps-pins-divider')),

@@ -549,8 +549,8 @@ class _AppCell extends StatelessWidget {
                         bottom: 1,
                         child: Container(
                           key: runningKey,
-                          width: 6,
-                          height: 6,
+                          width: 10,
+                          height: 10,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: accent.color,
@@ -558,7 +558,7 @@ class _AppCell extends StatelessWidget {
                               color: ShellMediaColors.darkness.withValues(
                                 alpha: 0.55,
                               ),
-                              width: 1,
+                              width: 1.5,
                             ),
                           ),
                         ),
