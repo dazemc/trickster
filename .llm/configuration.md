@@ -148,11 +148,11 @@ The document carries:
   empty, and a non-list value or a non-string entry throws `FormatException`
   instead of silently defaulting. Duplicates keep their first occurrence;
   unknown names stay in the document but render and start nothing. `apps` is
-  the single unifying module for system-tray items, idle pins, and running
-  windows; `tray` is retired from the catalog. Legacy documents listing `tray`
-  migrate on decode: if `apps` is absent it takes the tray position, and if
-  both appear `apps` stays once and `tray` is dropped. Canonical writes never
-  contain `tray`.
+  the single unifying module for system-tray items, pinned launchers, and
+  running windows; `tray` is retired from the catalog. Legacy documents
+  listing `tray` migrate on decode: if `apps` is absent it takes the tray
+  position, and if both appear `apps` stays once and `tray` is dropped.
+  Canonical writes never contain `tray`.
 - `module_placement`: leading/center/trailing zone per module. Defaults: Apps
   leads, workspaces center, rest trailing. A legacy `tray` entry is dropped
   and maps to `apps` only when `apps` has no explicit placement; invalid zone
