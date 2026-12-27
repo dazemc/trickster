@@ -165,12 +165,19 @@ as one `ModuleGroupPill` with a single `SystemBarEntrance`, a `PillCardScope`
 that makes member `SystemBarCard`s bare inside the shared card, and
 `CrossedCrescentDivider` marks between adjacent currently non-empty members
 (empty members are resolved before the card so they leave no gap). The
-settings modules page edits the same list through `ModulesGroupJoined`,
-`ModulesGroupMemberRemoved`, and `ModulesGroupUngrouped`, which preview and
-save through the shared `DebouncedSaver`; `ModulesReset` clears groups too.
+settings modules page edits the same list through `ModulesGroupCreated`,
+`ModulesGroupJoined`, `ModulesGroupMemberRemoved`, and
+`ModulesGroupUngrouped`, which preview and save through the shared
+`DebouncedSaver`; `ModulesReset` clears groups too. A one-member group is
+stored so the New group drop target can keep a freshly created group open for
+its next drop, while the station resolver still dissolves it to an ordinary
+module. Group rows and the New group target are DragTargets that own the drop,
+suppress the zone insertion preview while hovered, and reject disabled-origin
+drags.
 
-Metric pills share a caption slot: `metric_icons.dart` maps each module to a
-Lucide glyph, `networkMetricIcon` and `batteryMetricIcon` select state-aware
+Measurement metric pills share a caption slot: `metric_icons.dart` maps each
+supported module to a Lucide glyph (clock and workspaces keep their text/rail
+presentation), `networkMetricIcon` and `batteryMetricIcon` select state-aware
 variants, and `LoadMeter.icon`/`showLabel` paints the glyph alone for generic
 captions or beside configured device/custom text. Tooltips and semantics
 always retain the full readable label.
