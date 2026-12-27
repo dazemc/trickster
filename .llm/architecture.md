@@ -287,16 +287,21 @@ settings editor loads the catalog once when its panel opens and filters in
 memory; already-pinned desktop ids are excluded from its candidates.
 
 **Unified Apps module.** `apps` is the single module for system-tray items,
-idle pinned launchers, and running windows; there is no separate `tray` module
+pinned launchers, and running windows; there is no separate `tray` module
 in the catalog. `ModuleScope` provides one `TrayBloc` whenever `apps` is
-enabled, and the strip always renders `AppsTrayPill`: tray items, divider,
-idle pinned launchers, divider, running windows. The dividers are visible
-accent-colored bars (2 px thick, 22 px long, rounded ends) rendered only
-between two non-empty segments. `resolveAppsTraySegments` owns the mapping: a
-pin is idle only while no open window matches it, running windows of pinned
-apps stay in the running segment rather than folding into the pin, and closing
-the last window returns the idle pin. Tray preference hides both the matching
-pin and its running windows. Dedupe uses `trayItemIdentities` (title, icon
+enabled, and the strip always renders `AppsTrayPill`: tray items, then one
+apps segment, separated by a single accent-colored tray|apps divider (2 px
+thick, 22 px long, rounded ends) rendered only when both sides are non-empty.
+The apps segment contains every visible pinned launcher in config order,
+whether idle or running, followed by unpinned running windows with no second
+divider. A running pin stays in place and shows an accent-colored running
+indicator using the pill's `accent.color` (keyed `apps-running-<desktopId>`);
+its windows are not duplicated as separate running icons. Clicking an idle pin
+launches it; clicking a running pin focuses its focused or first matching
+window; right-click keeps the pin menu. Closing the last matching window clears
+the indicator, and unpinned windows keep focus-workspace, close,
+send-to-workspace, and pin menus. Tray preference hides both the matching pin
+and its running windows. Dedupe uses `trayItemIdentities` (title, icon
 name, and non-unique StatusNotifier id parts; `:1.23` unique bus names and
 generic SNI bus names are ignored) against normalized app identities, with
 exact matches or containment on both sides of at least four characters. The
@@ -310,12 +315,13 @@ without duplicating a desktop id, then dismisses the menu); no match omits the
 footer, and items with no D-Bus menu keep the native context menu, leaving the
 settings pin editor as the fallback. Disabling Apps removes the entire
 tray/pins/running cluster and disposes the tray bloc; enabling it restores all
-three. Legacy `settings.json` documents
-listing `tray` migrate on decode: `apps` takes the tray position when absent,
-a document listing both keeps `apps` once and drops `tray`, and a legacy tray
-`module_placement` maps to `apps` only when `apps` has no explicit placement.
-`defaultModuleZone('apps')` leads the strip. The standalone `TrayPill` and
-`AppsPill` widgets remain only for direct component tests.
+three. Legacy `settings.json` documents listing `tray` migrate on decode:
+`apps` takes the tray position when absent, a document listing both keeps
+`apps` once and drops `tray`, and a legacy tray `module_placement` maps to
+`apps` only when `apps` has no explicit placement. `defaultModuleZone('apps')`
+leads the strip. The standalone `TrayPill` and `AppsPill` widgets remain only
+for direct component tests; `AppsPill` follows the same stable-pin
+indicator/no-divider model.
 
 ## Logging
 
