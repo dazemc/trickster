@@ -31,7 +31,7 @@ The widget split mirrors Denial: the strip paints nothing, modules are borderles
 
 ## State
 
-`flutter_bloc` carries all state in both processes: explicit events and states, no Cubits, no `ChangeNotifier` application state. In the bar, `ModuleScope` builds one provider per configured module, so a disabled module owns no bloc, no subscription, and no timer; the settings application carries its own blocs under the same rule. The unified Apps module owns the system tray, idle pins, and running windows under one toggle; legacy `tray` module settings migrate to it on decode. Every state ships `toJson`/`fromJson` from day one (convention only, no HydratedBloc) so `tricksterctl status` reads real state later.
+`flutter_bloc` carries all state in both processes: explicit events and states, no Cubits, no `ChangeNotifier` application state. In the bar, `ModuleScope` builds one provider per configured module, so a disabled module owns no bloc, no subscription, and no timer; the settings application carries its own blocs under the same rule. The unified Apps module owns the system tray, pinned launchers, and running windows under one toggle; legacy `tray` module settings migrate to it on decode. Every state ships `toJson`/`fromJson` from day one (convention only, no HydratedBloc) so `tricksterctl status` reads real state later.
 
 ## Ported vs. replaced
 
