@@ -49,8 +49,9 @@ so the widgets do not care.
 - **Per-module placement.** A settings control assigns each module to the
   strip's leading, center, or trailing zone; Denial hardcodes the layout.
   Do not remove it for parity.
-- **Meter captions.** Metric pills paint Lucide glyphs (`metric_icons.dart`)
-  for generic captions; `caption_source` adds the queried device name or a
+- **Meter captions.** Measurement metric pills paint Lucide glyphs
+  (`metric_icons.dart`) for generic captions; clock and workspaces keep their
+  text/rail presentation. `caption_source` adds the queried device name or a
   custom prefix as text, and AMD/Intel pips keep vendor tags. Tooltips and
   semantics retain the readable label. This diverges from Denial's text
   captions; do not drop the glyph, restore `NV`, or make device names the
