@@ -77,8 +77,8 @@ rejects the document at decode, so the bar keeps last-good settings instead of
 silently enabling every module. Duplicate names keep their first occurrence,
 and unknown names stay in the document but render nothing.
 
-`apps` is the single unifying module for system-tray icons, idle pins, and
-running windows; there is no separate `tray` module or toggle. A legacy document
+`apps` is the single unifying module for system-tray icons, pinned launchers,
+and running windows; there is no separate `tray` module or toggle. A legacy document
 listing `tray` migrates on load: when `apps` is absent, `apps` takes the tray
 position; when both are listed, one `apps` entry remains and `tray` is dropped.
 A legacy `tray` entry in `module_placement` is dropped, moving to `apps` only
