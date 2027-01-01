@@ -120,46 +120,145 @@ void main() {
     );
   });
 
-  test('monitor add reuses the retained strip by connector', () {
+  test('monitor add waits for populated monitor then reuses retained strip', () {
     final added = _functionBody(source, 'static void monitor_added_cb');
     expect(
       added,
+      contains('g_hash_table_remove(self->connector_cache, monitor);'),
+    );
+    expect(added, contains('trickster_schedule_monitor_reconcile(self);'));
+    expect(
+      added,
+      isNot(contains('trickster_output_key(self, monitor)')),
+      reason:
+          'monitor-added fires before GDK fills geometry/scale/model; '
+          'attaching there used the 0x0/scale-1 placeholder and created '
+          'spurious strips',
+    );
+    expect(
+      added,
+      isNot(contains('trickster_surface_reattach')),
+    );
+    expect(added, isNot(contains('trickster_surface_new')));
+
+    final ready = _functionBody(source, 'static gboolean trickster_monitor_ready');
+    expect(ready, contains('gdk_monitor_get_geometry(monitor, &geometry);'));
+    expect(ready, contains('geometry.width > 0 && geometry.height > 0'));
+
+    final reconcile = _functionBody(
+      source,
+      'static void trickster_reconcile_monitors',
+    );
+    expect(reconcile, contains('trickster_monitor_ready(monitor)'));
+    expect(
+      reconcile,
       contains(
-        'g_autofree gchar* connector = '
-        'trickster_output_key(self, monitor);',
+        'trickster_reattach_retained_strips_for_connector(self, monitor,',
       ),
+      reason: 'every retained strip of the returning connector is reattached',
     );
-    final reuse = added.indexOf(
-      'trickster_surface_reattach(self, surface, '
-      'monitor);',
+    final reuse = reconcile.indexOf(
+      'trickster_reattach_retained_strips_for_connector(self, monitor,',
     );
-    final create = added.indexOf('trickster_surface_new(self, monitor)');
+    final create = reconcile.indexOf(
+      'trickster_surface_new(self, "default", monitor)',
+    );
     expect(
       reuse,
       isNonNegative,
-      reason:
-          'monitor_added_cb must look for a '
-          'retained strip before creating a new FlView',
+      reason: 'reconcile must reuse retained strips before creating a view',
     );
     expect(create, isNonNegative);
     expect(reuse, lessThan(create));
     expect(
-      added,
-      contains('surface->monitor != nullptr || surface->view == nullptr'),
-    );
-    expect(added, contains('g_strcmp0(surface->connector, connector) != 0'));
-    expect(
-      added,
+      reconcile,
       contains(
-        'trickster_reattach_overlays_for_connector(self, monitor, '
-        'connector);',
+        'trickster_reattach_overlays_for_connector(self, monitor, connector);',
       ),
     );
+    expect(reconcile, contains('trickster_schedule_outputs_changed(self);'));
+    expect(
+      reconcile,
+      contains('gtk_widget_get_scale_factor(GTK_WIDGET(surface->window))'),
+      reason:
+          'a strip mapped while GDK reported its placeholder scale must be '
+          're-mapped once the monitor scale is known',
+    );
+    expect(reconcile, contains('gdk_monitor_get_scale_factor(monitor)'));
+
+    final changed = _functionBody(
+      source,
+      'static void trickster_monitors_changed_cb',
+    );
+    expect(changed, contains('g_hash_table_remove_all(self->connector_cache);'));
+    expect(changed, contains('trickster_schedule_monitor_reconcile(self);'));
 
     final key = _functionBody(source, 'static gchar* trickster_output_key');
     expect(key, contains('trickster_connector_for_monitor(self, monitor)'));
     expect(key, contains('gdk_monitor_get_model(monitor)'));
     expect(key, contains('"output"'));
+  });
+
+  test('reconcile detaches stale-monitor strips and keeps one per monitor', () {
+    final helper = _functionBody(
+      source,
+      'static gboolean trickster_monitor_in_list',
+    );
+    expect(helper, contains('g_ptr_array_index(monitors, i) == monitor'));
+
+    final reconcile = _functionBody(
+      source,
+      'static void trickster_reconcile_monitors',
+    );
+    expect(
+      reconcile,
+      contains(
+        'surface->monitor != nullptr &&\n'
+        '        !trickster_monitor_in_list(monitors, surface->monitor)',
+      ),
+      reason:
+          'a replaced monitor that never emitted monitor-removed must not '
+          'leave its old strip mapped beside the new strip',
+    );
+    expect(reconcile, contains('trickster_surface_detach(surface);'));
+    expect(reconcile, contains('if (attached_any || reattached > 0) {'));
+    final attached = reconcile.indexOf('if (attached_any || reattached > 0) {');
+    final create = reconcile.indexOf(
+      'trickster_surface_new(self, "default", monitor)',
+    );
+    expect(attached, isNonNegative);
+    expect(create, isNonNegative);
+    expect(
+      attached,
+      lessThan(create),
+      reason: 'an already attached monitor must not get a second strip',
+    );
+  });
+
+  test('monitor hotplug notifies Dart outputsChanged', () {
+    expect(
+      source,
+      contains('g_signal_connect(screen, "monitors-changed",'),
+    );
+    expect(
+      source,
+      contains('G_CALLBACK(trickster_monitors_changed_cb)'),
+    );
+    final notify = _functionBody(
+      source,
+      'static gboolean trickster_outputs_changed_idle',
+    );
+    expect(notify, contains('"outputsChanged"'));
+    expect(source, contains('trickster_schedule_outputs_changed(self);'));
+
+    final outputs = _functionBody(source, 'static void method_call_cb');
+    expect(outputs, contains('"outputs"'));
+    expect(
+      outputs,
+      contains('geometry.width <= 0 || geometry.height <= 0'),
+      reason: 'an unpopulated GDK monitor must not be reported to Dart',
+    );
+    expect(outputs, contains('trickster_retained_strip_for_connector(self'));
   });
 
   test('reattached strips restore layer placement and map state', () {
@@ -172,7 +271,12 @@ void main() {
       reattach,
       contains('gtk_layer_set_monitor(surface->window, monitor)'),
     );
-    expect(reattach, contains('apply_layer_shell(surface, self->side'));
+    expect(
+      reattach,
+      contains('apply_layer_shell(surface);'),
+      reason: 'reattach uses the surface own placement, never globals',
+    );
+    expect(reattach, isNot(contains('self->side')));
     expect(reattach, contains('if (surface->detached_shown)'));
     expect(reattach, contains('gtk_widget_show(GTK_WIDGET(surface->window));'));
     expect(
@@ -219,6 +323,13 @@ void main() {
       contains('gtk_widget_queue_resize(GTK_WIDGET(surface->window));'),
     );
     expect(refresh, contains('trickster_queue_resize_leaves('));
+    expect(
+      refresh,
+      contains('trickster_queue_draw_leaves('),
+      reason:
+          'invalidate the renderer leaf so GTK commits the parent surface '
+          'and releases a synchronized subsurface frame',
+    );
     expect(refresh, contains('gtk_widget_queue_draw('));
 
     final leaves = _functionBody(
@@ -988,6 +1099,164 @@ void main() {
       0,
       reason: 'input regions belong in the helper only',
     );
+  });
+
+  test('surfaceCreate is keyed by barId and connector', () {
+    final start = source.indexOf('g_strcmp0(method, "surfaceCreate") == 0');
+    final end = source.indexOf('g_strcmp0(method, "stripSurfaces") == 0', start);
+    expect(start, isNonNegative);
+    expect(end, greaterThan(start));
+    final create = source.substring(start, end);
+    expect(
+      create,
+      contains('g_strdup("default")'),
+      reason: 'a missing barId means the legacy default bar',
+    );
+    expect(create, contains('fl_value_lookup_string(args, "barId")'));
+    expect(create, contains('fl_value_lookup_string(args, "connector")'));
+    expect(
+      create,
+      contains('g_strcmp0(surface->bar_id, bar_id) == 0'),
+      reason: 'several strips may share one monitor; key reuse by barId too',
+    );
+    expect(
+      create,
+      contains('trickster_retained_strip_for_connector(self, bar_id, key)'),
+    );
+    expect(
+      create,
+      contains('trickster_retained_strip_for_connector(self, bar_id, connector)'),
+    );
+    expect(create, contains('trickster_surface_new(self, bar_id, monitor)'));
+    expect(create, isNot(contains('trickster_surface_new(self, monitor)')));
+
+    expect(
+      source,
+      contains(
+        'static TricksterSurface* trickster_surface_new(MyApplication* self,\n'
+        '                                               const gchar* bar_id,\n'
+        '                                               GdkMonitor* monitor)',
+      ),
+    );
+    final strip = _functionBody(
+      source,
+      'static TricksterSurface* trickster_surface_new',
+    );
+    expect(strip, contains('surface->bar_id = g_strdup('));
+    expect(
+      strip,
+      contains('g_hash_table_lookup(self->bar_placements,'),
+      reason: 'a new strip copies its own bar placement, not the globals',
+    );
+    expect(strip, contains('surface->bar_id);'));
+  });
+
+  test('configureBar stores and applies per-bar placement', () {
+    final branchStart = source.indexOf(
+      'g_strcmp0(method, "configure") == 0 ||',
+    );
+    final branchEnd = source.indexOf(
+      'g_strcmp0(method, "menuOpen") == 0',
+      branchStart,
+    );
+    expect(branchStart, isNonNegative);
+    expect(branchEnd, greaterThan(branchStart));
+    final branch = source.substring(branchStart, branchEnd);
+    expect(branch, contains('g_strcmp0(method, "configureBar") == 0'));
+    expect(
+      branch,
+      contains('fl_value_lookup_string(args, "barId")'),
+      reason: 'configureBar selects the bar by barId',
+    );
+    expect(
+      branch,
+      contains('trickster_configure_bar(self, bar_id, side, thickness, layer, name,'),
+    );
+
+    final configure = _functionBody(
+      source,
+      'static void trickster_configure_bar',
+    );
+    expect(configure, contains('g_hash_table_lookup(self->bar_placements, id)'));
+    expect(configure, contains('g_hash_table_insert(self->bar_placements'));
+    expect(configure, contains('g_strcmp0(surface->bar_id, id) != 0'));
+    expect(configure, contains('trickster_surface_copy_placement(surface,'));
+    expect(configure, contains('apply_layer_shell(surface);'));
+    expect(
+      configure,
+      isNot(contains('self->side')),
+      reason: 'per-bar configure must not write process-wide globals',
+    );
+    expect(source, contains('g_hash_table_new_full(\n      g_str_hash, g_str_equal, g_free, trickster_bar_placement_free)'));
+    expect(
+      source,
+      contains('g_clear_pointer(&self->bar_placements, g_hash_table_unref)'),
+    );
+
+    final apply = _functionBody(source, 'static void apply_layer_shell');
+    expect(apply, contains('surface->side'));
+    expect(apply, contains('surface->thickness'));
+    expect(apply, contains('surface->layer'));
+    expect(apply, contains('surface->layer_namespace'));
+    expect(apply, contains('surface->keyboard'));
+    expect(apply, contains('gtk_layer_set_exclusive_zone(window, thickness)'));
+  });
+
+  test('stripSurfaces lists every strip with barId, connector and viewId', () {
+    final surfaces = _methodBranch(source, 'stripSurfaces');
+    expect(surfaces, contains('"barId"'));
+    expect(surfaces, contains('"connector"'));
+    expect(surfaces, contains('"viewId"'));
+    expect(surfaces, contains('surface->bar_id != nullptr'));
+    expect(surfaces, contains('surface->connector != nullptr'));
+    expect(
+      surfaces,
+      contains('surface->view != nullptr ? fl_view_get_id(surface->view) : -1'),
+      reason: 'a retained strip without a view reports -1',
+    );
+    expect(surfaces, contains('fl_value_append_take(list, fl_value_ref(entry))'));
+    expect(source, contains('gchar* bar_id;'));
+  });
+
+  test('retained strip lookup matches both barId and connector', () {
+    expect(
+      source,
+      contains(
+        'static TricksterSurface* trickster_retained_strip_for_connector(\n'
+        '    MyApplication* self, const gchar* bar_id, const gchar* connector)',
+      ),
+    );
+    final lookup = _functionBody(
+      source,
+      'static TricksterSurface* trickster_retained_strip_for_connector',
+    );
+    expect(lookup, contains('g_strcmp0(surface->bar_id, bar_id) == 0'));
+    expect(lookup, contains('g_strcmp0(surface->connector, connector) == 0'));
+    expect(lookup, contains('surface->monitor == nullptr'));
+
+    final all = _functionBody(
+      source,
+      'static guint trickster_reattach_retained_strips_for_connector',
+    );
+    expect(all, contains('surface->monitor != nullptr'));
+    expect(all, contains('g_strcmp0(surface->connector, connector) != 0'));
+    expect(all, contains('trickster_surface_reattach(self, surface, monitor);'));
+    expect(
+      all,
+      isNot(contains('surface->bar_id')),
+      reason: 'every retained strip of the returning connector reattaches',
+    );
+
+    final free = _functionBody(source, 'static void trickster_surface_free');
+    for (final field in const [
+      'bar_id',
+      'side',
+      'layer',
+      'layer_namespace',
+      'keyboard',
+    ]) {
+      expect(free, contains('g_free(surface->$field);'));
+    }
   });
 
   group('runtime log sink', () {

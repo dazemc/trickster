@@ -18,6 +18,16 @@ typedef struct {
   FlView* view;
   GdkMonitor* monitor;
   gchar* connector;
+  // Strips are keyed by (barId, connector): several independent bars can live
+  // on one monitor and edge. A missing barId on the channel means "default".
+  gchar* bar_id;
+  // Per-surface layer-shell placement. configureBar copies a bar's placement
+  // into every strip of that bar; reattach and exclusive zone use these, never
+  // process-wide globals.
+  gchar* side;
+  gchar* layer;
+  gchar* layer_namespace;
+  gchar* keyboard;
   // The strip edge and overlay identity a tooltip or menu surface was built
   // for. Overlays are reused per (monitor, side, kind) rather than rebuilt;
   // see trickster_overlay_reusable. Tooltips leave kind null.
@@ -57,6 +67,11 @@ struct _MyApplication {
   GPtrArray* menus;
   GPtrArray* tooltips;
   GHashTable* connector_cache;
+  // Per-bar placement, keyed by barId. A strip created after configureBar for
+  // its bar copies this placement instead of the historical globals.
+  GHashTable* bar_placements;
+  guint monitor_reconcile_source;
+  guint outputs_changed_source;
   gboolean settings_mode;
   GtkWindow* settings_window;
   FlView* settings_view;
@@ -89,6 +104,23 @@ struct _MyApplication {
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+typedef struct {
+  gchar* side;
+  gint thickness;
+  gchar* layer;
+  gchar* layer_namespace;
+  gchar* keyboard;
+} TricksterBarPlacement;
+
+static void trickster_bar_placement_free(gpointer data) {
+  TricksterBarPlacement* placement = (TricksterBarPlacement*)data;
+  g_free(placement->side);
+  g_free(placement->layer);
+  g_free(placement->layer_namespace);
+  g_free(placement->keyboard);
+  g_free(placement);
+}
+
 static void trickster_surface_free(gpointer data) {
   TricksterSurface* surface = (TricksterSurface*)data;
   if (surface->first_frame_source != 0) {
@@ -100,6 +132,11 @@ static void trickster_surface_free(gpointer data) {
     surface->frame_request_source = 0;
   }
   g_free(surface->connector);
+  g_free(surface->bar_id);
+  g_free(surface->side);
+  g_free(surface->layer);
+  g_free(surface->layer_namespace);
+  g_free(surface->keyboard);
   g_free(surface->overlay_side);
   g_free(surface->overlay_kind);
   if (surface->blur_regions != nullptr) {
@@ -131,12 +168,15 @@ static int trickster_keyboard(const gchar* value) {
   return GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND;
 }
 
-static void apply_layer_shell(TricksterSurface* surface, const gchar* side,
-                              gint thickness, const gchar* layer,
-                              const gchar* name, const gchar* keyboard) {
+static void apply_layer_shell(TricksterSurface* surface) {
   if (!gtk_layer_is_supported()) {
     return;
   }
+  const gchar* side = surface->side;
+  const gint thickness = surface->thickness;
+  const gchar* layer = surface->layer;
+  const gchar* name = surface->layer_namespace;
+  const gchar* keyboard = surface->keyboard;
   GtkWindow* window = surface->window;
   gtk_layer_set_layer(window, (GtkLayerShellLayer)trickster_layer(layer));
   gtk_layer_set_namespace(window, name != nullptr ? name : "trickster");
@@ -154,6 +194,7 @@ static void apply_layer_shell(TricksterSurface* surface, const gchar* side,
                        g_strcmp0(side, "left") == 0 || horizontal);
   gtk_layer_set_anchor(window, GTK_LAYER_SHELL_EDGE_RIGHT,
                        g_strcmp0(side, "right") == 0 || horizontal);
+  surface->horizontal = horizontal;
   // The exclusive zone always equals the strip. Menus never resize this
   // surface: they live on their own overlay surfaces, so the strip cannot be
   // stretched by a resize while an old frame is still current.
@@ -164,8 +205,6 @@ static void apply_layer_shell(TricksterSurface* surface, const gchar* side,
     gtk_layer_set_exclusive_zone(window, 0);
     return;
   }
-  surface->thickness = thickness;
-  surface->horizontal = horizontal;
   if (!horizontal) {
     gtk_widget_set_size_request(GTK_WIDGET(window), thickness, -1);
     if (surface->view != nullptr) {
@@ -176,6 +215,65 @@ static void apply_layer_shell(TricksterSurface* surface, const gchar* side,
     if (surface->view != nullptr) {
       gtk_widget_set_size_request(GTK_WIDGET(surface->view), -1, thickness);
     }
+  }
+}
+
+// Copies one bar placement into a strip's own placement fields.
+static void trickster_surface_copy_placement(TricksterSurface* surface,
+                                             const gchar* side, gint thickness,
+                                             const gchar* layer,
+                                             const gchar* name,
+                                             const gchar* keyboard) {
+  g_free(surface->side);
+  surface->side = g_strdup(side != nullptr ? side : "top");
+  g_free(surface->layer);
+  surface->layer = g_strdup(layer != nullptr ? layer : "top");
+  g_free(surface->layer_namespace);
+  surface->layer_namespace =
+      g_strdup(name != nullptr ? name : "trickster");
+  g_free(surface->keyboard);
+  surface->keyboard = g_strdup(keyboard != nullptr ? keyboard : "on_demand");
+  surface->thickness = thickness;
+}
+
+// Stores a bar's placement and applies it to every strip of that bar. A
+// retained (detached) strip is updated too so its next reattach uses the new
+// placement instead of the old one; only strips of other bar ids are untouched.
+static void trickster_configure_bar(MyApplication* self, const gchar* bar_id,
+                                    const gchar* side, gint thickness,
+                                    const gchar* layer, const gchar* name,
+                                    const gchar* keyboard) {
+  const gchar* id = bar_id != nullptr && bar_id[0] != '\0' ? bar_id
+                                                           : "default";
+  TricksterBarPlacement* placement =
+      (TricksterBarPlacement*)g_hash_table_lookup(self->bar_placements, id);
+  if (placement == nullptr) {
+    placement = g_new0(TricksterBarPlacement, 1);
+    g_hash_table_insert(self->bar_placements, g_strdup(id), placement);
+  }
+  g_free(placement->side);
+  placement->side = g_strdup(side != nullptr ? side : "top");
+  placement->thickness = thickness;
+  g_free(placement->layer);
+  placement->layer = g_strdup(layer != nullptr ? layer : "top");
+  g_free(placement->layer_namespace);
+  placement->layer_namespace =
+      g_strdup(name != nullptr ? name : "trickster");
+  g_free(placement->keyboard);
+  placement->keyboard = g_strdup(keyboard != nullptr ? keyboard : "on_demand");
+
+  for (guint i = 0; i < self->surfaces->len; i++) {
+    TricksterSurface* surface =
+        (TricksterSurface*)g_ptr_array_index(self->surfaces, i);
+    if (surface->window == nullptr ||
+        g_strcmp0(surface->bar_id, id) != 0) {
+      continue;
+    }
+    trickster_surface_copy_placement(surface, placement->side,
+                                     placement->thickness, placement->layer,
+                                     placement->layer_namespace,
+                                     placement->keyboard);
+    apply_layer_shell(surface);
   }
 }
 
@@ -325,6 +423,7 @@ static gboolean trickster_probe_blur(MyApplication* self);
 static void trickster_apply_blur(MyApplication* self, TricksterSurface* surface,
                                  FlValue* regions);
 static TricksterSurface* trickster_surface_new(MyApplication* self,
+                                               const gchar* bar_id,
                                                GdkMonitor* monitor);
 static void trickster_surface_configure(TricksterSurface* surface,
                                         FlView* view);
@@ -336,6 +435,8 @@ static gboolean trickster_surface_band_ready(TricksterSurface* surface);
 static void trickster_surface_refresh_after_map(TricksterSurface* surface);
 static void trickster_surface_schedule_frame_request(TricksterSurface* surface);
 static void trickster_surface_after_map_show(TricksterSurface* surface);
+static void trickster_schedule_monitor_reconcile(MyApplication* self);
+static void trickster_schedule_outputs_changed(MyApplication* self);
 
 static void trickster_emit_blur_changed(MyApplication* self,
                                         gboolean supported) {
@@ -889,8 +990,7 @@ static void trickster_surface_reattach(MyApplication* self,
   }
   if (gtk_layer_is_supported()) {
     gtk_layer_set_monitor(surface->window, monitor);
-    apply_layer_shell(surface, self->side, self->thickness, self->layer,
-                      self->layer_namespace, self->keyboard);
+    apply_layer_shell(surface);
   }
   if (surface->detached_shown) {
     // gtk-layer-shell only adopts the new size request once GTK is told to
@@ -907,6 +1007,43 @@ static void trickster_surface_reattach(MyApplication* self,
     trickster_surface_after_map_show(surface);
   }
   surface->detached_shown = FALSE;
+}
+
+// Finds a retained strip for (barId, connector) that can be remapped, if one
+// exists. Both keys must match: a bar's disconnected strip is never borrowed
+// by another bar on the same connector.
+static TricksterSurface* trickster_retained_strip_for_connector(
+    MyApplication* self, const gchar* bar_id, const gchar* connector) {
+  for (guint i = 0; i < self->surfaces->len; i++) {
+    TricksterSurface* surface =
+        (TricksterSurface*)g_ptr_array_index(self->surfaces, i);
+    if (surface->monitor == nullptr && surface->view != nullptr &&
+        g_strcmp0(surface->bar_id, bar_id) == 0 &&
+        g_strcmp0(surface->connector, connector) == 0) {
+      return surface;
+    }
+  }
+  return nullptr;
+}
+
+// Reattaches every retained strip matching [connector], across all bar ids.
+// A returning output must restore every bar that lived there, not just the
+// default one.
+static guint trickster_reattach_retained_strips_for_connector(
+    MyApplication* self, GdkMonitor* monitor, const gchar* connector) {
+  guint count = 0;
+  for (guint i = 0; i < self->surfaces->len; i++) {
+    TricksterSurface* surface =
+        (TricksterSurface*)g_ptr_array_index(self->surfaces, i);
+    if (surface->monitor != nullptr || surface->window == nullptr ||
+        surface->view == nullptr ||
+        g_strcmp0(surface->connector, connector) != 0) {
+      continue;
+    }
+    trickster_surface_reattach(self, surface, monitor);
+    count++;
+  }
+  return count;
 }
 
 // Creates the fullscreen overlay surface hosting one shelf panel: a tray menu,
@@ -1276,6 +1413,12 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
         GdkMonitor* monitor = gdk_display_get_monitor(display, i);
         GdkRectangle geometry;
         gdk_monitor_get_geometry(monitor, &geometry);
+        // GDK emits monitor-added before the wl_output geometry arrives;
+        // skip until the monitor is populated so it cannot be matched to a
+        // spurious connector or reported as an empty output.
+        if (geometry.width <= 0 || geometry.height <= 0) {
+          continue;
+        }
         gint64 view_id = -1;
         const gchar* connector = nullptr;
         for (guint j = 0; j < self->surfaces->len; j++) {
@@ -1380,12 +1523,22 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (g_strcmp0(method, "surfaceCreate") == 0) {
     gchar* connector = nullptr;
+    gchar* bar_id = g_strdup("default");
     FlValue* args = fl_method_call_get_args(method_call);
     if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
       FlValue* value = fl_value_lookup_string(args, "connector");
       if (value != nullptr &&
           fl_value_get_type(value) == FL_VALUE_TYPE_STRING) {
         connector = g_strdup(fl_value_get_string(value));
+      }
+      value = fl_value_lookup_string(args, "barId");
+      if (value != nullptr &&
+          fl_value_get_type(value) == FL_VALUE_TYPE_STRING) {
+        const gchar* requested = fl_value_get_string(value);
+        if (requested[0] != '\0') {
+          g_free(bar_id);
+          bar_id = g_strdup(requested);
+        }
       }
     }
     gint64 new_view_id = -1;
@@ -1402,21 +1555,43 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
         if (g_strcmp0(resolved, connector) != 0) {
           continue;
         }
+        // Several strips may share one monitor; only a strip of this bar id
+        // counts as already present.
         gboolean exists = FALSE;
         for (guint j = 0; j < self->surfaces->len; j++) {
           TricksterSurface* surface =
               (TricksterSurface*)g_ptr_array_index(self->surfaces, j);
-          if (surface->monitor == monitor) {
+          if (surface->monitor == monitor &&
+              g_strcmp0(surface->bar_id, bar_id) == 0) {
             exists = TRUE;
+            if (surface->view != nullptr) {
+              new_view_id = fl_view_get_id(surface->view);
+            }
             break;
           }
         }
         if (!exists) {
-          TricksterSurface* surface = trickster_surface_new(self, monitor);
-          g_ptr_array_add(self->surfaces, surface);
-          if (self->engine != nullptr) {
-            trickster_surface_configure(surface,
-                                        fl_view_new_for_engine(self->engine));
+          g_autofree gchar* key = trickster_output_key(self, monitor);
+          TricksterSurface* retained =
+              trickster_retained_strip_for_connector(self, bar_id, key);
+          if (retained == nullptr) {
+            retained =
+                trickster_retained_strip_for_connector(self, bar_id, connector);
+          }
+          TricksterSurface* surface = retained;
+          if (surface != nullptr) {
+            trickster_surface_reattach(self, surface, monitor);
+            trickster_reattach_overlays_for_connector(self, monitor,
+                                                      surface->connector);
+          } else {
+            surface = trickster_surface_new(self, bar_id, monitor);
+            g_ptr_array_add(self->surfaces, surface);
+            if (self->engine != nullptr) {
+              trickster_surface_configure(surface,
+                                          fl_view_new_for_engine(self->engine));
+            }
+            trickster_reattach_overlays_for_connector(
+                self, monitor, surface->connector);
           }
           if (surface->view != nullptr) {
             new_view_id = fl_view_get_id(surface->view);
@@ -1426,14 +1601,42 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
       }
     }
     g_free(connector);
+    g_free(bar_id);
     g_autoptr(FlValue) result = fl_value_new_int(new_view_id);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
-  } else if (g_strcmp0(method, "configure") == 0) {
+  } else if (g_strcmp0(method, "stripSurfaces") == 0) {
+    // Every strip, attached or retained: viewId is -1 while a surface has no
+    // FlView yet. Dart uses this to map (barId, connector) to view ids.
+    g_autoptr(FlValue) list = fl_value_new_list();
+    for (guint i = 0; i < self->surfaces->len; i++) {
+      TricksterSurface* surface =
+          (TricksterSurface*)g_ptr_array_index(self->surfaces, i);
+      g_autoptr(FlValue) entry = fl_value_new_map();
+      fl_value_set_string_take(
+          entry, "barId",
+          fl_value_new_string(surface->bar_id != nullptr ? surface->bar_id
+                                                         : "default"));
+      fl_value_set_string_take(
+          entry, "connector",
+          fl_value_new_string(surface->connector != nullptr
+                                  ? surface->connector
+                                  : ""));
+      const gint64 view_id =
+          surface->view != nullptr ? fl_view_get_id(surface->view) : -1;
+      fl_value_set_string_take(entry, "viewId", fl_value_new_int(view_id));
+      fl_value_append_take(list, fl_value_ref(entry));
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(list));
+  } else if (g_strcmp0(method, "configure") == 0 ||
+             g_strcmp0(method, "configureBar") == 0) {
+    // `configure` is the legacy name for `configureBar` on bar "default", kept
+    // so older Dart builds keep running unchanged.
     FlValue* args = fl_method_call_get_args(method_call);
     const gchar* side = "top";
     const gchar* layer = "top";
     const gchar* name = "trickster";
     const gchar* keyboard = "on_demand";
+    gchar* bar_id = nullptr;
     gint thickness = 32;
     if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
       FlValue* value = fl_value_lookup_string(args, "side");
@@ -1456,23 +1659,20 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
       if (value != nullptr && fl_value_get_type(value) == FL_VALUE_TYPE_INT) {
         thickness = (gint)fl_value_get_int(value);
       }
-    }
-    g_free(self->side);
-    self->side = g_strdup(side);
-    g_free(self->layer);
-    self->layer = g_strdup(layer);
-    g_free(self->layer_namespace);
-    self->layer_namespace = g_strdup(name);
-    g_free(self->keyboard);
-    self->keyboard = g_strdup(keyboard);
-    self->thickness = thickness;
-    for (guint i = 0; i < self->surfaces->len; i++) {
-      TricksterSurface* surface =
-          (TricksterSurface*)g_ptr_array_index(self->surfaces, i);
-      if (surface->window != nullptr && surface->monitor != nullptr) {
-        apply_layer_shell(surface, side, thickness, layer, name, keyboard);
+      if (g_strcmp0(method, "configureBar") == 0) {
+        value = fl_value_lookup_string(args, "barId");
+        if (value != nullptr &&
+            fl_value_get_type(value) == FL_VALUE_TYPE_STRING) {
+          const gchar* requested = fl_value_get_string(value);
+          if (requested[0] != '\0') {
+            bar_id = g_strdup(requested);
+          }
+        }
       }
     }
+    trickster_configure_bar(self, bar_id, side, thickness, layer, name,
+                            keyboard);
+    g_free(bar_id);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (g_strcmp0(method, "menuOpen") == 0) {
     const gint64 bar_view_id = method_arg_int(method_call, "barViewId");
@@ -1697,6 +1897,7 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
 }
 
 static TricksterSurface* trickster_surface_new(MyApplication* self,
+                                               const gchar* bar_id,
                                                GdkMonitor* monitor) {
   TricksterSurface* surface = g_new0(TricksterSurface, 1);
   GtkWindow* window =
@@ -1704,6 +1905,20 @@ static TricksterSurface* trickster_surface_new(MyApplication* self,
   surface->window = window;
   surface->monitor = monitor;
   surface->connector = trickster_output_key(self, monitor);
+  surface->bar_id = g_strdup(bar_id != nullptr && bar_id[0] != '\0' ? bar_id
+                                                                   : "default");
+  TricksterBarPlacement* placement =
+      (TricksterBarPlacement*)g_hash_table_lookup(self->bar_placements,
+                                                  surface->bar_id);
+  if (placement != nullptr) {
+    trickster_surface_copy_placement(
+        surface, placement->side, placement->thickness, placement->layer,
+        placement->layer_namespace, placement->keyboard);
+  } else {
+    trickster_surface_copy_placement(surface, self->side, self->thickness,
+                                     self->layer, self->layer_namespace,
+                                     self->keyboard);
+  }
 
   gtk_window_set_decorated(window, FALSE);
   gtk_window_set_title(window, "trickster");
@@ -1719,8 +1934,7 @@ static TricksterSurface* trickster_surface_new(MyApplication* self,
     if (monitor != nullptr) {
       gtk_layer_set_monitor(window, monitor);
     }
-    apply_layer_shell(surface, self->side, self->thickness, self->layer,
-                      self->layer_namespace, self->keyboard);
+    apply_layer_shell(surface);
     // Mapping is deferred to trickster_surface_configure, which runs right
     // after the strip's Flutter view is realized: a mapped window with no
     // view makes GTK wait for a GL frame that never comes. The strips are
@@ -1829,6 +2043,23 @@ static void trickster_queue_resize_leaves(GtkWidget* widget, gpointer data) {
   gtk_widget_queue_resize(widget);
 }
 
+// Also invalidates each leaf (including the engine's GtkDrawingArea) rather
+// than only the FlView container. A transparent FlView container does not
+// paint the renderer's own GdkWindow, so GTK can skip the paint whose
+// after-paint signal the subsurface renderer uses to release a synchronized
+// resize frame; the strip then stays blank.
+static void trickster_queue_draw_leaves(GtkWidget* widget, gpointer data) {
+  (void)data;
+  if (widget == nullptr) {
+    return;
+  }
+  if (GTK_IS_CONTAINER(widget)) {
+    gtk_container_forall(GTK_CONTAINER(widget), trickster_queue_draw_leaves,
+                         nullptr);
+  }
+  gtk_widget_queue_draw(widget);
+}
+
 static void trickster_surface_refresh_after_map(TricksterSurface* surface) {
   if (surface->window == nullptr) {
     return;
@@ -1837,6 +2068,7 @@ static void trickster_surface_refresh_after_map(TricksterSurface* surface) {
   if (surface->view != nullptr) {
     trickster_queue_resize_leaves(GTK_WIDGET(surface->view), nullptr);
     gtk_widget_queue_draw(GTK_WIDGET(surface->view));
+    trickster_queue_draw_leaves(GTK_WIDGET(surface->view), nullptr);
   }
 }
 
@@ -1903,39 +2135,163 @@ static void trickster_surface_configure(TricksterSurface* surface,
   trickster_surface_after_map_show(surface);
 }
 
+static gboolean trickster_outputs_changed_idle(gpointer data) {
+  MyApplication* self = (MyApplication*)data;
+  self->outputs_changed_source = 0;
+  if (self->method_channel != nullptr) {
+    fl_method_channel_invoke_method(self->method_channel, "outputsChanged",
+                                    nullptr, nullptr, nullptr, nullptr);
+  }
+  return G_SOURCE_REMOVE;
+}
+
+// Tells Dart to re-enumerate outputs after GDK's monitor list or view mapping
+// changes. Without this, a strip whose FlView was reused across a hotplug
+// keeps the old output view map until some unrelated view change.
+static void trickster_schedule_outputs_changed(MyApplication* self) {
+  if (self->outputs_changed_source != 0 ||
+      self->method_channel == nullptr) {
+    return;
+  }
+  self->outputs_changed_source =
+      g_idle_add(trickster_outputs_changed_idle, self);
+}
+
+static gboolean trickster_monitor_ready(GdkMonitor* monitor) {
+  if (monitor == nullptr) {
+    return FALSE;
+  }
+  GdkRectangle geometry;
+  gdk_monitor_get_geometry(monitor, &geometry);
+  return geometry.width > 0 && geometry.height > 0;
+}
+
+// Current monitors that own a strip surface, matched against the display
+// list; used by the reconciler to detach monitors that disappeared without
+// emitting a usable callback.
+static gboolean trickster_monitor_in_list(GPtrArray* monitors,
+                                          GdkMonitor* monitor) {
+  for (guint i = 0; i < monitors->len; i++) {
+    if (g_ptr_array_index(monitors, i) == monitor) {
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+// Re-applies strip placement once GDK has populated a monitor. monitor-added
+// fires before wl_output geometry/scale/model are known (GDK adds the
+// listener after emitting the signal), so acting there used to remap strips
+// onto a 0x0/scale-1 placeholder or create a spurious strip for an unmatchable
+// connector. This runs from monitors-changed and from a short deferred pass.
+static void trickster_reconcile_monitors(MyApplication* self) {
+  GdkDisplay* display = gdk_display_get_default();
+  if (display == nullptr) {
+    return;
+  }
+  const int count = gdk_display_get_n_monitors(display);
+  GPtrArray* monitors = g_ptr_array_new();
+  for (int i = 0; i < count; i++) {
+    g_ptr_array_add(monitors, gdk_display_get_monitor(display, i));
+  }
+
+  // A monitor that disappeared without a matching detach must not keep a
+  // strip mapped.
+  for (guint i = 0; i < self->surfaces->len; i++) {
+    TricksterSurface* surface =
+        (TricksterSurface*)g_ptr_array_index(self->surfaces, i);
+    if (surface->monitor != nullptr &&
+        !trickster_monitor_in_list(monitors, surface->monitor)) {
+      trickster_surface_detach(surface);
+    }
+  }
+
+  for (guint m = 0; m < monitors->len; m++) {
+    GdkMonitor* monitor = (GdkMonitor*)g_ptr_array_index(monitors, m);
+    if (!trickster_monitor_ready(monitor)) {
+      // Property updates will trigger monitors-changed again.
+      continue;
+    }
+    gboolean attached_any = FALSE;
+    for (guint i = 0; i < self->surfaces->len; i++) {
+      TricksterSurface* surface =
+          (TricksterSurface*)g_ptr_array_index(self->surfaces, i);
+      if (surface->monitor != monitor) {
+        continue;
+      }
+      attached_any = TRUE;
+      // GTK3 Wayland only refreshes a window's scale from surface-enter/
+      // leave or monitors-changed; a strip mapped while the monitor reported
+      // its placeholder scale can stay at 1x. Re-map it once the monitor's
+      // real scale is known. Every strip on the monitor is checked because
+      // several bars may share one output.
+      if (surface->window != nullptr && surface->view != nullptr &&
+          gdk_monitor_get_scale_factor(monitor) > 0 &&
+          gtk_widget_get_scale_factor(GTK_WIDGET(surface->window)) !=
+              gdk_monitor_get_scale_factor(monitor)) {
+        trickster_surface_detach(surface);
+        trickster_surface_reattach(self, surface, monitor);
+      }
+    }
+    g_autofree gchar* connector = trickster_output_key(self, monitor);
+    // Reattach every retained strip of this connector (all bar ids): a fresh
+    // FlView per monitor event would grow the view set per screen off/on
+    // cycle, and a returning output must restore each bar that lived there.
+    const guint reattached =
+        trickster_reattach_retained_strips_for_connector(self, monitor,
+                                                         connector);
+    if (reattached > 0) {
+      trickster_reattach_overlays_for_connector(self, monitor, connector);
+    }
+    if (attached_any || reattached > 0) {
+      continue;
+    }
+    TricksterSurface* surface =
+        trickster_surface_new(self, "default", monitor);
+    g_ptr_array_add(self->surfaces, surface);
+    if (self->engine != nullptr) {
+      trickster_surface_configure(surface,
+                                  fl_view_new_for_engine(self->engine));
+    }
+    trickster_reattach_overlays_for_connector(self, monitor, connector);
+  }
+
+  g_ptr_array_free(monitors, TRUE);
+  trickster_schedule_outputs_changed(self);
+}
+
+static gboolean trickster_monitor_reconcile_idle(gpointer data) {
+  MyApplication* self = (MyApplication*)data;
+  self->monitor_reconcile_source = 0;
+  trickster_reconcile_monitors(self);
+  return G_SOURCE_REMOVE;
+}
+
+static void trickster_schedule_monitor_reconcile(MyApplication* self) {
+  if (self->monitor_reconcile_source != 0) {
+    return;
+  }
+  self->monitor_reconcile_source =
+      g_timeout_add(50, trickster_monitor_reconcile_idle, self);
+}
+
+static void trickster_monitors_changed_cb(GdkScreen* screen, gpointer data) {
+  (void)screen;
+  MyApplication* self = MY_APPLICATION(data);
+  // Monitor geometry, connector and scale can change in place; drop cached
+  // connector keys so the next lookup sees the updated monitor.
+  g_hash_table_remove_all(self->connector_cache);
+  trickster_schedule_monitor_reconcile(self);
+}
+
 static void monitor_added_cb(GdkDisplay* display, GdkMonitor* monitor,
                              gpointer data) {
   MyApplication* self = MY_APPLICATION(data);
   g_hash_table_remove(self->connector_cache, monitor);
-  for (guint i = 0; i < self->surfaces->len; i++) {
-    TricksterSurface* surface =
-        (TricksterSurface*)g_ptr_array_index(self->surfaces, i);
-    if (surface->monitor == monitor) {
-      return;
-    }
-  }
-  g_autofree gchar* connector = trickster_output_key(self, monitor);
-  // Reuse the strip retained for this connector by a previous disconnect: a
-  // fresh FlView per monitor event would grow the view set per screen off/on
-  // cycle instead of staying bounded to one per connector.
-  for (guint i = 0; i < self->surfaces->len; i++) {
-    TricksterSurface* surface =
-        (TricksterSurface*)g_ptr_array_index(self->surfaces, i);
-    if (surface->monitor != nullptr || surface->view == nullptr ||
-        g_strcmp0(surface->connector, connector) != 0) {
-      continue;
-    }
-    trickster_surface_reattach(self, surface, monitor);
-    trickster_reattach_overlays_for_connector(self, monitor, connector);
-    return;
-  }
-  TricksterSurface* surface = trickster_surface_new(self, monitor);
-  g_ptr_array_add(self->surfaces, surface);
-  if (self->engine != nullptr) {
-    trickster_surface_configure(surface,
-                                fl_view_new_for_engine(self->engine));
-  }
-  trickster_reattach_overlays_for_connector(self, monitor, connector);
+  // GDK emits monitor-added before the wl_output geometry/scale/model events
+  // are applied. Defer attachment so the strip maps onto a populated monitor
+  // (correct connector, correct scale) instead of a placeholder.
+  trickster_schedule_monitor_reconcile(self);
 }
 
 static void monitor_removed_cb(GdkDisplay* display, GdkMonitor* monitor,
@@ -1954,6 +2310,8 @@ static void monitor_removed_cb(GdkDisplay* display, GdkMonitor* monitor,
     trickster_surface_detach(surface);
   }
   trickster_detach_overlays_for_monitor(self, monitor);
+  trickster_schedule_monitor_reconcile(self);
+  trickster_schedule_outputs_changed(self);
 }
 
 // The settings window is a plain toplevel, not a layer surface: the
@@ -2227,6 +2585,11 @@ static void my_application_activate(GApplication* application) {
                      self);
     g_signal_connect(display, "monitor-removed",
                      G_CALLBACK(monitor_removed_cb), self);
+    GdkScreen* screen = gdk_display_get_default_screen(display);
+    if (screen != nullptr) {
+      g_signal_connect(screen, "monitors-changed",
+                       G_CALLBACK(trickster_monitors_changed_cb), self);
+    }
   }
   // Map every layer surface before the engine starts; see
   // trickster_surface_new for why the initial-configure handshake must finish
@@ -2234,7 +2597,8 @@ static void my_application_activate(GApplication* application) {
   for (int i = 0; i < monitor_count; i++) {
     GdkMonitor* monitor =
         display != nullptr ? gdk_display_get_monitor(display, i) : nullptr;
-    g_ptr_array_add(self->surfaces, trickster_surface_new(self, monitor));
+    g_ptr_array_add(self->surfaces,
+                    trickster_surface_new(self, "default", monitor));
   }
 
   // The engine's implicit view lives on a mapped 1x1 background surface,
@@ -2360,6 +2724,14 @@ static void my_application_shutdown(GApplication* application) {
 
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  if (self->monitor_reconcile_source != 0) {
+    g_source_remove(self->monitor_reconcile_source);
+    self->monitor_reconcile_source = 0;
+  }
+  if (self->outputs_changed_source != 0) {
+    g_source_remove(self->outputs_changed_source);
+    self->outputs_changed_source = 0;
+  }
   trickster_drop_blur_manager(self);
   if (self->blur_registry != nullptr) {
     wl_registry_destroy(self->blur_registry);
@@ -2384,6 +2756,7 @@ static void my_application_dispose(GObject* object) {
   g_clear_object(&self->method_channel);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   g_clear_pointer(&self->connector_cache, g_hash_table_unref);
+  g_clear_pointer(&self->bar_placements, g_hash_table_unref);
   g_clear_pointer(&self->surfaces, g_ptr_array_unref);
   g_clear_pointer(&self->menus, g_ptr_array_unref);
   g_clear_pointer(&self->tooltips, g_ptr_array_unref);
@@ -2411,6 +2784,8 @@ static void my_application_init(MyApplication* self) {
   self->idle_seats = g_ptr_array_new_with_free_func(trickster_idle_seat_free);
   self->connector_cache = g_hash_table_new_full(
       g_direct_hash, g_direct_equal, nullptr, g_free);
+  self->bar_placements = g_hash_table_new_full(
+      g_str_hash, g_str_equal, g_free, trickster_bar_placement_free);
   self->settings_mode = FALSE;
   self->side = g_strdup("top");
   self->thickness = 32;
