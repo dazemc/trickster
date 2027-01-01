@@ -31,8 +31,9 @@ same document.
 
 The remaining `TRICKSTER_*` keys come from `/etc/trickster/session.conf` and
 the process environment, which overrides the file per key. `--edge SIDE`
-overrides only the strip side for one run. `--check` parses strictly; normal
-startup keeps last-good state and logs.
+overrides only the strip side for one run: it applies to every effective bar
+(and reactivates a hidden bar at the default thickness). `--check` parses
+strictly; normal startup keeps last-good state and logs.
 
 The settings document path is always
 `$XDG_CONFIG_HOME/trickster/settings.json`; no override moves it.
@@ -121,7 +122,8 @@ system_bar=hidden
   a rollback to a lower band, wins over any snapshot.
 - `--edge SIDE` also reactivates a hidden document: the side changes and a zero
   thickness becomes the default 32, so a one-shot edge override cannot leave an
-  inactive bar.
+  inactive bar. With `settings.json` defining `bars`, the override applies to
+  every effective bar's side the same way.
 - The settings application still prefers the bar's control socket. A
   server-side rejection (`OutputsRequestException`) is surfaced on the
   displays page while the socket stays in use; only a `ControlSocketException`
@@ -143,6 +145,20 @@ compositor.
 
 The document carries:
 
+- `bars`: optional ordered list of independent bar definitions, each
+  `{id, side, thickness, connectors, modules, module_placement,
+  module_groups}`. `id` must be a non-empty string and unique within the list;
+  `side` and `connectors` follow the `outputs.conf` grammar; `thickness` is
+  normalized through `OutputsConfig.normalizeThickness`; a non-list value, a
+  malformed entry, or an invalid/duplicate id throws `FormatException`. Once
+  `bars` is present it is canonical and `outputs.conf` placement is ignored
+  for strips (the outputs document remains for `--check`, legacy documents,
+  and hand edits). `bars: []` is valid and means no strips. When `bars` is
+  absent, one legacy bar with id `default` is synthesized from the
+  `outputs.conf` side/thickness/connectors plus the top-level `modules`,
+  `module_placement`, and `module_groups`; those top-level keys remain encoded
+  unchanged for compatibility, while module options (thresholds, formats)
+  stay global on the document.
 - `modules`: the configured module names, in strip order. Must be a list of
   strings: a missing key defaults to `knownModules`, an empty list stays
   empty, and a non-list value or a non-string entry throws `FormatException`
