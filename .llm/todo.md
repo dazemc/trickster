@@ -40,20 +40,7 @@ Sizes: S <1 day, M 1–3 days, L 3+ days.
    two independent bars (different sides, thicknesses, outputs, and module
    lists).
 
-3. **M — Settings: manage bars on the Displays page.** Add, remove, reorder,
-   and edit bar id, side, thickness, and output connectors from the Displays
-   page; saving writes canonical `bars`, existing documents without `bars`
-   start from the synthesized legacy bar, and `bars: []` is expressible.
-   Done with settings widget tests covering create/remove/reorder/validation
-   and persistence through the existing revision-checked store.
-
-4. **M — Settings: per-bar modules on the Modules page.** Select which bar the
-   Modules page edits and change that bar's module list, placement, and groups
-   without changing other bars; global module options remain shared. Done with
-   settings widget tests proving two bars keep independent module layouts
-   across save/reload while options stay global.
-
-5. **S — Docs and control status for multi-bar.** Document the `bars` document
+3. **S — Docs and control status for multi-bar.** Document the `bars` document
    and legacy synthesis on the docs site and expose the effective bars and
    strip surfaces in `tricksterctl status`. Done with control-handler tests
    and docs build/links verified against the tree.

@@ -184,7 +184,7 @@ The document carries:
   enabled member and the strip slot of its earliest enabled member in
   `modules`; visible members share one card with a crossed-crescent divider
   between adjacent visible members only. The settings Modules page always
-  shows a Module groups card with a New group drop target: dragging an
+  shows a Module groups card for the selected bar with a New group drop target: dragging an
   enabled module onto New group creates a group with it, dragging onto an
   existing group row adds or moves that module into the group, and group
   member chips drag between groups; remove-member and ungroup controls stay,
@@ -221,6 +221,25 @@ The document carries:
   process-wide core (native start on 0→1, stop on 1→0, latest reading
   replayed), so a media-provider swap cannot stop or clear a live watcher;
 - `locale`: `en` or `zh`; null follows the system.
+
+**Multi-bar editing.** The settings Displays page lists every effective bar as
+its own card and manages the canonical `bars` list: rename (trimmed non-empty
+and unique, with an inline error while the document stays unchanged on an
+invalid submission), reorder up/down, remove (allowed down to `bars: []`), and
+Add bar (generated id `bar-2`, `bar-3`, … defaulting to top, 32, all outputs).
+Each bar keeps its own side chips, thickness slider, hidden handling, output
+connectors, and lock note; slider movement keeps the 250 ms preview debounce
+per bar while discrete choices save immediately. A document without `bars`
+starts from `BarSettings.effectiveBars(outputs)`, and the first edit writes
+canonical `bars` (`barsDefined`) through the revision-checked settings save
+path; `outputs.conf` is left untouched. Edit-affecting keys match the
+historical single-bar keys for the `default` bar and are suffixed for extra
+bars. The Modules page shows a bar selector (one chip per bar; an empty note
+when `bars` is empty) and edits only the selected bar's `modules`,
+`module_placement`, and `module_groups` (plus reset); module option panels
+remain global on the document. The `default` bar's module edits keep mirroring
+the top-level module keys for compatibility. Availability probing uses the
+union of every bar's configured modules.
 
 Every write is revision-checked against a fresh read of the live document.
 A mismatch is a `SettingsRevisionConflict`; the store adopts the other
