@@ -31,10 +31,10 @@ There is no phase ledger. Git history is the record.
 
 **Current.** The bar is one Linux process with one Flutter engine, one UI
 isolate, and one raster thread. The engine hosts several `FlView`s: a
-bootstrap view, one strip per hosted output, and transient overlay views. The
-settings application is a separate process with its own engine and no strip
-surfaces. Frame cost is process-wide and additive, not per-output; see
-`performance.md`.
+bootstrap view, one strip per configured bar × hosted output (keyed by
+`(barId, connector)`), and transient overlay views. The settings application
+is a separate process with its own engine and no strip surfaces. Frame cost is
+process-wide and additive, not per-output; see `performance.md`.
 
 Dart owns visual policy, module state, and configuration. The host compositor
 owns KMS, input seats, presentation, and every other surface. Trickster never
@@ -57,18 +57,26 @@ engine waits for the first strip's initial configure was wrong; the one-turn
 Hyprland write rule is still required because a silent command connection can
 block the compositor.
 
-**Strips.** Every hosted output gets one `fl_view_new_for_engine(engine)` view
-inside its own layer-shell window. The exclusive zone equals the laid-out
-strip. Strips are the only surfaces that may receive the native backdrop
-effect. When a monitor disappears, its strip is hidden and detached (blur
-released, monitor cleared) but its FlView is retained; a returning monitor with
-the same connector reattaches and remaps that same view, so screen off/on does
-not finalize a strip FlView. One strip is retained per connector, not per
-event. `apply_layer_shell` syncs the FlView's cross-axis size request with the
-strip band. Reattach and a visible show resize the window to 1×1 before
-showing, queue resize down to the FlView leaves plus a draw, and arm a per-map
-3 s watchdog; hide or detach cancels it and resets `first_frame_seen`. Because
-the engine's `first-frame` signal fires once per FlView, native sends
+**Strips.** Every active configured bar (`side != hidden`, thickness > 0) on
+each hosted monitor it selects gets one `fl_view_new_for_engine(engine)` view
+inside its own layer-shell window, keyed by `(barId, connector)`; several bars
+may share one output and edge. Each bar carries its own side, thickness, module
+list, placement, and groups (`BarDefinition`), while module options remain
+global. A document without `bars` synthesizes one legacy `default` bar from
+`outputs.conf` and the top-level module keys; `bars: []` renders no strip
+views. `configureBar` stores each bar's side/thickness/layer/namespace/keyboard
+and applies it to every strip of that bar, including retained detached ones.
+The exclusive zone equals the laid-out strip. Strips are the only surfaces
+that may receive the native backdrop effect. When a monitor disappears, its
+strips are hidden and detached (blur released, monitor cleared) but their
+FlViews are retained; a returning monitor with the same connector reattaches
+and remaps those same views, so screen off/on does not finalize a strip
+FlView. One strip is retained per `(barId, connector)`, not per event.
+`apply_layer_shell` syncs the FlView's cross-axis size request with the strip
+band. Reattach and a visible show resize the window to 1×1 before showing,
+queue resize down to the FlView leaves plus a draw, and arm a per-map 3 s
+watchdog; hide or detach cancels it and resets `first_frame_seen`. Because the
+engine's `first-frame` signal fires once per FlView, native sends
 `frameRequested` with the view id and map generation; Dart forces a frame and
 replies `framePresented`, and native clears the watchdog only when the
 generation matches and both window and FlView allocations exceed 1 px.
@@ -119,27 +127,37 @@ window and exits instead of starting another engine.
 
 ## Surface reconciliation
 
-**Current.** `didChangeMetrics` rebuilds the root and compares the live bar
-views with the remembered set. Overlay views are excluded from that set, so a
-menu opening does not reconcile outputs. `_reconcileOutputs` is serialized:
-a request that arrives mid-pass sets `_reconcileAgain` and runs once more.
+**Current.** `didChangeMetrics` rebuilds the root and schedules a reconcile;
+`outputsChanged` and monitor hotplug do the same. Overlay views stay hosted
+independently of strip surfaces. `_synchronize` is serialized with
+`_scheduleApply`: a request that arrives mid-pass keeps only the latest config
+or reconcile flag and runs once after the in-flight pass.
 
-For each enumerated output:
+The desired surfaces are every active bar × every live monitor it hosts,
+keyed by `(barId, connector)`. Reconcile diffs that against native
+`stripSurfaces`:
 
-- hosted and missing a surface → create it;
-- hosted and hidden → show it;
-- unhosted with view 0 → hide it;
-- unhosted with a destroyable view → destroy it.
+- desired and present → keep the surface and its view;
+- present but its bar was removed, hidden, stopped hosting that connector, or
+  duplicated → destroy it;
+- desired but missing → create it with `surfaceCreate {barId, connector}`;
+- a detached strip retained for a returning monitor stays until its bar is
+  removed, hidden, or stops hosting the connector.
 
-A disruptive change (edge, thickness, layer, keyboard, output set) destroys
-every strip before creating replacements. Applying a new size to a mapped
-strip makes GTK wait for a frame at the new size while Flutter still renders
-the old one, which aborts; the engine survives on the bootstrap view.
+`configureBar` is issued for every configured bar on each apply. A bar whose
+own side or thickness changed (or every active bar when session layer,
+namespace, or keyboard changed) takes the disruptive path: its live strips
+are destroyed before configureBar recreates them, because applying a new size
+to a mapped strip makes GTK wait for a frame at the new size while Flutter
+still renders the old one, which aborts; the engine survives on the bootstrap
+view. Unrelated bars keep their surfaces. Each Flutter view maps back to its
+`(barId, connector)` surface, and the strip renders that bar's `BarDefinition`
+(modules, placement, groups) while module options remain global.
 
 The strip grows past its configured thickness when the zones wrap, and asks
-for a new surface thickness once per distinct target. A hidden configuration
-sets thickness 0 and releases the exclusive zone before the surface is
-unmapped.
+for a new surface thickness once per distinct target. A hidden bar sets
+thickness 0 (and is not given surfaces); its exclusive zone is released before
+the surface is destroyed.
 
 ## State graph
 
@@ -150,12 +168,13 @@ through `watch`, `select`, or `BlocBuilder`. Cubits, `ChangeNotifier`,
 socket can observe are forbidden. Only per-frame widget-local details
 (animation controllers, hover and press flags) stay in `State`.
 
-`ModuleScope` builds one provider per configured module and nothing for a
-disabled one. GPU and VRAM are the exception: they share one `GpuBloc`, with
-the sampler reading only the fields the configured modules need. Shared
-services — settings document, wallpaper accent, tray menus, tooltips,
-calendar, volume slider, automatic volume OSD — are blocs too. The settings
-application carries its own blocs under the same rule.
+`ModuleScope` builds one provider per module enabled by any effective bar
+(`BarSettings.bars` when defined, else the legacy top-level module keys) and
+nothing for a disabled one; `bars: []` creates no module blocs. GPU and VRAM
+are the exception: they share one `GpuBloc`, with the sampler reading only the
+fields any bar enables. Shared services — settings document, wallpaper accent,
+tray menus, tooltips, calendar, volume slider, automatic volume OSD — are
+blocs too. The settings application carries its own blocs under the same rule.
 
 `BarSettings.moduleStations` resolves `module_groups` against `modules`:
 enabled members keep stored order, a group takes the first enabled member's
