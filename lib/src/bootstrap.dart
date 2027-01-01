@@ -11,20 +11,26 @@ import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/logging.dart';
 
 class RuntimeConfig {
-  const RuntimeConfig({
+  RuntimeConfig({
     required this.paths,
     required this.session,
     required this.outputs,
     required this.settings,
+    List<BarDefinition>? bars,
     this.outputsError,
     this.outputsWarning,
     this.settingsError,
-  });
+  }) : bars = bars ?? settings.effectiveBars(outputs);
 
   final ConfigPaths paths;
   final SessionConfig session;
   final OutputsConfig outputs;
   final BarSettings settings;
+
+  /// Effective bars for this run: configured `bars`, or a single legacy bar
+  /// synthesized from [outputs] and [settings]' top-level module keys, with
+  /// any `--edge` override already applied.
+  final List<BarDefinition> bars;
 
   /// Parse errors for one document; the other document still loads.
   final String? outputsError;
@@ -97,10 +103,34 @@ class Bootstrap {
       session: SessionConfig.fromEnvironment(defaults: sessionFile),
       outputs: outputs,
       settings: settings,
+      bars: _effectiveBars(settings, outputs, edge: edge),
       outputsError: outputsError,
       outputsWarning: outputsWarning,
       settingsError: settingsError,
     );
+  }
+
+  static List<BarDefinition> _effectiveBars(
+    BarSettings settings,
+    OutputsConfig outputs, {
+    String? edge,
+  }) {
+    final effective = settings.effectiveBars(outputs);
+    if (edge == null) {
+      return effective;
+    }
+    final side = SystemBarSideGeometry.parse(edge);
+    return List<BarDefinition>.unmodifiable([
+      for (final bar in effective)
+        bar.copyWith(
+          side: side,
+          // A hidden bar stores zero thickness; an edge override reactivates
+          // it at the default band instead of leaving an inactive strip.
+          thickness: bar.thickness > 0
+              ? bar.thickness
+              : OutputsConfig.defaultThickness,
+        ),
+    ]);
   }
 
   static SessionConfig _session({String? path}) {

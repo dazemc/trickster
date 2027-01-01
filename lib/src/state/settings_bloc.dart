@@ -64,6 +64,16 @@ class SettingsAppsPinsChanged extends SettingsEvent {
   List<Object?> get props => [...pins];
 }
 
+/// A bar-side edit replacing the configured multi-bar list.
+class SettingsBarsChanged extends SettingsEvent {
+  const SettingsBarsChanged(this.bars);
+
+  final List<BarDefinition> bars;
+
+  @override
+  List<Object?> get props => [...bars];
+}
+
 /// Persists the bar's one whole-document edit without replacing fields the
 /// settings application wrote after the bar last loaded. The fresh read also
 /// adopts the external revision into [store].
@@ -100,6 +110,10 @@ class SettingsBloc extends Bloc<SettingsEvent, BarSettings> {
     );
     on<SettingsAccentChanged>(
       (event, emit) => emit(state.copyWith(accent: event.accent)),
+    );
+    on<SettingsBarsChanged>(
+      (event, emit) =>
+          emit(state.copyWith(bars: event.bars, barsDefined: true)),
     );
     on<SettingsMediaModeChanged>((event, emit) {
       final next = state.copyWith(

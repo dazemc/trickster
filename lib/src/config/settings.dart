@@ -3,6 +3,8 @@ import 'dart:ui';
 
 import 'package:equatable/equatable.dart';
 
+import 'package:trickster/src/layout/system_bar.dart';
+
 /// Where the bar's accent comes from.
 enum AccentSource {
   custom('custom'),
@@ -1582,6 +1584,270 @@ class ModuleStation extends Equatable {
   List<Object?> get props => [...modules, zone, position];
 }
 
+List<List<String>> _enabledModuleGroups({
+  required List<String> modules,
+  required List<List<String>> moduleGroups,
+}) {
+  final enabled = BarSettings.renderableModules(modules).toSet();
+  final claimed = <String>{};
+  final groups = <List<String>>[];
+  for (final group in moduleGroups) {
+    final members = <String>[];
+    final seen = <String>{};
+    for (final module in group) {
+      if (enabled.contains(module) &&
+          !claimed.contains(module) &&
+          seen.add(module)) {
+        members.add(module);
+      }
+    }
+    if (members.length >= 2) {
+      claimed.addAll(members);
+      groups.add(List<String>.unmodifiable(members));
+    }
+  }
+  return List<List<String>>.unmodifiable(groups);
+}
+
+List<ModuleStation> _moduleStations({
+  required List<String> modules,
+  required Map<String, ModuleZone> modulePlacement,
+  required List<List<String>> moduleGroups,
+}) {
+  ModuleZone zoneFor(String module) =>
+      modulePlacement[module] ?? defaultModuleZone(module);
+  final ordered = List<String>.unmodifiable(
+    BarSettings.renderableModules(modules),
+  );
+  final enabled = ordered.toSet();
+  final claimed = <String>{};
+  final groupFor = <String, List<String>>{};
+  for (final raw in moduleGroups) {
+    final members = <String>[];
+    final seen = <String>{};
+    for (final module in raw) {
+      if (enabled.contains(module) &&
+          !claimed.contains(module) &&
+          seen.add(module)) {
+        members.add(module);
+      }
+    }
+    if (members.length < 2) {
+      continue;
+    }
+    final group = List<String>.unmodifiable(members);
+    claimed.addAll(group);
+    for (final module in group) {
+      groupFor[module] = group;
+    }
+  }
+  final emitted = <List<String>>{};
+  final stations = <ModuleStation>[];
+  for (var index = 0; index < ordered.length; index += 1) {
+    final module = ordered[index];
+    final group = groupFor[module];
+    if (group == null) {
+      stations.add(
+        ModuleStation(
+          modules: List<String>.unmodifiable([module]),
+          zone: zoneFor(module),
+          position: index,
+        ),
+      );
+    } else if (emitted.add(group)) {
+      stations.add(
+        ModuleStation(
+          modules: group,
+          zone: zoneFor(group.first),
+          position: index,
+        ),
+      );
+    }
+  }
+  return List<ModuleStation>.unmodifiable(stations);
+}
+
+String _barId(String value) {
+  final id = value.trim();
+  if (id.isEmpty) {
+    throw const FormatException('settings.bars ids must not be empty');
+  }
+  return id;
+}
+
+Map<String, ModuleZone> _normalizeBarPlacement(
+  Map<String, ModuleZone> placement,
+) {
+  final copy = Map<String, ModuleZone>.of(placement)..remove('tray');
+  final legacyTray = placement['tray'];
+  if (legacyTray != null && !copy.containsKey('apps')) {
+    copy['apps'] = legacyTray;
+  }
+  return copy;
+}
+
+/// One independent bar: its own edge, thickness, output selection, and module
+/// layout. Module options remain global on [BarSettings]. Several bars may
+/// share an edge or an output; [id] distinguishes their surfaces.
+class BarDefinition extends Equatable {
+  BarDefinition({
+    required String id,
+    this.side = SystemBarSide.top,
+    double thickness = OutputsConfig.defaultThickness,
+    List<String> connectors = const <String>[],
+    List<String> modules = BarSettings.knownModules,
+    Map<String, ModuleZone> modulePlacement = const {},
+    List<List<String>> moduleGroups = const [],
+  }) : id = _barId(id),
+       thickness = OutputsConfig.normalizeThickness(thickness),
+       connectors = OutputsConfig.normalizeConnectors(connectors),
+       modules = List<String>.unmodifiable(
+         BarSettings._configuredModules(modules),
+       ),
+       modulePlacement = Map<String, ModuleZone>.unmodifiable(
+         _normalizeBarPlacement(modulePlacement),
+       ),
+       moduleGroups = BarSettings._canonicalModuleGroups(moduleGroups);
+
+  final String id;
+  final SystemBarSide side;
+  final double thickness;
+  final List<String> connectors;
+  final List<String> modules;
+  final Map<String, ModuleZone> modulePlacement;
+  final List<List<String>> moduleGroups;
+
+  // Spread: deep equality over the connector, module, placement, and group
+  // collections.
+  @override
+  List<Object?> get props => [
+    id,
+    side,
+    thickness,
+    ...connectors,
+    ...modules,
+    ...modulePlacement.entries.map(
+      (entry) => Object.hash(entry.key, entry.value),
+    ),
+    ...moduleGroups.map(Object.hashAll),
+  ];
+
+  bool hosts(String connector) =>
+      connectors.isEmpty || connectors.contains(connector);
+
+  bool get active =>
+      side != SystemBarSide.hidden && thickness.isFinite && thickness > 0;
+
+  bool includes(String module) => modules.contains(module);
+
+  /// The zone [module] renders in: the explicit placement or the default.
+  ModuleZone zoneFor(String module) =>
+      modulePlacement[module] ?? defaultModuleZone(module);
+
+  /// Active groups (at least two enabled members) with only enabled members,
+  /// in stored member order.
+  List<List<String>> get enabledModuleGroups =>
+      _enabledModuleGroups(modules: modules, moduleGroups: moduleGroups);
+
+  /// The strip's render stations in configured order: ordinary modules plus
+  /// one station per active group.
+  List<ModuleStation> get moduleStations => _moduleStations(
+    modules: modules,
+    modulePlacement: modulePlacement,
+    moduleGroups: moduleGroups,
+  );
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'side': side.name,
+    'thickness': thickness,
+    'connectors': connectors,
+    'modules': modules,
+    if (modulePlacement.isNotEmpty)
+      'module_placement': {
+        for (final entry in modulePlacement.entries)
+          entry.key: entry.value.wire,
+      },
+    if (moduleGroups.isNotEmpty)
+      'module_groups': [for (final group in moduleGroups) group],
+  };
+
+  static BarDefinition fromJson(Map<String, dynamic> json) {
+    final rawId = json['id'];
+    if (rawId is! String) {
+      throw const FormatException('settings.bars[].id must be a string');
+    }
+    final rawSide = json['side'];
+    final SystemBarSide side;
+    if (rawSide == null) {
+      side = SystemBarSide.top;
+    } else if (rawSide is String) {
+      side = SystemBarSideGeometry.parse(rawSide);
+    } else {
+      throw const FormatException('settings.bars[].side must be a string');
+    }
+    final rawThickness = json['thickness'];
+    final double thickness;
+    if (rawThickness == null) {
+      thickness = OutputsConfig.defaultThickness;
+    } else if (rawThickness is num) {
+      thickness = OutputsConfig.normalizeThickness(rawThickness.toDouble());
+    } else {
+      throw const FormatException('settings.bars[].thickness must be a number');
+    }
+    final rawConnectors = json['connectors'];
+    final connectors = <String>[];
+    if (rawConnectors != null) {
+      if (rawConnectors is! List) {
+        throw const FormatException(
+          'settings.bars[].connectors must be a list of strings',
+        );
+      }
+      for (var i = 0; i < rawConnectors.length; i += 1) {
+        final name = rawConnectors[i];
+        if (name is! String) {
+          throw FormatException(
+            'settings.bars[].connectors[$i] must be a string',
+          );
+        }
+        connectors.add(name);
+      }
+    }
+    final modules = json.containsKey('modules')
+        ? BarSettings._configuredModules(json['modules'])
+        : BarSettings.knownModules;
+    return BarDefinition(
+      id: rawId,
+      side: side,
+      thickness: thickness,
+      connectors: connectors,
+      modules: modules,
+      modulePlacement: BarSettings._modulePlacement(json['module_placement']),
+      moduleGroups: BarSettings._moduleGroups(json['module_groups']),
+    );
+  }
+
+  BarDefinition copyWith({
+    String? id,
+    SystemBarSide? side,
+    double? thickness,
+    List<String>? connectors,
+    List<String>? modules,
+    Map<String, ModuleZone>? modulePlacement,
+    List<List<String>>? moduleGroups,
+  }) {
+    return BarDefinition(
+      id: id ?? this.id,
+      side: side ?? this.side,
+      thickness: thickness ?? this.thickness,
+      connectors: connectors ?? this.connectors,
+      modules: modules ?? this.modules,
+      modulePlacement: modulePlacement ?? this.modulePlacement,
+      moduleGroups: moduleGroups ?? this.moduleGroups,
+    );
+  }
+}
+
 /// The versioned settings document. The retired `workspaces` counts,
 /// per-output overrides, and display order are ignored on decode: workspace
 /// placement belongs to the compositor.
@@ -1613,6 +1879,8 @@ class BarSettings extends Equatable {
     this.modules = knownModules,
     this.modulePlacement = const {},
     this.moduleGroups = const [],
+    this.bars = const [],
+    this.barsDefined = false,
     this.locale,
     this.accentSource = AccentSource.custom,
     this.accentWallpaperPick,
@@ -1654,6 +1922,16 @@ class BarSettings extends Equatable {
   /// omitted; a group with fewer than two enabled members renders as ordinary
   /// ungrouped modules.
   final List<List<String>> moduleGroups;
+
+  /// Configured independent bars. When [barsDefined] is false (a legacy
+  /// document with no `bars` key), the bar synthesizes one bar from the
+  /// top-level module keys and the `outputs.conf` placement.
+  final List<BarDefinition> bars;
+
+  /// Whether the decoded document carried a `bars` key. Kept separately so an
+  /// explicit empty list (`bars: []`, no strips) is distinct from a legacy
+  /// document.
+  final bool barsDefined;
   final String? locale;
   final AccentSource accentSource;
 
@@ -1700,6 +1978,8 @@ class BarSettings extends Equatable {
       (entry) => Object.hash(entry.key, entry.value),
     ),
     ...moduleGroups.map(Object.hashAll),
+    ...bars,
+    barsDefined,
     appearance,
     workspaces,
     apps,
@@ -1725,80 +2005,37 @@ class BarSettings extends Equatable {
 
   /// Active groups (at least two enabled members) with only enabled members,
   /// in stored member order.
-  List<List<String>> get enabledModuleGroups {
-    final enabled = renderableModules(modules).toSet();
-    final claimed = <String>{};
-    final groups = <List<String>>[];
-    for (final group in moduleGroups) {
-      final members = <String>[];
-      final seen = <String>{};
-      for (final module in group) {
-        if (enabled.contains(module) &&
-            !claimed.contains(module) &&
-            seen.add(module)) {
-          members.add(module);
-        }
-      }
-      if (members.length >= 2) {
-        claimed.addAll(members);
-        groups.add(List<String>.unmodifiable(members));
-      }
-    }
-    return List<List<String>>.unmodifiable(groups);
-  }
+  List<List<String>> get enabledModuleGroups =>
+      _enabledModuleGroups(modules: modules, moduleGroups: moduleGroups);
 
   /// The strip's render stations in configured order: ordinary modules plus
   /// one station per active group. A group renders in the zone of its first
   /// enabled member and takes the slot of its earliest enabled member in
   /// [modules]; its members render in stored group order.
-  List<ModuleStation> get moduleStations {
-    final ordered = List<String>.unmodifiable(renderableModules(modules));
-    final enabled = ordered.toSet();
-    final claimed = <String>{};
-    final groupFor = <String, List<String>>{};
-    for (final raw in moduleGroups) {
-      final members = <String>[];
-      final seen = <String>{};
-      for (final module in raw) {
-        if (enabled.contains(module) &&
-            !claimed.contains(module) &&
-            seen.add(module)) {
-          members.add(module);
-        }
-      }
-      if (members.length < 2) {
-        continue;
-      }
-      final group = List<String>.unmodifiable(members);
-      claimed.addAll(group);
-      for (final module in group) {
-        groupFor[module] = group;
-      }
+  List<ModuleStation> get moduleStations => _moduleStations(
+    modules: modules,
+    modulePlacement: modulePlacement,
+    moduleGroups: moduleGroups,
+  );
+
+  /// The bars the runtime renders: [bars] when the document defines them, or
+  /// one synthesized `default` bar from [legacyOutputs] and the top-level
+  /// module keys when it does not.
+  List<BarDefinition> effectiveBars(OutputsConfig legacyOutputs) {
+    if (barsDefined || bars.isNotEmpty) {
+      return List<BarDefinition>.unmodifiable(bars);
     }
-    final emitted = <List<String>>{};
-    final stations = <ModuleStation>[];
-    for (var index = 0; index < ordered.length; index += 1) {
-      final module = ordered[index];
-      final group = groupFor[module];
-      if (group == null) {
-        stations.add(
-          ModuleStation(
-            modules: List<String>.unmodifiable([module]),
-            zone: zoneFor(module),
-            position: index,
-          ),
-        );
-      } else if (emitted.add(group)) {
-        stations.add(
-          ModuleStation(
-            modules: group,
-            zone: zoneFor(group.first),
-            position: index,
-          ),
-        );
-      }
-    }
-    return List<ModuleStation>.unmodifiable(stations);
+    return List<BarDefinition>.unmodifiable([
+      BarDefinition(
+        id: 'default',
+        side: legacyOutputs.side,
+        thickness: legacyOutputs.thickness,
+        connectors: legacyOutputs.connectors,
+        modules: modules,
+        modulePlacement: modulePlacement,
+        moduleGroups: moduleGroups,
+      ),
+    ]);
   }
 
   /// The accent source [output] resolves: its override, else the global key.
@@ -1826,6 +2063,8 @@ class BarSettings extends Equatable {
       'accent':
           '#${accent!.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}',
     'modules': modules,
+    if (barsDefined || bars.isNotEmpty)
+      'bars': [for (final bar in bars) bar.toJson()],
     if (modulePlacement.isNotEmpty)
       'module_placement': {
         for (final entry in modulePlacement.entries)
@@ -1879,6 +2118,8 @@ class BarSettings extends Equatable {
       modules: modules,
       modulePlacement: modulePlacement,
       moduleGroups: moduleGroups,
+      bars: bars,
+      barsDefined: barsDefined,
       cpu: cpu,
       ram: ram,
       temperature: temperature,
@@ -1909,6 +2150,8 @@ class BarSettings extends Equatable {
       modules: modules,
       modulePlacement: modulePlacement,
       moduleGroups: moduleGroups,
+      bars: bars,
+      barsDefined: barsDefined,
       cpu: cpu,
       ram: ram,
       temperature: temperature,
@@ -1939,6 +2182,8 @@ class BarSettings extends Equatable {
       modules: modules,
       modulePlacement: modulePlacement,
       moduleGroups: moduleGroups,
+      bars: bars,
+      barsDefined: barsDefined,
       cpu: cpu,
       ram: ram,
       temperature: temperature,
@@ -1959,6 +2204,8 @@ class BarSettings extends Equatable {
     List<String>? modules,
     Map<String, ModuleZone>? modulePlacement,
     List<List<String>>? moduleGroups,
+    List<BarDefinition>? bars,
+    bool? barsDefined,
     CpuOptions? cpu,
     RamOptions? ram,
     TemperatureOptions? temperature,
@@ -1992,6 +2239,8 @@ class BarSettings extends Equatable {
       modules: modules ?? this.modules,
       modulePlacement: modulePlacement ?? this.modulePlacement,
       moduleGroups: moduleGroups ?? this.moduleGroups,
+      bars: bars ?? this.bars,
+      barsDefined: barsDefined ?? (bars != null ? true : this.barsDefined),
       cpu: cpu ?? this.cpu,
       ram: ram ?? this.ram,
       temperature: temperature ?? this.temperature,
@@ -2024,6 +2273,15 @@ class BarSettings extends Equatable {
     final modules = decoded.containsKey('modules')
         ? _configuredModules(decoded['modules'])
         : knownModules;
+    final List<BarDefinition> bars;
+    final bool barsDefined;
+    if (decoded.containsKey('bars')) {
+      bars = _bars(decoded['bars']);
+      barsDefined = true;
+    } else {
+      bars = const <BarDefinition>[];
+      barsDefined = false;
+    }
     final locale = decoded['locale'];
     final legacyMeter = decoded['meter'];
     if (locale != null && !knownLocales.contains(locale)) {
@@ -2040,6 +2298,8 @@ class BarSettings extends Equatable {
       modules: modules,
       modulePlacement: _modulePlacement(decoded['module_placement']),
       moduleGroups: _moduleGroups(decoded['module_groups']),
+      bars: bars,
+      barsDefined: barsDefined,
       displayAppearance: _displayAppearance(decoded['display_appearance']),
       appearance: AppearanceOptions.fromJson(decoded['appearance']),
       workspaces: WorkspaceOptions.fromJson(decoded['workspaces']),
@@ -2056,6 +2316,28 @@ class BarSettings extends Equatable {
       media: MediaOptions.fromJson(decoded['media']),
       opencode: OpencodeOptions.fromJson(decoded['opencode']),
     );
+  }
+
+  static List<BarDefinition> _bars(Object? value) {
+    if (value is! List) {
+      throw const FormatException(
+        'settings.bars must be a list of bar definitions',
+      );
+    }
+    final bars = <BarDefinition>[];
+    final ids = <String>{};
+    for (var i = 0; i < value.length; i += 1) {
+      final raw = value[i];
+      if (raw is! Map<String, dynamic>) {
+        throw FormatException('settings.bars[$i] must be an object');
+      }
+      final bar = BarDefinition.fromJson(raw);
+      if (!ids.add(bar.id)) {
+        throw FormatException('settings.bars[$i].id must be unique: ${bar.id}');
+      }
+      bars.add(bar);
+    }
+    return List<BarDefinition>.unmodifiable(bars);
   }
 
   /// Configured module names, first occurrence only. A hand-edited duplicate
