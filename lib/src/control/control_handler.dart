@@ -5,7 +5,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:trickster/src/cli.dart';
 import 'package:trickster/src/config/outputs_store.dart';
+import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/config/store.dart';
+import 'package:trickster/src/platform/layer_shell.dart';
 import 'package:trickster/src/state/battery_bloc.dart';
 import 'package:trickster/src/state/brightness_bloc.dart';
 import 'package:trickster/src/state/clock_bloc.dart';
@@ -36,6 +38,8 @@ Future<Map<String, Object?>> handleControlRequest({
   required OutputsDocumentTransport outputs,
   required String? Function() reload,
   required Map<String, Object?> request,
+  List<BarDefinition> Function()? bars,
+  Future<List<StripSurface>> Function()? stripSurfaces,
 }) async {
   switch (request['command']) {
     case 'version':
@@ -53,27 +57,49 @@ Future<Map<String, Object?>> handleControlRequest({
       }
       final session = context.read<SessionBloc>().state;
       final settings = context.read<SettingsBloc>().state;
+      final outputsConfig = context.read<OutputsBloc>().state;
+      final effectiveBars =
+          bars?.call() ?? settings.effectiveBars(outputsConfig);
+      final modules = <String>{for (final bar in effectiveBars) ...bar.modules}
+          .toList(growable: false);
       // Do not force-create the idle service on a bar with neither sampler
       // configured; it is a shared observer, not a queued module.
       final seatIdle =
-          settings.includes('cpu') ||
-              settings.includes('ram') ||
-              settings.includes('temperature') ||
-              settings.includes('disk') ||
-              settings.includes('brightness') ||
-              settings.includes('network') ||
-              settings.includes('gpu') ||
-              settings.includes('vram') ||
-              settings.includes('battery') ||
-              settings.includes('opencode')
+          modules.contains('cpu') ||
+              modules.contains('ram') ||
+              modules.contains('temperature') ||
+              modules.contains('disk') ||
+              modules.contains('brightness') ||
+              modules.contains('network') ||
+              modules.contains('gpu') ||
+              modules.contains('vram') ||
+              modules.contains('battery') ||
+              modules.contains('opencode')
           ? _read<SeatIdleBloc>(context)
           : null;
+      var surfaces = const <StripSurface>[];
+      final readSurfaces = stripSurfaces;
+      if (readSurfaces != null) {
+        try {
+          surfaces = await readSurfaces();
+        } on Object {
+          surfaces = const <StripSurface>[];
+        }
+      }
+      if (!context.mounted) {
+        return <String, Object?>{
+          'ok': false,
+          'error': 'trickster is shutting down',
+        };
+      }
       return <String, Object?>{
         'ok': true,
         'version': Cli.appVersion,
         'pid': pid,
-        'modules': settings.modules,
-        'outputs': context.read<OutputsBloc>().state.toJson(),
+        'modules': modules,
+        'bars': [for (final bar in effectiveBars) bar.toJson()],
+        'strip_surfaces': [for (final surface in surfaces) surface.toJson()],
+        'outputs': outputsConfig.toJson(),
         // SessionConfig.toJson serializes the accent as a hex string; putting
         // the raw Color in the reply makes jsonEncode throw and leaves the
         // control client without a response.

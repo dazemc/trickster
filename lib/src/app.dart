@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show FlutterView, Rect;
 
-import 'package:flutter/foundation.dart' show setEquals, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show listEquals, setEquals, visibleForTesting;
 import 'package:flutter/scheduler.dart' show FrameCallback;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -12,7 +13,8 @@ import 'package:trickster/src/bar/overlay_view.dart';
 import 'package:trickster/src/bootstrap.dart';
 import 'package:trickster/src/config/outputs_store.dart';
 import 'package:trickster/src/config/session.dart';
-import 'package:trickster/src/config/settings.dart' show BarSettings;
+import 'package:trickster/src/config/settings.dart'
+    show BarDefinition, BarSettings;
 import 'package:trickster/src/config/store.dart';
 import 'package:trickster/src/config/watcher.dart';
 import 'package:trickster/src/control/control_handler.dart';
@@ -56,21 +58,139 @@ bool shouldReconcileOutputs({
 /// a parse error keeps its own last-good state; the other document still
 /// applies from the same reload. A corrupt outputs file whose valid `.prev`
 /// snapshot was recovered has no outputs error, so the snapshot applies.
+/// Effective bars are recomputed from the merged documents and the original
+/// `--edge` override, so a reload never loses configured bars or the edge.
 @visibleForTesting
 RuntimeConfig mergeReloadedConfig({
   required RuntimeConfig loaded,
   required OutputsConfig lastGoodOutputs,
   required BarSettings lastGoodSettings,
 }) {
+  final outputs = loaded.outputsError == null
+      ? loaded.outputs
+      : lastGoodOutputs;
+  final settings = loaded.settingsError == null
+      ? loaded.settings
+      : lastGoodSettings;
   return RuntimeConfig(
     paths: loaded.paths,
     session: loaded.session,
-    outputs: loaded.outputsError == null ? loaded.outputs : lastGoodOutputs,
-    settings: loaded.settingsError == null ? loaded.settings : lastGoodSettings,
+    outputs: outputs,
+    settings: settings,
+    bars: resolveRuntimeBars(settings, outputs, edge: loaded.edgeOverride),
+    edgeOverride: loaded.edgeOverride,
     outputsError: loaded.outputsError,
     outputsWarning: loaded.outputsWarning,
     settingsError: loaded.settingsError,
   );
+}
+
+/// The diff between the desired strips (active bars × hosted monitors) and
+/// the surfaces native currently reports, keyed by (barId, connector).
+@visibleForTesting
+class StripReconcilePlan {
+  const StripReconcilePlan({
+    required this.keep,
+    required this.destroy,
+    required this.create,
+  });
+
+  final List<StripSurface> keep;
+  final List<StripSurface> destroy;
+  final List<({String barId, String connector})> create;
+}
+
+@visibleForTesting
+StripReconcilePlan planStripReconcile({
+  required List<BarDefinition> bars,
+  required List<LayerOutput> outputs,
+  required List<StripSurface> surfaces,
+}) {
+  final barsById = <String, BarDefinition>{for (final bar in bars) bar.id: bar};
+  final desired = <(String, String), BarDefinition>{};
+  for (final bar in bars) {
+    if (!bar.active) {
+      continue;
+    }
+    for (final output in outputs) {
+      if (bar.hosts(output.name)) {
+        desired[(bar.id, output.name)] = bar;
+      }
+    }
+  }
+  final liveConnectors = <String>{for (final output in outputs) output.name};
+  final seen = <(String, String)>{};
+  final keep = <StripSurface>[];
+  final destroy = <StripSurface>[];
+  for (final surface in surfaces) {
+    final key = (surface.barId, surface.connector);
+    final bar = barsById[surface.barId];
+    final valid = bar != null && bar.active && bar.hosts(surface.connector);
+    if (!valid) {
+      destroy.add(surface);
+      continue;
+    }
+    if (liveConnectors.contains(surface.connector)) {
+      if (!desired.containsKey(key) || !seen.add(key)) {
+        destroy.add(surface);
+        continue;
+      }
+      keep.add(surface);
+    } else {
+      // A detached strip retained for a returning monitor stays until its
+      // bar is removed, hidden, or no longer hosts the connector.
+      if (!seen.add(key)) {
+        destroy.add(surface);
+        continue;
+      }
+      keep.add(surface);
+    }
+  }
+  final create = <({String barId, String connector})>[
+    for (final entry in desired.entries)
+      if (!seen.contains(entry.key))
+        (barId: entry.key.$1, connector: entry.key.$2),
+  ];
+  return StripReconcilePlan(keep: keep, destroy: destroy, create: create);
+}
+
+bool _sessionPlacementChanged(SessionConfig previous, SessionConfig next) =>
+    previous.layer != next.layer ||
+    previous.namespace != next.namespace ||
+    previous.keyboard != next.keyboard;
+
+/// Bars whose own placement changed since the last native sync take the
+/// disruptive destroy-before-configure path. Unrelated bars keep their
+/// surfaces. A session layer/namespace/keyboard change affects every bar.
+@visibleForTesting
+Set<String> disruptiveBarIds({
+  required List<BarDefinition> previous,
+  required SessionConfig previousSession,
+  required List<BarDefinition> next,
+  required SessionConfig nextSession,
+}) {
+  if (_sessionPlacementChanged(previousSession, nextSession)) {
+    return <String>{
+      for (final bar in previous)
+        if (bar.active) bar.id,
+      for (final bar in next)
+        if (bar.active) bar.id,
+    };
+  }
+  final previousById = <String, BarDefinition>{
+    for (final bar in previous) bar.id: bar,
+  };
+  final disruptive = <String>{};
+  for (final bar in next) {
+    final before = previousById[bar.id];
+    if (before == null || !before.active || !bar.active) {
+      continue;
+    }
+    if (before.side != bar.side || before.thickness != bar.thickness) {
+      disruptive.add(bar.id);
+    }
+  }
+  return disruptive;
 }
 
 class TricksterApp extends StatefulWidget {
@@ -198,12 +318,16 @@ class _TricksterAppState extends State<TricksterApp>
   BuildContext? _moduleContext;
   List<ConfigWatcher> _watchers = const <ConfigWatcher>[];
   List<LayerOutput>? _outputs;
-  final Set<int> _hiddenSurfaces = <int>{};
-  Set<int> _lastBarViews = const <int>{};
-  var _reconciling = false;
-  var _reconcileAgain = false;
-  var _recreating = false;
-  RuntimeConfig? _recreatePending;
+  List<StripSurface>? _stripSurfaces;
+  StreamSubscription<void>? _outputsSubscription;
+  var _nativeBusy = false;
+  RuntimeConfig? _pendingConfig;
+  var _reconcileRequested = false;
+  late RuntimeConfig _currentConfig;
+  List<BarDefinition> _bars = const <BarDefinition>[];
+  List<BarDefinition> _syncedBars = const <BarDefinition>[];
+  SessionConfig _syncedSession = const SessionConfig();
+  var _nativeConfigured = false;
   OutputsConfig _lastOutputs = const OutputsConfig();
   SessionConfig _lastSession = const SessionConfig();
   var _applied = false;
@@ -212,7 +336,25 @@ class _TricksterAppState extends State<TricksterApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _currentConfig = widget.initial;
+    _bars = widget.initial.bars;
+    // Native creates one "default" strip per monitor with the built-in top/32
+    // placement before Dart starts; comparing against that makes the first
+    // apply reuse it unless its placement differs.
+    _syncedBars = <BarDefinition>[
+      BarDefinition(
+        id: 'default',
+        side: SystemBarSide.top,
+        thickness: OutputsConfig.defaultThickness,
+      ),
+    ];
     _layerShell = widget.layerShell ?? LayerShell();
+    _outputsSubscription = LayerShell.outputsChanges.listen((_) {
+      if (!mounted) {
+        return;
+      }
+      _requestReconcile();
+    });
     _overlayCoordinator = OverlayCoordinator();
     _menuBloc = TrayMenuBloc(
       layerShell: _layerShell,
@@ -257,7 +399,17 @@ class _TricksterAppState extends State<TricksterApp>
     _volumeOsdBloc = VolumeOsdBloc(layerShell: _layerShell);
     _wallpaperAccent = WallpaperAccentBloc(
       outputs: () => _outputs ?? const <LayerOutput>[],
-      strip: () => (side: _lastOutputs.side, thickness: _lastOutputs.thickness),
+      strip: () {
+        for (final bar in _bars) {
+          if (bar.active) {
+            return (side: bar.side, thickness: bar.thickness);
+          }
+        }
+        return (
+          side: SystemBarSide.top,
+          thickness: OutputsConfig.defaultThickness,
+        );
+      },
     );
     _settingsTransport =
         widget.settingsTransport ??
@@ -315,6 +467,8 @@ class _TricksterAppState extends State<TricksterApp>
             outputs: _outputsTransport,
             reload: _reload,
             request: request,
+            bars: () => _bars,
+            stripSurfaces: _layerShell.stripSurfaces,
           ),
         );
         unawaited(_control!.start());
@@ -325,6 +479,7 @@ class _TricksterAppState extends State<TricksterApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_outputsSubscription?.cancel());
     for (final watcher in _watchers) {
       unawaited(watcher.dispose());
     }
@@ -342,16 +497,20 @@ class _TricksterAppState extends State<TricksterApp>
   }
 
   // The engine adds a FlutterView per layer surface; a view change must
-  // rebuild the root so the new surface gets its own strip.
+  // rebuild the root so the new surface gets its own strip. A monitor return
+  // can reuse an existing view, and a transient monitor can briefly add a
+  // view that is later detached, so always re-enumerate the outputs rather
+  // than only when the set of bar views changes: the output-to-view map can
+  // change without any view id changing.
   @override
   void didChangeMetrics() {
     if (!mounted) {
       return;
     }
     setState(() {});
-    // Menu and tooltip surfaces add and remove views too; only bar-view
-    // changes matter. Their remembered views are trimmed to the live set so
-    // a reused id never keeps rendering an overlay.
+    // Menu and tooltip surfaces add and remove views too; their remembered
+    // views are trimmed to the live set so a reused id never keeps rendering
+    // an overlay.
     final liveViewIds = WidgetsBinding.instance.platformDispatcher.views
         .map((view) => view.viewId)
         .toSet();
@@ -362,29 +521,18 @@ class _TricksterAppState extends State<TricksterApp>
     _volumeSliderBloc.add(VolumeSliderViewsRetained(liveViewIds));
     _volumeOsdBloc.add(VolumeOsdViewsRetained(liveViewIds));
     _tooltipBloc.add(OverlayTooltipViewsRetained(liveViewIds));
-    final barViews = liveViewIds
-        .where(
-          (viewId) =>
-              !_menuBloc.state.isMenuView(viewId) &&
-              !_barMenuBloc.state.isBarMenuView(viewId) &&
-              !_appsMenuBloc.state.isAppsMenuView(viewId) &&
-              !_calendarBloc.state.isCalendarView(viewId) &&
-              !_volumeSliderBloc.state.isSliderView(viewId) &&
-              !_volumeOsdBloc.state.isOsdView(viewId) &&
-              !_tooltipBloc.state.isTooltipView(viewId),
-        )
-        .toSet();
-    if (!setEquals(barViews, _lastBarViews)) {
-      _lastBarViews = barViews;
-      unawaited(_reconcileOutputs(context.read<OutputsBloc>().state));
-    }
+    _requestReconcile();
   }
 
   /// Re-reads every config through the watcher's path. Returns null on a
   /// clean apply, or the parse error after keeping last-good state.
   String? _reload() {
     try {
-      final loaded = Bootstrap.load(paths: widget.initial.paths, strict: true);
+      final loaded = Bootstrap.load(
+        paths: widget.initial.paths,
+        strict: true,
+        edge: widget.initial.edgeOverride,
+      );
       // A corrupt document keeps only its own last-good bloc state; the other
       // document still applies from the same reload.
       final merged = mergeReloadedConfig(
@@ -420,123 +568,238 @@ class _TricksterAppState extends State<TricksterApp>
       previous: _lastOutputs,
       next: loaded.outputs,
     );
-    final sessionChanged =
-        loaded.session.layer != _lastSession.layer ||
-        loaded.session.namespace != _lastSession.namespace ||
-        loaded.session.keyboard != _lastSession.keyboard;
-    final disruptive =
-        loaded.outputs.side != _lastOutputs.side ||
-        loaded.outputs.thickness != _lastOutputs.thickness ||
-        sessionChanged;
+    final sessionChanged = _sessionPlacementChanged(
+      _lastSession,
+      loaded.session,
+    );
+    final barsChanged = !listEquals(loaded.bars, _bars);
     context.read<OutputsBloc>().add(OutputsLoaded(loaded.outputs));
     _lastOutputs = loaded.outputs;
     _lastSession = loaded.session;
+    _currentConfig = loaded;
+    if (mounted) {
+      setState(() => _bars = loaded.bars);
+    } else {
+      _bars = loaded.bars;
+    }
     _applied = true;
-    if (disruptive) {
-      _requestRecreate(loaded);
-    } else if (outputsChanged) {
-      unawaited(_reconcileOutputs(loaded.outputs));
+    if (firstApply || barsChanged || sessionChanged || outputsChanged) {
+      _scheduleApply(loaded);
     }
   }
 
-  /// Serializes disruptive surface recreation. While one run is in flight only
-  /// the latest requested config is kept, so two quick edge/thickness/layer
-  /// reloads cannot interleave destroy and configure on the same strip. This
-  /// mirrors [_reconcileOutputs]: the in-flight run finishes, then the newest
-  /// config runs once.
-  void _requestRecreate(RuntimeConfig loaded) {
-    if (_recreating) {
-      _recreatePending = loaded;
+  /// Queues one serialized native sync. While a sync is in flight only the
+  /// latest requested config is kept, so two quick edge/thickness/layer
+  /// reloads cannot interleave destroy and configure on the same strip.
+  void _scheduleApply(RuntimeConfig loaded) {
+    _currentConfig = loaded;
+    _pendingConfig = loaded;
+    if (_nativeBusy) {
       return;
     }
-    _recreatePending = null;
-    unawaited(_recreateSurfaces(loaded));
+    unawaited(_drainNative());
   }
 
-  /// Rebuilds every strip for a disruptive change (edge, thickness, layer,
-  /// keyboard). Strips are destroyed before replacements are created: the
-  /// engine survives on its bootstrap view, and two mapped strips on one
-  /// monitor would make GTK abort waiting for a frame of the new size.
-  Future<void> _recreateSurfaces(RuntimeConfig loaded) async {
-    _recreating = true;
+  /// Requests a reconcile against fresh outputs and strip surfaces without
+  /// re-applying configuration (monitor hotplug, `didChangeMetrics`, or
+  /// `outputsChanged`). It shares the serialized native queue with applies.
+  void _requestReconcile() {
+    _reconcileRequested = true;
+    if (_nativeBusy) {
+      return;
+    }
+    unawaited(_drainNative());
+  }
+
+  Future<void> _drainNative() async {
+    if (_nativeBusy) {
+      return;
+    }
+    _nativeBusy = true;
     try {
-      var next = loaded;
-      while (true) {
-        // Destroy first: applying a new size to mapped strips makes GTK wait
-        // for a frame of the new size while Flutter still renders the old one,
-        // which aborts. The engine survives on its bootstrap view.
-        final outputs = await _layerShell.outputs();
-        for (final output in outputs) {
-          if (output.viewId > 0) {
-            _hiddenSurfaces.remove(output.viewId);
-            await _layerShell.destroySurface(viewId: output.viewId);
-          }
+      while (mounted && (_pendingConfig != null || _reconcileRequested)) {
+        final config = _pendingConfig;
+        if (config != null) {
+          _pendingConfig = null;
+          _reconcileRequested = false;
+          await _synchronize(config, configure: true);
+        } else {
+          _reconcileRequested = false;
+          await _synchronize(_currentConfig, configure: false);
         }
-        await _layerShell.configure(
-          outputs: next.outputs,
-          session: next.session,
-        );
-        await _reconcileOutputs(next.outputs);
-        final pending = _recreatePending;
-        _recreatePending = null;
-        if (pending == null || !mounted) {
-          return;
-        }
-        next = pending;
       }
     } finally {
-      _recreating = false;
+      _nativeBusy = false;
     }
   }
 
-  /// Creates, hides, or destroys strip surfaces so exactly the hosted
-  /// outputs carry one, following monitor hotplug and connector changes.
-  Future<void> _reconcileOutputs(OutputsConfig config) async {
-    if (_reconciling) {
-      _reconcileAgain = true;
+  /// Creates, configures, and destroys strip surfaces so exactly every active
+  /// bar × hosted monitor carries one, keyed by (barId, connector). A bar
+  /// whose own placement changed is destroyed before configureBar recreates
+  /// it; unrelated bars keep their surfaces.
+  Future<void> _synchronize(
+    RuntimeConfig config, {
+    required bool configure,
+  }) async {
+    final outputs = await _layerShell.outputs();
+    if (!mounted) {
       return;
     }
-    _reconciling = true;
-    try {
-      do {
-        _reconcileAgain = false;
-        final outputs = await _layerShell.outputs();
-        if (!mounted) {
-          return;
-        }
-        final changed = !setEquals(
-          outputs.map((output) => output.name).toSet(),
-          (_outputs ?? const <LayerOutput>[])
-              .map((output) => output.name)
-              .toSet(),
-        );
-        setState(() => _outputs = outputs);
-        if (changed) {
-          // A new display set resamples screencopy accents.
-          _wallpaperAccent.add(const WallpaperAccentSampleRequested());
-        }
-        for (final output in outputs) {
-          if (config.hosts(output.name)) {
-            if (output.viewId < 0) {
-              await _layerShell.createSurface(connector: output.name);
-            } else if (_hiddenSurfaces.remove(output.viewId)) {
-              await _layerShell.setSurfaceVisible(
-                viewId: output.viewId,
-                visible: true,
-              );
-            }
-          } else if (output.viewId == 0) {
-            if (_hiddenSurfaces.add(0)) {
-              await _layerShell.setSurfaceVisible(viewId: 0, visible: false);
-            }
-          } else if (output.viewId > 0) {
-            await _layerShell.destroySurface(viewId: output.viewId);
-          }
-        }
-      } while (_reconcileAgain && mounted);
-    } finally {
-      _reconciling = false;
+    var surfaces = await _layerShell.stripSurfaces();
+    if (!mounted) {
+      return;
     }
+    final previousOutputs = _outputs ?? const <LayerOutput>[];
+    final changed = !setEquals(
+      outputs.map((output) => output.name).toSet(),
+      previousOutputs.map((output) => output.name).toSet(),
+    );
+    final mappingChanged = !setEquals(
+      outputs.map((output) => '${output.name}#${output.viewId}').toSet(),
+      previousOutputs
+          .map((output) => '${output.name}#${output.viewId}')
+          .toSet(),
+    );
+    if (changed || mappingChanged) {
+      logInfo(
+        'trickster: outputs '
+        '${outputs.map((o) => '${o.name}#${o.viewId}').join(', ')}',
+      );
+    }
+    final applyPlacement = configure || !_nativeConfigured;
+    final disruptive = applyPlacement
+        ? disruptiveBarIds(
+            previous: _syncedBars,
+            previousSession: _syncedSession,
+            next: config.bars,
+            nextSession: config.session,
+          )
+        : const <String>{};
+    final plan = planStripReconcile(
+      bars: config.bars,
+      outputs: outputs,
+      surfaces: surfaces,
+    );
+    final destroyed = <(String, String, int)>{};
+    Future<void> destroy(StripSurface surface) async {
+      final key = (surface.barId, surface.connector, surface.viewId);
+      if (!destroyed.add(key)) {
+        return;
+      }
+      if (surface.viewId > 0) {
+        await _layerShell.destroySurface(viewId: surface.viewId);
+      } else if (surface.viewId == 0) {
+        await _layerShell.setSurfaceVisible(viewId: 0, visible: false);
+      }
+    }
+
+    for (final surface in plan.destroy) {
+      await destroy(surface);
+    }
+    final liveConnectors = <String>{for (final output in outputs) output.name};
+    for (final surface in surfaces) {
+      // A detached strip retained for a returning monitor is unmapped, so
+      // applying configureBar to it is safe; only live strips need the
+      // destroy-before-recreate path for a new size/edge.
+      if (disruptive.contains(surface.barId) &&
+          liveConnectors.contains(surface.connector)) {
+        await destroy(surface);
+      }
+    }
+    surfaces = <StripSurface>[
+      for (final surface in surfaces)
+        if (!destroyed.contains((
+          surface.barId,
+          surface.connector,
+          surface.viewId,
+        )))
+          surface,
+    ];
+    if (applyPlacement) {
+      for (final bar in config.bars) {
+        await _layerShell.configureBar(
+          barId: bar.id,
+          side: bar.side,
+          thickness: bar.active ? bar.thickness : 0,
+          layer: config.session.layer.name,
+          namespace: config.session.namespace,
+          keyboard: config.session.keyboard.wire,
+        );
+      }
+      _syncedBars = config.bars;
+      _syncedSession = config.session;
+      _nativeConfigured = true;
+    }
+    final afterDestroy = planStripReconcile(
+      bars: config.bars,
+      outputs: outputs,
+      surfaces: surfaces,
+    );
+    final nextSurfaces = <StripSurface>[...surfaces];
+    for (final request in afterDestroy.create) {
+      final viewId = await _layerShell.createSurface(
+        barId: request.barId,
+        connector: request.connector,
+      );
+      if (viewId >= 0) {
+        nextSurfaces.add(
+          StripSurface(
+            barId: request.barId,
+            connector: request.connector,
+            viewId: viewId,
+          ),
+        );
+      }
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _outputs = outputs;
+      _stripSurfaces = List<StripSurface>.unmodifiable(nextSurfaces);
+    });
+    if (changed) {
+      // A new display set resamples screencopy accents.
+      _wallpaperAccent.add(const WallpaperAccentSampleRequested());
+    }
+  }
+
+  bool _isOverlayView(int viewId) =>
+      _menuBloc.state.isMenuView(viewId) ||
+      _barMenuBloc.state.isBarMenuView(viewId) ||
+      _appsMenuBloc.state.isAppsMenuView(viewId) ||
+      _calendarBloc.state.isCalendarView(viewId) ||
+      _volumeSliderBloc.state.isSliderView(viewId) ||
+      _volumeOsdBloc.state.isOsdView(viewId) ||
+      _tooltipBloc.state.isTooltipView(viewId);
+
+  /// What one Flutter view hosts after the surface enumeration lands, or the
+  /// first active bar as a startup fallback before native strips are listed.
+  ({String? output, BarDefinition? bar})? _viewSpec(
+    int viewId, {
+    required Map<int, StripSurface> surfaceByView,
+    required Map<String, BarDefinition> barsById,
+    required Set<String>? liveConnectors,
+    required BarDefinition? fallbackBar,
+  }) {
+    if (_isOverlayView(viewId)) {
+      return (output: null, bar: null);
+    }
+    if (_stripSurfaces == null) {
+      return fallbackBar == null ? null : (output: null, bar: fallbackBar);
+    }
+    final surface = surfaceByView[viewId];
+    if (surface == null) {
+      return null;
+    }
+    final bar = barsById[surface.barId];
+    if (bar == null || !bar.active) {
+      return null;
+    }
+    if (liveConnectors != null && !liveConnectors.contains(surface.connector)) {
+      return null;
+    }
+    return (output: surface.connector, bar: bar);
   }
 
   @override
@@ -555,7 +818,7 @@ class _TricksterAppState extends State<TricksterApp>
         child: TricksterLocalizationScope(
           locale: localeFromTag(locale),
           child: BlocBuilder<OutputsBloc, OutputsConfig>(
-            builder: (context, outputs) {
+            builder: (context, _) {
               final views = WidgetsBinding.instance.platformDispatcher.views;
               // One View per layer surface, all sharing this single engine and
               // the module blocs above the collection. A menu lives on its own
@@ -565,29 +828,26 @@ class _TricksterAppState extends State<TricksterApp>
                   context.select(
                     (SettingsBloc bloc) => bloc.state.appearance.blur,
                   );
-              // Null until the native enumeration lands: show every strip in the
-              // meantime rather than flashing an empty desktop. Overlay surfaces
-              // (menus, tooltips) belong to no output's strip, so they are always
-              // attached once the engine adds their views.
-              final hostedViewIds = _outputs == null
-                  ? null
-                  : <int>{
-                      for (final output in hostedOutputs(_outputs!, outputs))
-                        output.viewId,
-                      for (final view in views)
-                        if (_menuBloc.state.isMenuView(view.viewId) ||
-                            _barMenuBloc.state.isBarMenuView(view.viewId) ||
-                            _appsMenuBloc.state.isAppsMenuView(view.viewId) ||
-                            _calendarBloc.state.isCalendarView(view.viewId) ||
-                            _volumeSliderBloc.state.isSliderView(view.viewId) ||
-                            _volumeOsdBloc.state.isOsdView(view.viewId) ||
-                            _tooltipBloc.state.isTooltipView(view.viewId))
-                          view.viewId,
-                    };
-              final viewOutputs = <int, String>{
-                for (final output in _outputs ?? const <LayerOutput>[])
-                  if (output.viewId >= 0) output.viewId: output.name,
+              final surfaces = _stripSurfaces;
+              final surfaceByView = <int, StripSurface>{
+                for (final surface in surfaces ?? const <StripSurface>[])
+                  if (surface.viewId >= 0) surface.viewId: surface,
               };
+              final barsById = <String, BarDefinition>{
+                for (final bar in _bars) bar.id: bar,
+              };
+              final liveConnectors = _outputs == null
+                  ? null
+                  : <String>{for (final output in _outputs!) output.name};
+              BarDefinition? fallbackBar;
+              for (final bar in _bars) {
+                if (bar.active) {
+                  fallbackBar = bar;
+                  break;
+                }
+              }
+              // `bars: []` (or one hidden legacy bar) renders no strip views.
+              final hasActiveBar = fallbackBar != null;
               return BlocProvider<TrayMenuBloc>.value(
                 value: _menuBloc,
                 child: BlocProvider<BarMenuBloc>.value(
@@ -609,13 +869,19 @@ class _TricksterAppState extends State<TricksterApp>
                                 builder: (context) {
                                   _moduleContext = context;
                                   return ViewCollection(
-                                    views: outputs.active
+                                    views: hasActiveBar
                                         ? <Widget>[
                                             for (final view in views)
-                                              if (hostedViewIds == null ||
-                                                  hostedViewIds.contains(
+                                              if (_viewSpec(
                                                     view.viewId,
-                                                  ))
+                                                    surfaceByView:
+                                                        surfaceByView,
+                                                    barsById: barsById,
+                                                    liveConnectors:
+                                                        liveConnectors,
+                                                    fallbackBar: fallbackBar,
+                                                  )
+                                                  case final spec?)
                                                 _ViewSurface(
                                                   key: ValueKey<int>(
                                                     view.viewId,
@@ -623,8 +889,8 @@ class _TricksterAppState extends State<TricksterApp>
                                                   view: view,
                                                   layerShell: _layerShell,
                                                   blur: blur,
-                                                  output:
-                                                      viewOutputs[view.viewId],
+                                                  output: spec.output,
+                                                  bar: spec.bar,
                                                 ),
                                           ]
                                         : const <Widget>[],
@@ -655,6 +921,7 @@ class _ViewSurface extends StatefulWidget {
     required this.layerShell,
     required this.blur,
     required this.output,
+    required this.bar,
     super.key,
   });
 
@@ -662,6 +929,7 @@ class _ViewSurface extends StatefulWidget {
   final LayerShell layerShell;
   final bool blur;
   final String? output;
+  final BarDefinition? bar;
 
   @override
   State<_ViewSurface> createState() => _ViewSurfaceState();
@@ -681,6 +949,9 @@ class _ViewSurfaceState extends State<_ViewSurface> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.blur != widget.blur) {
       _syncBlur();
+    }
+    if (oldWidget.bar != widget.bar || oldWidget.output != widget.output) {
+      _entry.markNeedsBuild();
     }
   }
 
@@ -737,7 +1008,7 @@ class _ViewSurfaceState extends State<_ViewSurface> {
       viewId: widget.view.viewId,
       strip: (context) => BlurRegionScope(
         controller: _blurRegions,
-        child: _BarSurface(output: widget.output),
+        child: _BarSurface(output: widget.output, bar: widget.bar),
       ),
     ),
   );
@@ -778,13 +1049,17 @@ class _ViewSurfaceState extends State<_ViewSurface> {
 }
 
 class _BarSurface extends StatelessWidget {
-  const _BarSurface({required this.output});
+  const _BarSurface({required this.output, required this.bar});
 
   final String? output;
+  final BarDefinition? bar;
 
   @override
   Widget build(BuildContext context) {
-    final layout = context.watch<OutputsBloc>().state;
+    final stripBar = bar;
+    if (stripBar == null) {
+      return const SizedBox.shrink();
+    }
     final blur =
         context.select((CapabilitiesBloc bloc) => bloc.state.blur) &&
         context.select((SettingsBloc bloc) => bloc.state.appearance.blur);
@@ -800,9 +1075,10 @@ class _BarSurface extends StatelessWidget {
           return false;
         },
         child: TricksterBarStrip(
-          side: layout.side,
-          thickness: layout.thickness,
+          side: stripBar.side,
+          thickness: stripBar.thickness,
           output: output,
+          definition: stripBar,
           onOpenPowerSettings: openPowerSettings,
         ),
       ),

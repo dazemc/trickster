@@ -17,15 +17,19 @@ class RuntimeConfig {
     required this.outputs,
     required this.settings,
     List<BarDefinition>? bars,
+    this.edgeOverride,
     this.outputsError,
     this.outputsWarning,
     this.settingsError,
-  }) : bars = bars ?? settings.effectiveBars(outputs);
+  }) : bars = bars ?? resolveRuntimeBars(settings, outputs, edge: edgeOverride);
 
   final ConfigPaths paths;
   final SessionConfig session;
   final OutputsConfig outputs;
   final BarSettings settings;
+
+  /// The one-shot `--edge` override, kept so a reload applies the same edge.
+  final String? edgeOverride;
 
   /// Effective bars for this run: configured `bars`, or a single legacy bar
   /// synthesized from [outputs] and [settings]' top-level module keys, with
@@ -55,6 +59,32 @@ class RuntimeConfig {
 
   String? get warningSummary =>
       outputsWarning == null ? null : 'outputs.conf: $outputsWarning';
+}
+
+/// Computes the effective bars from [settings], [outputs], and an optional
+/// one-shot `--edge` override. Used by [RuntimeConfig] and reload merging so
+/// the override survives a document reload instead of being dropped.
+List<BarDefinition> resolveRuntimeBars(
+  BarSettings settings,
+  OutputsConfig outputs, {
+  String? edge,
+}) {
+  final effective = settings.effectiveBars(outputs);
+  if (edge == null) {
+    return effective;
+  }
+  final side = SystemBarSideGeometry.parse(edge);
+  return List<BarDefinition>.unmodifiable([
+    for (final bar in effective)
+      bar.copyWith(
+        side: side,
+        // A hidden bar stores zero thickness; an edge override reactivates
+        // it at the default band instead of leaving an inactive strip.
+        thickness: bar.thickness > 0
+            ? bar.thickness
+            : OutputsConfig.defaultThickness,
+      ),
+  ]);
 }
 
 class Bootstrap {
@@ -103,34 +133,12 @@ class Bootstrap {
       session: SessionConfig.fromEnvironment(defaults: sessionFile),
       outputs: outputs,
       settings: settings,
-      bars: _effectiveBars(settings, outputs, edge: edge),
+      bars: resolveRuntimeBars(settings, outputs, edge: edge),
+      edgeOverride: edge,
       outputsError: outputsError,
       outputsWarning: outputsWarning,
       settingsError: settingsError,
     );
-  }
-
-  static List<BarDefinition> _effectiveBars(
-    BarSettings settings,
-    OutputsConfig outputs, {
-    String? edge,
-  }) {
-    final effective = settings.effectiveBars(outputs);
-    if (edge == null) {
-      return effective;
-    }
-    final side = SystemBarSideGeometry.parse(edge);
-    return List<BarDefinition>.unmodifiable([
-      for (final bar in effective)
-        bar.copyWith(
-          side: side,
-          // A hidden bar stores zero thickness; an edge override reactivates
-          // it at the default band instead of leaving an inactive strip.
-          thickness: bar.thickness > 0
-              ? bar.thickness
-              : OutputsConfig.defaultThickness,
-        ),
-    ]);
   }
 
   static SessionConfig _session({String? path}) {

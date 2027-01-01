@@ -37,6 +37,20 @@ import 'package:trickster/src/state/visualizer_bloc.dart';
 import 'package:trickster/src/state/windows_bloc.dart';
 import 'package:trickster/src/state/workspaces_bloc.dart';
 
+/// Module ids enabled by at least one effective bar. A configured `bars` list
+/// (including an explicit empty list) is canonical; otherwise the legacy
+/// top-level module list is the one synthesized bar's modules.
+Set<String> effectiveBarModules(BarSettings settings) {
+  if (settings.barsDefined || settings.bars.isNotEmpty) {
+    return <String>{for (final bar in settings.bars) ...bar.modules};
+  }
+  return settings.modules.toSet();
+}
+
+/// Whether any effective bar includes [module].
+bool effectiveBarIncludes(BarSettings settings, String module) =>
+    effectiveBarModules(settings).contains(module);
+
 /// Builds one [BlocProvider] per enabled module — and nothing for disabled
 /// ones.
 ///
@@ -131,315 +145,306 @@ class ModuleScope extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsBloc>().state;
+    final modules = effectiveBarModules(settings);
+    bool includes(String module) => modules.contains(module);
     final gatesIdleSamplers =
-        settings.includes('cpu') ||
-        settings.includes('ram') ||
-        settings.includes('temperature') ||
-        settings.includes('disk') ||
-        settings.includes('brightness') ||
-        settings.includes('network') ||
-        settings.includes('gpu') ||
-        settings.includes('vram') ||
-        settings.includes('battery') ||
-        settings.includes('media') ||
-        settings.includes('opencode');
+        includes('cpu') ||
+        includes('ram') ||
+        includes('temperature') ||
+        includes('disk') ||
+        includes('brightness') ||
+        includes('network') ||
+        includes('gpu') ||
+        includes('vram') ||
+        includes('battery') ||
+        includes('media') ||
+        includes('opencode');
     // The rail and the apps module read the same compositor event stream: one
     // owner creates and disposes the monitor, both blocs receive it.
-    final sharesWorkspaceMonitor =
-        settings.includes('workspaces') || settings.includes('apps');
+    final sharesWorkspaceMonitor = includes('workspaces') || includes('apps');
+    final providers = <BlocProvider<StateStreamableSource<Object?>>>[
+      if (includes('clock'))
+        BlocProvider<ClockBloc>(
+          create: (_) => clockBuilder?.call() ?? ClockBloc(),
+        ),
+      if (includes('cpu'))
+        BlocProvider<CpuBloc>(
+          create: (context) =>
+              cpuBuilder?.call() ??
+              (CpuBloc(sampler: cpuSamplerBuilder?.call())..add(
+                CpuStarted(paused: context.read<SeatIdleBloc>().state.idle),
+              )),
+        ),
+      if (includes('ram'))
+        BlocProvider<RamBloc>(
+          create: (context) =>
+              ramBuilder?.call() ??
+              (RamBloc(sampler: ramSamplerBuilder?.call())..add(
+                RamStarted(paused: context.read<SeatIdleBloc>().state.idle),
+              )),
+        ),
+      if (includes('temperature'))
+        BlocProvider<TemperatureBloc>(
+          create: (context) =>
+              temperatureBuilder?.call() ??
+              (TemperatureBloc(sampler: temperatureSamplerBuilder?.call())..add(
+                TemperatureStarted(
+                  paused: context.read<SeatIdleBloc>().state.idle,
+                ),
+              )),
+        ),
+      if (includes('disk'))
+        BlocProvider<DiskBloc>(
+          key: ValueKey<String>('disk-${settings.disk.path}'),
+          create: (context) =>
+              diskBuilder?.call() ??
+              (DiskBloc(
+                sampler:
+                    diskSamplerBuilder?.call() ??
+                    DiskSampler(path: settings.disk.path),
+              )..add(
+                DiskStarted(paused: context.read<SeatIdleBloc>().state.idle),
+              )),
+        ),
+      if (includes('keyboard_layout'))
+        BlocProvider<KeyboardLayoutBloc>(
+          create: (_) =>
+              keyboardLayoutBuilder?.call() ??
+              (KeyboardLayoutBloc()..add(const KeyboardLayoutStarted())),
+        ),
+      if (includes('brightness'))
+        BlocProvider<BrightnessBloc>(
+          create: (context) =>
+              brightnessBuilder?.call() ??
+              (BrightnessBloc(sampler: brightnessSamplerBuilder?.call())..add(
+                BrightnessStarted(
+                  paused: context.read<SeatIdleBloc>().state.idle,
+                ),
+              )),
+        ),
+      if (includes('network'))
+        BlocProvider<NetworkBloc>(
+          // Recycle on interface change, matching the disk path provider.
+          key: ValueKey<String>(
+            'network-${settings.network.interface ?? 'auto'}',
+          ),
+          create: (context) =>
+              networkBuilder?.call() ??
+              (NetworkBloc(
+                sampler:
+                    networkSamplerBuilder?.call() ??
+                    NetworkSampler(
+                      interface: settings.network.interface,
+                      metadata: NetworkMetadataService(),
+                    ),
+              )..add(
+                NetworkStarted(paused: context.read<SeatIdleBloc>().state.idle),
+              )),
+        ),
+      if (includes('gpu') || includes('vram'))
+        BlocProvider<GpuBloc>(
+          create: (context) {
+            final includeUsage = includes('gpu');
+            final includeMemory = includes('vram');
+            return gpuBuilder?.call(
+                  includeUsage: includeUsage,
+                  includeMemory: includeMemory,
+                ) ??
+                (GpuBloc(
+                  sampler: gpuSamplerBuilder?.call(),
+                  includeUsage: includeUsage,
+                  includeMemory: includeMemory,
+                )..add(
+                  GpuStarted(paused: context.read<SeatIdleBloc>().state.idle),
+                ));
+          },
+        ),
+      if (includes('battery'))
+        BlocProvider<BatteryBloc>(
+          create: (context) =>
+              batteryBuilder?.call() ??
+              (BatteryBloc(sampler: batterySamplerBuilder?.call())..add(
+                BatteryStarted(paused: context.read<SeatIdleBloc>().state.idle),
+              )),
+        ),
+      if (includes('workspaces') || includes('apps'))
+        BlocProvider<WorkspacesBloc>(
+          create: (context) =>
+              workspacesBuilder?.call() ??
+              (WorkspacesBloc(monitor: _WorkspaceMonitorScope.of(context))
+                ..add(const WorkspacesStarted())),
+        ),
+      if (includes('apps')) ...[
+        BlocProvider<TrayBloc>(
+          create: (_) =>
+              trayBuilder?.call() ?? (TrayBloc()..add(const TrayStarted())),
+        ),
+        BlocProvider<AppsBloc>(
+          create: (_) =>
+              appsBuilder?.call() ??
+              (AppsBloc(
+                initial: AppsState(
+                  pins: List<AppPin>.unmodifiable(settings.apps.pins),
+                ),
+              )..add(const AppsStarted())),
+        ),
+        BlocProvider<WindowsBloc>(
+          create: (context) =>
+              windowsBuilder?.call(_WorkspaceMonitorScope.of(context)) ??
+              (WindowsBloc(monitor: _WorkspaceMonitorScope.of(context))
+                ..add(const WindowsStarted())),
+        ),
+      ],
+      if (includes('media')) ...[
+        BlocProvider<MediaBloc>(
+          create: (context) =>
+              mediaBuilder?.call() ??
+              (MediaBloc(service: mediaServiceBuilder?.call())..add(
+                MediaStarted(paused: context.read<SeatIdleBloc>().state.idle),
+              )),
+        ),
+        BlocProvider<VisualizerBloc>(
+          create: (_) => visualizerBuilder?.call() ?? VisualizerBloc(),
+        ),
+        BlocProvider<SinkVolumeBloc>(
+          // The watcher starts with the module, not with a reader: the
+          // pill only shows its percentage later (24.2).
+          lazy: false,
+          create: (_) =>
+              volumeBuilder?.call() ??
+              (SinkVolumeBloc()..add(const SinkVolumeStarted())),
+        ),
+      ],
+      if (includes('opencode'))
+        BlocProvider<OpencodeBloc>(
+          create: (context) =>
+              opencodeBuilder?.call() ??
+              (OpencodeBloc(sampler: opencodeSamplerBuilder?.call())..add(
+                OpencodeStarted(
+                  paused: context.read<SeatIdleBloc>().state.idle,
+                ),
+              )),
+        ),
+    ];
+    Widget tree = BlocListener<SettingsBloc, BarSettings>(
+      // The bar's pin editor is the right-click menu; the settings
+      // application observes the same document through its revision watcher.
+      listenWhen: (previous, next) =>
+          effectiveBarIncludes(next, 'apps') && previous.apps != next.apps,
+      listener: (context, settings) {
+        context.read<AppsBloc>().add(AppsConfigured(settings.apps.pins));
+      },
+      child: BlocListener<SettingsBloc, BarSettings>(
+        // Keep the one shared GpuBloc alive, but update its sampler when the
+        // gpu/vram pair changes. Recreating the provider would reset history
+        // and can overlap sampler lifetimes during the swap.
+        listenWhen: (previous, next) =>
+            effectiveBarIncludes(previous, 'gpu') !=
+                effectiveBarIncludes(next, 'gpu') ||
+            effectiveBarIncludes(previous, 'vram') !=
+                effectiveBarIncludes(next, 'vram'),
+        listener: (context, settings) {
+          final includesGpu = effectiveBarIncludes(settings, 'gpu');
+          final includesVram = effectiveBarIncludes(settings, 'vram');
+          if (!includesGpu && !includesVram) {
+            return;
+          }
+          context.read<GpuBloc>().add(
+            GpuConfigured(
+              includeUsage: includesGpu,
+              includeMemory: includesVram,
+            ),
+          );
+        },
+        child: BlocListener<SettingsBloc, BarSettings>(
+          listenWhen: (previous, next) =>
+              previous != next &&
+              effectiveBarIncludes(previous, 'brightness') &&
+              effectiveBarIncludes(next, 'brightness'),
+          listener: (context, _) {
+            context.read<BrightnessBloc>().add(const BrightnessRefreshed());
+          },
+          child: gatesIdleSamplers
+              ? BlocListener<SeatIdleBloc, SeatIdleState>(
+                  listenWhen: (previous, next) => previous.idle != next.idle,
+                  listener: (context, state) {
+                    // The captured module list matches the provider tree this
+                    // listener was built under, so a stale idle event can never
+                    // read a bloc that was already removed.
+                    if (includes('cpu')) {
+                      context.read<CpuBloc>().add(
+                        state.idle ? const CpuPaused() : const CpuResumed(),
+                      );
+                    }
+                    if (includes('ram')) {
+                      context.read<RamBloc>().add(
+                        state.idle ? const RamPaused() : const RamResumed(),
+                      );
+                    }
+                    if (includes('temperature')) {
+                      context.read<TemperatureBloc>().add(
+                        state.idle
+                            ? const TemperaturePaused()
+                            : const TemperatureResumed(),
+                      );
+                    }
+                    if (includes('disk')) {
+                      context.read<DiskBloc>().add(
+                        state.idle ? const DiskPaused() : const DiskResumed(),
+                      );
+                    }
+                    if (includes('brightness')) {
+                      context.read<BrightnessBloc>().add(
+                        state.idle
+                            ? const BrightnessPaused()
+                            : const BrightnessResumed(),
+                      );
+                    }
+                    if (includes('network')) {
+                      context.read<NetworkBloc>().add(
+                        state.idle
+                            ? const NetworkPaused()
+                            : const NetworkResumed(),
+                      );
+                    }
+                    if (includes('gpu') || includes('vram')) {
+                      context.read<GpuBloc>().add(
+                        state.idle ? const GpuPaused() : const GpuResumed(),
+                      );
+                    }
+                    if (includes('battery')) {
+                      context.read<BatteryBloc>().add(
+                        state.idle
+                            ? const BatteryPaused()
+                            : const BatteryResumed(),
+                      );
+                    }
+                    if (includes('media')) {
+                      context.read<MediaBloc>().add(
+                        MediaIdleChanged(state.idle),
+                      );
+                    }
+                    if (includes('opencode')) {
+                      context.read<OpencodeBloc>().add(
+                        state.idle
+                            ? const OpencodePaused()
+                            : const OpencodeResumed(),
+                      );
+                    }
+                  },
+                  child: child,
+                )
+              : child,
+        ),
+      ),
+    );
+    if (providers.isNotEmpty) {
+      tree = MultiBlocProvider(providers: providers, child: tree);
+    }
     return _WorkspaceMonitorHost(
       enabled: sharesWorkspaceMonitor,
       builder: workspaceMonitorBuilder,
-      child: MultiBlocProvider(
-        providers: [
-          if (settings.includes('clock'))
-            BlocProvider<ClockBloc>(
-              create: (_) => clockBuilder?.call() ?? ClockBloc(),
-            ),
-          if (settings.includes('cpu'))
-            BlocProvider<CpuBloc>(
-              create: (context) =>
-                  cpuBuilder?.call() ??
-                  (CpuBloc(sampler: cpuSamplerBuilder?.call())..add(
-                    CpuStarted(paused: context.read<SeatIdleBloc>().state.idle),
-                  )),
-            ),
-          if (settings.includes('ram'))
-            BlocProvider<RamBloc>(
-              create: (context) =>
-                  ramBuilder?.call() ??
-                  (RamBloc(sampler: ramSamplerBuilder?.call())..add(
-                    RamStarted(paused: context.read<SeatIdleBloc>().state.idle),
-                  )),
-            ),
-          if (settings.includes('temperature'))
-            BlocProvider<TemperatureBloc>(
-              create: (context) =>
-                  temperatureBuilder?.call() ??
-                  (TemperatureBloc(sampler: temperatureSamplerBuilder?.call())
-                    ..add(
-                      TemperatureStarted(
-                        paused: context.read<SeatIdleBloc>().state.idle,
-                      ),
-                    )),
-            ),
-          if (settings.includes('disk'))
-            BlocProvider<DiskBloc>(
-              key: ValueKey<String>('disk-${settings.disk.path}'),
-              create: (context) =>
-                  diskBuilder?.call() ??
-                  (DiskBloc(
-                    sampler:
-                        diskSamplerBuilder?.call() ??
-                        DiskSampler(path: settings.disk.path),
-                  )..add(
-                    DiskStarted(
-                      paused: context.read<SeatIdleBloc>().state.idle,
-                    ),
-                  )),
-            ),
-          if (settings.includes('keyboard_layout'))
-            BlocProvider<KeyboardLayoutBloc>(
-              create: (_) =>
-                  keyboardLayoutBuilder?.call() ??
-                  (KeyboardLayoutBloc()..add(const KeyboardLayoutStarted())),
-            ),
-          if (settings.includes('brightness'))
-            BlocProvider<BrightnessBloc>(
-              create: (context) =>
-                  brightnessBuilder?.call() ??
-                  (BrightnessBloc(sampler: brightnessSamplerBuilder?.call())
-                    ..add(
-                      BrightnessStarted(
-                        paused: context.read<SeatIdleBloc>().state.idle,
-                      ),
-                    )),
-            ),
-          if (settings.includes('network'))
-            BlocProvider<NetworkBloc>(
-              // Recycle on interface change, matching the disk path provider.
-              key: ValueKey<String>(
-                'network-${settings.network.interface ?? 'auto'}',
-              ),
-              create: (context) =>
-                  networkBuilder?.call() ??
-                  (NetworkBloc(
-                    sampler:
-                        networkSamplerBuilder?.call() ??
-                        NetworkSampler(
-                          interface: settings.network.interface,
-                          metadata: NetworkMetadataService(),
-                        ),
-                  )..add(
-                    NetworkStarted(
-                      paused: context.read<SeatIdleBloc>().state.idle,
-                    ),
-                  )),
-            ),
-          if (settings.includes('gpu') || settings.includes('vram'))
-            BlocProvider<GpuBloc>(
-              create: (context) {
-                final includeUsage = settings.includes('gpu');
-                final includeMemory = settings.includes('vram');
-                return gpuBuilder?.call(
-                      includeUsage: includeUsage,
-                      includeMemory: includeMemory,
-                    ) ??
-                    (GpuBloc(
-                      sampler: gpuSamplerBuilder?.call(),
-                      includeUsage: includeUsage,
-                      includeMemory: includeMemory,
-                    )..add(
-                      GpuStarted(
-                        paused: context.read<SeatIdleBloc>().state.idle,
-                      ),
-                    ));
-              },
-            ),
-          if (settings.includes('battery'))
-            BlocProvider<BatteryBloc>(
-              create: (context) =>
-                  batteryBuilder?.call() ??
-                  (BatteryBloc(sampler: batterySamplerBuilder?.call())..add(
-                    BatteryStarted(
-                      paused: context.read<SeatIdleBloc>().state.idle,
-                    ),
-                  )),
-            ),
-          if (settings.includes('workspaces') || settings.includes('apps'))
-            BlocProvider<WorkspacesBloc>(
-              create: (context) =>
-                  workspacesBuilder?.call() ??
-                  (WorkspacesBloc(monitor: _WorkspaceMonitorScope.of(context))
-                    ..add(const WorkspacesStarted())),
-            ),
-          if (settings.includes('apps')) ...[
-            BlocProvider<TrayBloc>(
-              create: (_) =>
-                  trayBuilder?.call() ?? (TrayBloc()..add(const TrayStarted())),
-            ),
-            BlocProvider<AppsBloc>(
-              create: (_) =>
-                  appsBuilder?.call() ??
-                  (AppsBloc(
-                    initial: AppsState(
-                      pins: List<AppPin>.unmodifiable(settings.apps.pins),
-                    ),
-                  )..add(const AppsStarted())),
-            ),
-            BlocProvider<WindowsBloc>(
-              create: (context) =>
-                  windowsBuilder?.call(_WorkspaceMonitorScope.of(context)) ??
-                  (WindowsBloc(monitor: _WorkspaceMonitorScope.of(context))
-                    ..add(const WindowsStarted())),
-            ),
-          ],
-          if (settings.includes('media')) ...[
-            BlocProvider<MediaBloc>(
-              create: (context) =>
-                  mediaBuilder?.call() ??
-                  (MediaBloc(service: mediaServiceBuilder?.call())..add(
-                    MediaStarted(
-                      paused: context.read<SeatIdleBloc>().state.idle,
-                    ),
-                  )),
-            ),
-            BlocProvider<VisualizerBloc>(
-              create: (_) => visualizerBuilder?.call() ?? VisualizerBloc(),
-            ),
-            BlocProvider<SinkVolumeBloc>(
-              // The watcher starts with the module, not with a reader: the
-              // pill only shows its percentage later (24.2).
-              lazy: false,
-              create: (_) =>
-                  volumeBuilder?.call() ??
-                  (SinkVolumeBloc()..add(const SinkVolumeStarted())),
-            ),
-          ],
-          if (settings.includes('opencode'))
-            BlocProvider<OpencodeBloc>(
-              create: (context) =>
-                  opencodeBuilder?.call() ??
-                  (OpencodeBloc(sampler: opencodeSamplerBuilder?.call())..add(
-                    OpencodeStarted(
-                      paused: context.read<SeatIdleBloc>().state.idle,
-                    ),
-                  )),
-            ),
-        ],
-        child: BlocListener<SettingsBloc, BarSettings>(
-          // The bar's pin editor is the right-click menu; the settings
-          // application observes the same document through its revision watcher.
-          listenWhen: (previous, next) =>
-              next.includes('apps') && previous.apps != next.apps,
-          listener: (context, settings) {
-            context.read<AppsBloc>().add(AppsConfigured(settings.apps.pins));
-          },
-          child: BlocListener<SettingsBloc, BarSettings>(
-            // Keep the one shared GpuBloc alive, but update its sampler when the
-            // gpu/vram pair changes. Recreating the provider would reset history
-            // and can overlap sampler lifetimes during the swap.
-            listenWhen: (previous, next) =>
-                previous.includes('gpu') != next.includes('gpu') ||
-                previous.includes('vram') != next.includes('vram'),
-            listener: (context, settings) {
-              if (!settings.includes('gpu') && !settings.includes('vram')) {
-                return;
-              }
-              context.read<GpuBloc>().add(
-                GpuConfigured(
-                  includeUsage: settings.includes('gpu'),
-                  includeMemory: settings.includes('vram'),
-                ),
-              );
-            },
-            child: BlocListener<SettingsBloc, BarSettings>(
-              listenWhen: (previous, next) =>
-                  previous != next &&
-                  previous.includes('brightness') &&
-                  next.includes('brightness'),
-              listener: (context, _) {
-                context.read<BrightnessBloc>().add(const BrightnessRefreshed());
-              },
-              child: gatesIdleSamplers
-                  ? BlocListener<SeatIdleBloc, SeatIdleState>(
-                      listenWhen: (previous, next) =>
-                          previous.idle != next.idle,
-                      listener: (context, state) {
-                        // The captured module list matches the provider tree this
-                        // listener was built under, so a stale idle event can never
-                        // read a bloc that was already removed.
-                        if (settings.includes('cpu')) {
-                          context.read<CpuBloc>().add(
-                            state.idle ? const CpuPaused() : const CpuResumed(),
-                          );
-                        }
-                        if (settings.includes('ram')) {
-                          context.read<RamBloc>().add(
-                            state.idle ? const RamPaused() : const RamResumed(),
-                          );
-                        }
-                        if (settings.includes('temperature')) {
-                          context.read<TemperatureBloc>().add(
-                            state.idle
-                                ? const TemperaturePaused()
-                                : const TemperatureResumed(),
-                          );
-                        }
-                        if (settings.includes('disk')) {
-                          context.read<DiskBloc>().add(
-                            state.idle
-                                ? const DiskPaused()
-                                : const DiskResumed(),
-                          );
-                        }
-                        if (settings.includes('brightness')) {
-                          context.read<BrightnessBloc>().add(
-                            state.idle
-                                ? const BrightnessPaused()
-                                : const BrightnessResumed(),
-                          );
-                        }
-                        if (settings.includes('network')) {
-                          context.read<NetworkBloc>().add(
-                            state.idle
-                                ? const NetworkPaused()
-                                : const NetworkResumed(),
-                          );
-                        }
-                        if (settings.includes('gpu') ||
-                            settings.includes('vram')) {
-                          context.read<GpuBloc>().add(
-                            state.idle ? const GpuPaused() : const GpuResumed(),
-                          );
-                        }
-                        if (settings.includes('battery')) {
-                          context.read<BatteryBloc>().add(
-                            state.idle
-                                ? const BatteryPaused()
-                                : const BatteryResumed(),
-                          );
-                        }
-                        if (settings.includes('media')) {
-                          context.read<MediaBloc>().add(
-                            MediaIdleChanged(state.idle),
-                          );
-                        }
-                        if (settings.includes('opencode')) {
-                          context.read<OpencodeBloc>().add(
-                            state.idle
-                                ? const OpencodePaused()
-                                : const OpencodeResumed(),
-                          );
-                        }
-                      },
-                      child: child,
-                    )
-                  : child,
-            ),
-          ),
-        ),
-      ),
+      child: tree,
     );
   }
 }

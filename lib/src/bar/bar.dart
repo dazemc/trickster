@@ -67,6 +67,7 @@ class TricksterBarStrip extends StatefulWidget {
     required this.side,
     this.thickness = 32,
     this.output,
+    this.definition,
     this.onOpenPowerSettings = _noop,
     super.key,
   });
@@ -80,6 +81,11 @@ class TricksterBarStrip extends StatefulWidget {
   /// Connector this strip is on, so per-output modules (workspaces) can
   /// filter their state. Null before the output enumeration lands.
   final String? output;
+
+  /// The bar this strip renders. Its modules, placement, and groups order the
+  /// strip; module options still come from the global settings document. Null
+  /// falls back to the legacy top-level settings keys for tests/embedded use.
+  final BarDefinition? definition;
   final VoidCallback onOpenPowerSettings;
 
   static const double _edgePadding = 8;
@@ -123,8 +129,12 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
     final side = widget.side;
     final thickness = widget.thickness;
     final output = widget.output;
+    final definition = widget.definition;
     final onOpenPowerSettings = widget.onOpenPowerSettings;
     final settings = context.watch<SettingsBloc>().state;
+    final stations = definition?.moduleStations ?? settings.moduleStations;
+    bool includesModule(String module) =>
+        definition?.includes(module) ?? settings.includes(module);
     // The configured accent is the source unless the wallpaper is; the
     // sampled color is null until extraction lands, so the session and
     // brand colors still fall through. A stored pick selects the candidate
@@ -175,8 +185,8 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
       );
     }
 
-    // One builder per module; the strip walks settings.modules so the
-    // configured order is the rendered order.
+    // One builder per module; the strip walks the bar definition's stations
+    // so the configured order is the rendered order.
     final builders = <String, Widget Function(int position)>{
       'media': (position) => Builder(
         builder: (context) {
@@ -980,7 +990,7 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
                         key: const ValueKey<String>('strip-zone-leading'),
                         horizontal: horizontal,
                         child: _moduleZone(
-                          settings: settings,
+                          stations: stations,
                           stationBuilder: stationBuilder,
                           zone: ModuleZone.leading,
                           horizontal: horizontal,
@@ -994,7 +1004,7 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
                         key: const ValueKey<String>('strip-zone-center'),
                         horizontal: horizontal,
                         child: _moduleZone(
-                          settings: settings,
+                          stations: stations,
                           stationBuilder: stationBuilder,
                           zone: ModuleZone.center,
                           horizontal: horizontal,
@@ -1008,7 +1018,7 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
                         key: const ValueKey<String>('strip-zone-trailing'),
                         horizontal: horizontal,
                         child: _moduleZone(
-                          settings: settings,
+                          stations: stations,
                           stationBuilder: stationBuilder,
                           zone: ModuleZone.trailing,
                           horizontal: horizontal,
@@ -1024,7 +1034,7 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
         );
       },
     );
-    if (!settings.includes('media')) {
+    if (!includesModule('media')) {
       return strip;
     }
     // SinkVolumeBloc exists only with the media module; the listener lives
@@ -1043,7 +1053,7 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
 /// One placement zone: the modules assigned to [zone] in configured order,
 /// shrink-wrapped along the main axis.
 Widget _moduleZone({
-  required BarSettings settings,
+  required List<ModuleStation> stations,
   required Widget Function(ModuleStation station) stationBuilder,
   required ModuleZone zone,
   required bool horizontal,
@@ -1058,7 +1068,7 @@ Widget _moduleZone({
     },
     crossExtent: bandCross,
     children: [
-      for (final station in settings.moduleStations)
+      for (final station in stations)
         if (station.zone == zone) stationBuilder(station),
     ],
   );

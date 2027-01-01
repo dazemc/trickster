@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart';
 
-import 'package:trickster/src/config/session.dart';
 import 'package:trickster/src/layout/system_bar.dart';
 
 /// The overlay bloc that owns one modal menu surface.
@@ -30,6 +29,8 @@ class LayerShell {
           _settingsCloseRequests.add(null);
         } else if (call.method == 'frameRequested') {
           _acknowledgeFrameRequest(call.arguments);
+        } else if (call.method == 'outputsChanged') {
+          _outputsChanges.add(null);
         }
       });
     }
@@ -66,6 +67,8 @@ class LayerShell {
       StreamController<bool>.broadcast();
   static final StreamController<void> _settingsCloseRequests =
       StreamController<void>.broadcast();
+  static final StreamController<void> _outputsChanges =
+      StreamController<void>.broadcast();
   static bool _listening = false;
 
   /// Titlebar/Alt+F4 close requests. The window manager asks the Dart side to
@@ -73,6 +76,13 @@ class LayerShell {
   /// the wait.
   static Stream<void> get settingsCloseRequests =>
       _settingsCloseRequests.stream;
+
+  /// Native asks the bar to re-enumerate outputs after a monitor hotplug or
+  /// a strip's view was remapped to a different output. A monitor can come
+  /// back reusing an existing FlView (so no new view appears and metrics
+  /// notifications alone may not fire), which would otherwise leave the old
+  /// output-to-view map stale.
+  static Stream<void> get outputsChanges => _outputsChanges.stream;
 
   final MethodChannel _channel;
   final bool _native;
@@ -164,10 +174,15 @@ class LayerShell {
     });
   }
 
-  /// Creates a strip surface for [connector] when none exists, returning its
-  /// view id (-1 when the connector has no monitor or already has one).
-  Future<int> createSurface({required String connector}) async {
+  /// Creates a strip surface for ([barId], [connector]) when none exists,
+  /// returning its view id (-1 when the connector has no monitor or already
+  /// has one for that bar).
+  Future<int> createSurface({
+    required String barId,
+    required String connector,
+  }) async {
     final viewId = await _channel.invokeMethod<int>('surfaceCreate', {
+      'barId': barId,
       'connector': connector,
     });
     return viewId ?? -1;
@@ -209,20 +224,42 @@ class LayerShell {
         .toList(growable: false);
   }
 
-  Future<void> configure({
-    required OutputsConfig outputs,
-    required SessionConfig session,
+  /// Every strip surface native knows, attached or retained for a returning
+  /// monitor, keyed by ([StripSurface.barId], [StripSurface.connector]).
+  Future<List<StripSurface>> stripSurfaces() async {
+    final raw = await _channel.invokeMethod<List<dynamic>>('stripSurfaces');
+    if (raw == null) {
+      return const [];
+    }
+    return raw
+        .whereType<Map<Object?, Object?>>()
+        .map(
+          (entry) => StripSurface(
+            barId: '${entry['barId'] ?? 'default'}',
+            connector: '${entry['connector'] ?? ''}',
+            viewId: (entry['viewId'] as num?)?.toInt() ?? -1,
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  /// Stores [side]/[thickness]/[layer]/[namespace]/[keyboard] as the
+  /// placement for [barId] and applies it to every strip of that bar.
+  Future<void> configureBar({
+    required String barId,
+    required SystemBarSide side,
+    required double thickness,
+    required String layer,
+    required String namespace,
+    required String keyboard,
   }) {
-    return _channel.invokeMethod<void>('configure', {
-      'side': outputs.side.name,
-      'thickness': outputs.thickness.round(),
-      'layer': session.layer.name,
-      'namespace': session.namespace,
-      'keyboard': switch (session.keyboard) {
-        TricksterKeyboard.none => 'none',
-        TricksterKeyboard.exclusive => 'exclusive',
-        TricksterKeyboard.onDemand => 'on_demand',
-      },
+    return _channel.invokeMethod<void>('configureBar', {
+      'barId': barId,
+      'side': side.name,
+      'thickness': thickness.round(),
+      'layer': layer,
+      'namespace': namespace,
+      'keyboard': keyboard,
     });
   }
 
@@ -304,6 +341,38 @@ class LayerShell {
   Future<void> closeVolumeOsdSurface({required int viewId}) {
     return _channel.invokeMethod<void>('osdClose', {'viewId': viewId});
   }
+}
+
+/// One native strip surface, keyed by ([barId], [connector]). [viewId] is the
+/// Flutter view rendering the strip, or -1 while the surface has none.
+class StripSurface {
+  const StripSurface({
+    required this.barId,
+    required this.connector,
+    required this.viewId,
+  });
+
+  final String barId;
+  final String connector;
+  final int viewId;
+
+  Map<String, Object?> toJson() => {
+    'bar_id': barId,
+    'connector': connector,
+    'view_id': viewId,
+  };
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        other is StripSurface &&
+            other.barId == barId &&
+            other.connector == connector &&
+            other.viewId == viewId;
+  }
+
+  @override
+  int get hashCode => Object.hash(barId, connector, viewId);
 }
 
 class LayerOutput {

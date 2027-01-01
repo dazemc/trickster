@@ -113,7 +113,12 @@ class _IdleWorkspaceBackend extends WorkspaceBackend {
 /// The strip's production band: the layer surface is exactly one strip tall
 /// (or wide on a side bar), so pills lay out against the configured
 /// thickness rather than the test viewport.
-Widget _band(SystemBarSide side, double thickness, String? output) {
+Widget _band(
+  SystemBarSide side,
+  double thickness,
+  String? output, {
+  BarDefinition? definition,
+}) {
   return Align(
     alignment: side.isHorizontal ? Alignment.topCenter : Alignment.centerLeft,
     child: SizedBox(
@@ -123,6 +128,7 @@ Widget _band(SystemBarSide side, double thickness, String? output) {
         side: side,
         thickness: thickness,
         output: output,
+        definition: definition,
       ),
     ),
   );
@@ -206,6 +212,7 @@ Future<void> pumpBarHarness(
   SystemBarSide side = SystemBarSide.top,
   double thickness = 32,
   String? output,
+  BarDefinition? definition,
   WallpaperAccentBloc? wallpaperAccent,
   ClockBloc Function()? clockBuilder,
   CpuBloc Function()? cpuBuilder,
@@ -397,11 +404,21 @@ Future<void> pumpBarHarness(
             child: wallpaperAccent == null
                 ? BlocProvider<WallpaperAccentBloc>(
                     create: (_) => WallpaperAccentBloc(watch: false),
-                    child: _band(side, thickness, output),
+                    child: _band(
+                      side,
+                      thickness,
+                      output,
+                      definition: definition,
+                    ),
                   )
                 : BlocProvider<WallpaperAccentBloc>.value(
                     value: wallpaperAccent,
-                    child: _band(side, thickness, output),
+                    child: _band(
+                      side,
+                      thickness,
+                      output,
+                      definition: definition,
+                    ),
                   ),
           ),
         ),

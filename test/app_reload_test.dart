@@ -25,8 +25,14 @@ import 'package:trickster/src/state/settings_bloc.dart';
 class _ReloadLayerShell extends LayerShell {
   _ReloadLayerShell() : super(channel: const MethodChannel('test/reload'));
 
-  final List<(SystemBarSide, double)> configured = <(SystemBarSide, double)>[];
+  final List<(String, SystemBarSide, double)> configured =
+      <(String, SystemBarSide, double)>[];
   final List<int> destroyed = <int>[];
+  final List<(String, String)> created = <(String, String)>[];
+  final Map<(String, String), int> surfaces = <(String, String), int>{
+    ('default', 'eDP-1'): 1,
+  };
+  var nextViewId = 2;
   Completer<void>? holdConfigure;
   var active = 0;
   var maxActive = 0;
@@ -40,25 +46,53 @@ class _ReloadLayerShell extends LayerShell {
 
   void _leave() => active -= 1;
 
+  int get _viewId => surfaces.isEmpty ? -1 : surfaces.values.first;
+
   @override
-  Future<List<LayerOutput>> outputs() async => const <LayerOutput>[
-    LayerOutput(name: 'eDP-1', viewId: 1, width: 1920, height: 1080),
+  Future<List<LayerOutput>> outputs() async => <LayerOutput>[
+    LayerOutput(name: 'eDP-1', viewId: _viewId, width: 1920, height: 1080),
   ];
+
+  @override
+  Future<List<StripSurface>> stripSurfaces() async => <StripSurface>[
+    for (final entry in surfaces.entries)
+      StripSurface(
+        barId: entry.key.$1,
+        connector: entry.key.$2,
+        viewId: entry.value,
+      ),
+  ];
+
+  @override
+  Future<int> createSurface({
+    required String barId,
+    required String connector,
+  }) async {
+    final id = nextViewId++;
+    surfaces[(barId, connector)] = id;
+    created.add((barId, connector));
+    return id;
+  }
 
   @override
   Future<void> destroySurface({required int viewId}) async {
     _enter();
     destroyed.add(viewId);
+    surfaces.removeWhere((_, id) => id == viewId);
     _leave();
   }
 
   @override
-  Future<void> configure({
-    required OutputsConfig outputs,
-    required SessionConfig session,
+  Future<void> configureBar({
+    required String barId,
+    required SystemBarSide side,
+    required double thickness,
+    required String layer,
+    required String namespace,
+    required String keyboard,
   }) async {
     _enter();
-    configured.add((outputs.side, outputs.thickness));
+    configured.add((barId, side, thickness));
     final hold = holdConfigure;
     if (hold != null) {
       await hold.future;
@@ -295,7 +329,11 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
     expect(reloads, isNotEmpty);
+    expect(shell.configured, <(String, SystemBarSide, double)>[
+      ('default', SystemBarSide.top, 32),
+    ]);
 
     shell.holdConfigure = Completer<void>();
     File(paths.outputs).writeAsStringSync('system_bar=bottom,40\n');
@@ -306,8 +344,9 @@ void main() {
 
     // The first recreate is still open on its configure; the second reload
     // must wait instead of tearing the same strip down again.
-    expect(shell.configured, <(SystemBarSide, double)>[
-      (SystemBarSide.bottom, 40),
+    expect(shell.configured, <(String, SystemBarSide, double)>[
+      ('default', SystemBarSide.top, 32),
+      ('default', SystemBarSide.bottom, 40),
     ]);
     expect(shell.maxActive, 1);
 
@@ -316,12 +355,125 @@ void main() {
     await tester.pump(const Duration(milliseconds: 20));
 
     // One queued recreate runs after the first, with the latest thickness.
-    expect(shell.configured, <(SystemBarSide, double)>[
-      (SystemBarSide.bottom, 40),
-      (SystemBarSide.bottom, 48),
+    expect(shell.configured, <(String, SystemBarSide, double)>[
+      ('default', SystemBarSide.top, 32),
+      ('default', SystemBarSide.bottom, 40),
+      ('default', SystemBarSide.bottom, 48),
     ]);
     expect(shell.maxActive, 1);
-    expect(shell.destroyed, <int>[1, 1]);
+    expect(shell.destroyed, <int>[1, 2]);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('reconcile creates per-bar strips and only recreates the '
+      'bar whose placement changed', (tester) async {
+    final directory = Directory.systemTemp.createTempSync('trickster-multibar');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final paths = ConfigPaths(configHome: directory.path);
+    Directory(paths.root).createSync(recursive: true);
+    File(paths.outputs).writeAsStringSync('system_bar=top,32\n');
+    final initialSettings = BarSettings(
+      revision: 1,
+      bars: <BarDefinition>[
+        BarDefinition(
+          id: 'a',
+          side: SystemBarSide.top,
+          thickness: 32,
+          connectors: const ['eDP-1'],
+          modules: const ['clock'],
+        ),
+        BarDefinition(
+          id: 'b',
+          side: SystemBarSide.bottom,
+          thickness: 40,
+          connectors: const ['eDP-1'],
+          modules: const ['cpu'],
+        ),
+      ],
+      barsDefined: true,
+    );
+    File(paths.settings).writeAsStringSync(initialSettings.encode());
+
+    final shell = _ReloadLayerShell();
+    final reloads = <void Function()>[];
+    final runtime = Bootstrap.load(paths: paths);
+
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<SettingsBloc>(
+            create: (_) => SettingsBloc(runtime.settings),
+          ),
+          BlocProvider<SessionBloc>(create: (_) => SessionBloc()),
+          BlocProvider<OutputsBloc>(create: (_) => OutputsBloc()),
+          BlocProvider<CapabilitiesBloc>(
+            create: (_) => CapabilitiesBloc(
+              probe: () async => false,
+              changes: () => const Stream<bool>.empty(),
+            ),
+          ),
+          BlocProvider<SeatIdleBloc>(
+            create: (_) => SeatIdleBloc(
+              probe: () async => false,
+              changes: () => const Stream<bool>.empty(),
+            ),
+          ),
+        ],
+        child: TricksterApp(
+          initial: runtime,
+          layerShell: shell,
+          contentBuilder: (_) => const SizedBox.shrink(),
+          watcherBuilder:
+              ({
+                required Directory directory,
+                required void Function() onChanged,
+                bool Function(FileSystemEvent)? include,
+              }) {
+                reloads.add(onChanged);
+                return _NoopWatcher(directory: directory, onChanged: onChanged);
+              },
+          controlServerBuilder: ({required ControlHandler handler}) =>
+              _NoopControlServer(handler: handler),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+
+    // The pre-existing native default strip is removed and both bars created.
+    expect(shell.destroyed, <int>[1]);
+    expect(shell.created, <(String, String)>[('a', 'eDP-1'), ('b', 'eDP-1')]);
+    expect(
+      shell.configured.map((entry) => (entry.$1, entry.$2, entry.$3)).toList(),
+      <(String, SystemBarSide, double)>[
+        ('a', SystemBarSide.top, 32),
+        ('b', SystemBarSide.bottom, 40),
+      ],
+    );
+
+    // Change only bar b's thickness.
+    final nextSettings = BarSettings(
+      revision: 2,
+      bars: <BarDefinition>[
+        initialSettings.bars.first,
+        initialSettings.bars.last.copyWith(thickness: 48),
+      ],
+      barsDefined: true,
+    );
+    File(paths.settings).writeAsStringSync(nextSettings.encode());
+    reloads.first();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+
+    // Only b's surface (view 3) is destroyed; a's surface (view 2) survives.
+    expect(shell.destroyed, <int>[1, 3]);
+    expect(shell.created, <(String, String)>[
+      ('a', 'eDP-1'),
+      ('b', 'eDP-1'),
+      ('b', 'eDP-1'),
+    ]);
+    expect(shell.configured.last, ('b', SystemBarSide.bottom, 48));
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
