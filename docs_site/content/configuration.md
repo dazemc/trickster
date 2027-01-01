@@ -69,7 +69,7 @@ Independent bars live in `settings.json` as `bars: [{id, side, thickness, connec
 
 The settings Displays page manages the bar list: Add bar creates the next unique id (`bar-2`, `bar-3`, …) at top, 32 px, all outputs; Remove bar is allowed down to `bars: []`; Move up/down reorders the list; and the bar name is renamed with trimmed non-empty uniqueness validation that shows an error inline and leaves the document unchanged on an invalid name. Each bar card has its own edge chips, thickness slider (250 ms preview debounce), hidden handling, output connector selection, and last-output lock note. A document with no `bars` starts from the synthesized legacy bar and the first edit writes canonical `bars` through the settings save path, leaving `outputs.conf` untouched.
 
-The settings Modules page selects which bar it edits with one chip per bar above the editor (or an empty note pointing at Displays when `bars` is empty). Enable/disable, drag-and-drop zones, grouping, and reset change only the selected bar's `modules`, `module_placement`, and `module_groups`; module option panels stay global on the document. Availability probing uses the union of all bars' configured modules. The `default` bar's module edits also mirror the top-level module keys so single-bar documents stay compatible.
+The settings Modules page shows every effective bar at once as its own card (or an empty note pointing at Displays when `bars` is empty), each title showing the bar name and a read-only side/thickness/outputs summary. Each card has Leading, Center, and Trailing drop lanes, an Unavailable section, and an Available modules pool; enable/disable, drag reorder and moves across lanes and bars, grouping (drop a module row onto another row or a group card; drag member chips out to a lane or between groups; ungroup), and per-bar reset change only that bar's `modules`, `module_placement`, and `module_groups`. Dragging a module from the pool into a lane enables it on that bar at the drop position, and a module may be enabled on several bars independently; unavailable modules in the pool keep their reason and are not draggable. Every action is also keyboard-operable through each row's focusable overflow menu and drag-handle shortcuts, and module option panels stay global on the document. Availability probing uses the union of all bars' configured modules. The `default` bar's module edits also mirror the top-level module keys so single-bar documents stay compatible.
 
 A valid live `settings.json` always wins, even when its revision is lower than one seen earlier — a deliberate rollback is honored. The `.prev` snapshot and in-memory copy are used only when the live file is missing, unreadable, or corrupt. A corrupt settings document keeps last-good settings without blocking a valid `outputs.conf` reload, and the settings window never replaces a document it could not load with defaults.
 
@@ -101,9 +101,11 @@ battery, no dedicated GPU memory, no readable hwmon temperature sensor, a
 missing configured disk path (a mount directory or a file inside the mount),
 no physical or pinned network interface, no supported keyboard-layout backend
 or no active layout, and no readable backlight each move an enabled row into
-an Unavailable section with a reason and a disable toggle. Turning it off
-moves it to Disabled with the same reason and its options gear; turning it
-back on returns it to Unavailable. A module never appears in both sections.
+that bar's Unavailable section with a reason and a disable toggle. Turning it
+off moves it to that bar's Available modules pool with the same reason and its
+options gear; turning it back on returns it to Unavailable. A module never
+appears in both sections on one bar, and unavailable pool rows are not
+draggable.
 The probe re-runs when `disk.path` or `network.interface` settles after an
 edit and once more when the save completes, so a corrected path or interface
 clears its row without reopening the page; a failed probe keeps the last good
@@ -153,28 +155,32 @@ with an active layout) and falls back to the settings process environment.
   render as one shared pill, with a crossed-crescent divider between adjacent
   visible members only. Each module appears in at most one group; duplicates
   keep the first occurrence, empty groups are dropped while one-member groups
-  are kept for the New group drop target, and an empty list omits the key on
-  canonical writes. Members keep stored order; disabled or currently empty
-  members are omitted, and a group left with fewer than two visible members
-  renders as ordinary ungrouped modules. A group takes its first enabled
-  member's zone and its earliest enabled member's position in `modules`.
-- The settings modules page groups rows by zone, drags them between zones
-  with edge auto-scroll, and supports `Ctrl+Arrow` reorder plus
-  `Ctrl+Shift+Arrow` zone moves from the drag handle. A Module groups card is
-  always shown with a New group drop target: drag an enabled module onto New
-  group to create a group, drag onto an existing group row to join it, and
-  drag member chips between groups; each row keeps remove-member and ungroup
-  controls, saved through the same live-reloading settings saver.
-  Disabled-origin drags only enable into zones, not into groups. Hovering a
-  group target suppresses the zone insertion preview.
-  An enabled row follows the nearest zone while it is dragged. A disabled row
-  enables and moves only
-  when released inside a zone's heading or card; releasing over the page
-  header, outside every zone, or back on the Disabled card leaves it disabled
-  where it was. A disabled row keeps its options gear; opening it shows a
-  right-edge inspector over a modal scrim, and the module page keeps its
-  scroll position and width. The page caps its content width at 1120 logical
-  pixels and paints a scrollbar at 900×600 and other window sizes; the
+  are kept so the settings page shows them as one-member group cards that can
+  grow, and an empty list omits the key on canonical writes. Members keep
+  stored order; disabled or currently empty members are omitted, and a group
+  left with fewer than two visible members renders as ordinary ungrouped
+  modules. A group takes its first enabled member's zone and its earliest
+  enabled member's position in `modules`.
+- The settings Modules page shows every effective bar at once, each card with
+  Leading/Center/Trailing lanes, an Unavailable section, and an Available
+  modules pool. Dragging a module row onto another row creates a two-member
+  group preserving strip order; dropping onto a group card joins that group;
+  group member chips drag out to a lane to leave the group or onto another
+  group card to move between groups, and each group card keeps remove-member
+  and ungroup controls, saved through the same live-reloading settings saver.
+  Dragging from the pool into a lane enables the module on that bar at the drop
+  position, dragging an enabled row onto the pool turns it off on that bar,
+  and a module can be enabled on several bars independently; unavailable pool
+  rows show their reason and are not draggable. Lanes accept drops at pointer
+  position to reorder and move across zones and bars, with edge auto-scroll;
+  hovering a group target suppresses the lane insertion preview. Every
+  non-grouped row exposes a focusable overflow actions menu (Move up, Move
+  down, Move/Add to zone, Group with), and drag handles also accept `Ctrl+Arrow`
+  reorder plus `Ctrl+Shift+Arrow` zone moves (or `Alt+Arrow`). A row keeps its
+  options gear when disabled (unless enabled and unavailable); opening it
+  shows a right-edge inspector over a modal scrim, and the module page keeps
+  its scroll position and width. The page caps its content width at 1120
+  logical pixels and paints a scrollbar at 900×600 and other window sizes; the
   inspector scrolls independently.
 - Every settings control is keyboard-operable: Tab moves focus, Enter or
   Space activates buttons, chips, toggles, and navigation rows, and sliders

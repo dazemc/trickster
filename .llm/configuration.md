@@ -183,13 +183,20 @@ The document carries:
   members renders as ordinary modules. A group takes the zone of its first
   enabled member and the strip slot of its earliest enabled member in
   `modules`; visible members share one card with a crossed-crescent divider
-  between adjacent visible members only. The settings Modules page always
-  shows a Module groups card for the selected bar with a New group drop target: dragging an
-  enabled module onto New group creates a group with it, dragging onto an
-  existing group row adds or moves that module into the group, and group
-  member chips drag between groups; remove-member and ungroup controls stay,
-  saved through the shared settings saver and live-reloaded by the bar.
-  Disabled-origin drags still only enable into zones, never into groups.
+  between adjacent visible members only. The settings Modules page shows every
+  effective bar as a card with Leading/Center/Trailing lanes, an Unavailable
+  section, and an Available modules pool. Dragging a module row onto another
+  row creates a two-member group preserving strip order; dropping onto a group
+  card joins that group; group member chips drag out to a lane to leave the
+  group or onto another group card to move between groups; remove-member and
+  ungroup controls stay. A one-member group renders as a one-member group card
+  in settings so it can grow. Dragging from the Available modules pool into a
+  lane enables the module on that bar at the drop position (a module may be
+  enabled on several bars independently), and dropping an enabled row on the
+  pool disables it on that bar; unavailable pool rows show their reason and
+  are not draggable. Lanes accept drops at pointer position to reorder and move
+  across zones and bars; hovering a group target suppresses the lane preview.
+  Changes save through the shared settings saver and live-reload in the bar.
 - `apps.pins`: the ordered pinned-launcher list, each entry
   `{desktop_id, name, icon, wm_class}`. The cached name and icon keep a pin
   readable when its desktop file disappears, and the settings pin editor
@@ -232,14 +239,23 @@ connectors, and lock note; slider movement keeps the 250 ms preview debounce
 per bar while discrete choices save immediately. A document without `bars`
 starts from `BarSettings.effectiveBars(outputs)`, and the first edit writes
 canonical `bars` (`barsDefined`) through the revision-checked settings save
-path; `outputs.conf` is left untouched. Edit-affecting keys match the
-historical single-bar keys for the `default` bar and are suffixed for extra
-bars. The Modules page shows a bar selector (one chip per bar; an empty note
-when `bars` is empty) and edits only the selected bar's `modules`,
-`module_placement`, and `module_groups` (plus reset); module option panels
-remain global on the document. The `default` bar's module edits keep mirroring
-the top-level module keys for compatibility. Availability probing uses the
-union of every bar's configured modules.
+path; `outputs.conf` is left untouched. Per-bar widget keys carry the
+`@barId` suffix. The Modules page shows every effective bar at once as a
+vertically stacked card (an empty note when `bars` is empty), each titled with
+its bar name and a read-only side/thickness/outputs summary, and edits only
+that bar's `modules`, `module_placement`, and `module_groups` (plus a per-bar
+reset). Every card has Leading/Center/Trailing drop lanes, an Unavailable
+section for enabled hardware this machine cannot run, and an Available modules
+pool; drag or drop moves modules within and across lanes and bars, and
+dragging pool rows enables them. Each non-grouped row's focusable overflow
+menu exposes Move up/down, Move/Add to zone, and Group with actions (drag
+handles also accept Ctrl/Alt+Arrow), group cards expose focusable remove-member
+and ungroup controls, and drag is never the only route. Module option gears
+keep opening the global focus-trapped inspector (scrim, Escape, focus restored
+to the originating gear) on enabled available and disabled rows; module option
+panels remain global on the document. The `default` bar's module edits keep
+mirroring the top-level module keys for compatibility; edits to other bars do
+not. Availability probing uses the union of every bar's configured modules.
 
 Every write is revision-checked against a fresh read of the live document.
 A mismatch is a `SettingsRevisionConflict`; the store adopts the other
@@ -315,10 +331,12 @@ preferred over the process environment. A `disk.path` or `network.interface`
 edit schedules one re-probe 250 ms after the preview, and a completed save
 re-probes if the last answer still belongs to older inputs. A loader failure
 keeps the last good answer, a stale loader answer is dropped, and a fresh
-answer prunes an inspector whose enabled module became unavailable. A row
-dropped from Disabled enables and moves only when released inside a real zone
-(heading or card); a page-header or outside release leaves it disabled and in
-place. Enabled-row drags still follow the nearest zone.
+answer prunes an inspector only when no effective bar still offers a gear for
+it. Every bar card shows unavailable hardware in its Unavailable section when
+enabled and in its Available modules pool with the reason when disabled;
+unavailable pool rows are not draggable. A drop from the pool into a lane
+enables and places the module at the pointer position, while dropping on a
+group card is rejected; releases outside any lane leave it disabled.
 
 **Gaps.**
 
