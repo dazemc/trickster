@@ -17,7 +17,6 @@ import 'package:trickster/src/settings/app.dart';
 import 'package:trickster/src/settings/availability.dart';
 import 'package:trickster/src/settings/bloc.dart';
 import 'package:trickster/src/settings/modules_bloc.dart';
-import 'package:trickster/src/settings/settings_theme.dart';
 import 'package:trickster/src/state/wallpaper_accent.dart';
 
 class _FakeLayerShell extends LayerShell {
@@ -51,6 +50,7 @@ Future<void> _pump(
   WidgetTester tester,
   SettingsAppBloc bloc, {
   Size size = const Size(1100, 1000),
+  List<ModuleAvailability> Function()? availabilityProbe,
 }) {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -75,7 +75,9 @@ Future<void> _pump(
                     initialEntries: [
                       OverlayEntry(
                         builder: (context) => SettingsHome(
-                          availabilityProbe: () => const <ModuleAvailability>[],
+                          availabilityProbe:
+                              availabilityProbe ??
+                              () => const <ModuleAvailability>[],
                         ),
                       ),
                     ],
@@ -96,6 +98,134 @@ Future<void> _settleEdits(WidgetTester tester) async {
 }
 
 BarSettings _stored(File file) => BarSettings.decode(file.readAsStringSync());
+
+Finder _key(String key) => find.byKey(ValueKey<String>(key));
+
+Future<void> _openModules(WidgetTester tester) async {
+  await tester.tap(find.bySemanticsLabel('Modules'));
+  await tester.pumpAndSettle();
+}
+
+/// Opens the overflow actions panel from the keyboard, then activates one
+/// action from the keyboard.
+Future<void> _keyboardAction(
+  WidgetTester tester,
+  String module,
+  String barId,
+  String actionKey,
+) async {
+  final trigger = _key('module-actions-$module@$barId');
+  await tester.ensureVisible(trigger);
+  await tester.pumpAndSettle();
+  final triggerAction = tester.widget<FocusableActionDetector>(
+    find.descendant(
+      of: trigger,
+      matching: find.byType(FocusableActionDetector),
+    ),
+  );
+  triggerAction.focusNode!.requestFocus();
+  await tester.pump();
+  await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+  await tester.pumpAndSettle();
+
+  final action = _key(actionKey);
+  await tester.ensureVisible(action);
+  await tester.pumpAndSettle();
+  final actionDetector = tester.widget<FocusableActionDetector>(
+    find.descendant(of: action, matching: find.byType(FocusableActionDetector)),
+  );
+  actionDetector.focusNode!.requestFocus();
+  await tester.pump();
+  await tester.sendKeyEvent(LogicalKeyboardKey.space);
+  await tester.pumpAndSettle();
+  await _settleEdits(tester);
+}
+
+Future<void> _keyboardPress(WidgetTester tester, String key) async {
+  final finder = _key(key);
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  final detector = tester.widget<FocusableActionDetector>(
+    find.descendant(of: finder, matching: find.byType(FocusableActionDetector)),
+  );
+  detector.focusNode!.requestFocus();
+  await tester.pump();
+  await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+  await tester.pumpAndSettle();
+  await _settleEdits(tester);
+}
+
+/// Starts a drag from [source], auto-scrolls until [target] is visible, then
+/// hovers at [alignment] within the target. The caller releases the gesture.
+Future<TestGesture> _dragHover(
+  WidgetTester tester,
+  Finder source,
+  Finder target, {
+  Alignment alignment = Alignment.center,
+}) async {
+  await tester.ensureVisible(source);
+  await tester.pumpAndSettle();
+  final start = tester.getCenter(source);
+  final gesture = await tester.startGesture(start);
+  await tester.pump(const Duration(milliseconds: 120));
+  await gesture.moveBy(const Offset(0, 24));
+  await tester.pump(const Duration(milliseconds: 60));
+  for (var step = 0; step < 160; step += 1) {
+    final viewport = tester.getRect(find.byType(SingleChildScrollView).first);
+    final rect = tester.getRect(target);
+    final center = alignment.alongSize(rect.size) + rect.topLeft;
+    if (center.dy > viewport.top + 32 && center.dy < viewport.bottom - 32) {
+      break;
+    }
+    final edge = center.dy < viewport.center.dy
+        ? viewport.top + 12
+        : viewport.bottom - 12;
+    await gesture.moveTo(Offset(viewport.center.dx, edge));
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+  final viewport = tester.getRect(find.byType(SingleChildScrollView).first);
+  final rect = tester.getRect(target);
+  final point = alignment.alongSize(rect.size) + rect.topLeft;
+  final clamped = Offset(
+    point.dx.clamp(viewport.left + 8, viewport.right - 8),
+    point.dy.clamp(viewport.top + 8, viewport.bottom - 8),
+  );
+  await gesture.moveTo(clamped);
+  await tester.pump(const Duration(milliseconds: 80));
+  // Auto-scroll can still move the page under the pointer; aim once more.
+  final settledRect = tester.getRect(target);
+  final settledViewport = tester.getRect(
+    find.byType(SingleChildScrollView).first,
+  );
+  final settledPoint =
+      alignment.alongSize(settledRect.size) + settledRect.topLeft;
+  final settled = Offset(
+    settledPoint.dx.clamp(settledViewport.left + 8, settledViewport.right - 8),
+    settledPoint.dy.clamp(settledViewport.top + 8, settledViewport.bottom - 8),
+  );
+  if ((settled - clamped).distance > 1) {
+    await gesture.moveTo(settled);
+    await tester.pump(const Duration(milliseconds: 80));
+  }
+  return gesture;
+}
+
+Future<void> _dragAndDrop(
+  WidgetTester tester,
+  Finder source,
+  Finder target, {
+  Alignment alignment = Alignment.center,
+}) async {
+  final gesture = await _dragHover(
+    tester,
+    source,
+    target,
+    alignment: alignment,
+  );
+  await gesture.up();
+  await tester.pumpAndSettle();
+  await _settleEdits(tester);
+}
 
 void main() {
   late Directory directory;
@@ -265,7 +395,7 @@ void main() {
   });
 
   testWidgets(
-    'two bars keep independent module layouts across save and reload while options stay global',
+    'shows every bar at once and keeps layouts independent across reload',
     (tester) async {
       file.writeAsStringSync(
         BarSettings(
@@ -276,32 +406,19 @@ void main() {
           ],
         ).encode(),
       );
-      final l10n = AppLocalizationsEn();
       final bloc = await _loadBloc(file);
       addTearDown(bloc.close);
       await _pump(tester, bloc);
-      await tester.tap(find.bySemanticsLabel(l10n.settingsModulesTitle));
-      await tester.pumpAndSettle();
+      await _openModules(tester);
 
-      expect(
-        find.byKey(const ValueKey<String>('module-bar-default')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey<String>('module-bar-bar-2')),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .widget<SettingsChoiceChip>(
-              find.byKey(const ValueKey<String>('module-bar-default')),
-            )
-            .selected,
-        isTrue,
-      );
+      expect(_key('module-bar-card@default'), findsOneWidget);
+      expect(_key('module-bar-card@bar-2'), findsOneWidget);
+      expect(_key('module-bar-selector'), findsNothing);
+      expect(_key('module-bar-default'), findsNothing);
+      expect(_key('module-options-inspector'), findsNothing);
 
       // Disable GPU on the default bar only.
-      final gpuToggle = find.byKey(const ValueKey<String>('module-toggle-gpu'));
+      final gpuToggle = _key('module-toggle-gpu@default');
       await tester.ensureVisible(gpuToggle);
       await tester.tap(gpuToggle);
       await _settleEdits(tester);
@@ -312,13 +429,9 @@ void main() {
       expect(bars[1].modules, contains('cpu'));
       expect(bloc.settings.modules, isNot(contains('gpu')));
 
-      // Switch to bar-2 and disable CPU there only.
-      final bar2Chip = find.byKey(const ValueKey<String>('module-bar-bar-2'));
-      await tester.ensureVisible(bar2Chip);
-      await tester.tap(bar2Chip);
-      await tester.pumpAndSettle();
-      expect(tester.widget<SettingsChoiceChip>(bar2Chip).selected, isTrue);
-      final cpuToggle = find.byKey(const ValueKey<String>('module-toggle-cpu'));
+      // Disable CPU on bar-2 only; default keeps it and the mirror follows
+      // only the default bar.
+      final cpuToggle = _key('module-toggle-cpu@bar-2');
       await tester.ensureVisible(cpuToggle);
       await tester.tap(cpuToggle);
       await _settleEdits(tester);
@@ -327,27 +440,22 @@ void main() {
       expect(bars[0].modules, contains('cpu'));
       expect(bars[1].modules, contains('gpu'));
       expect(bars[1].modules, isNot(contains('cpu')));
+      expect(bloc.settings.modules, contains('cpu'));
+      expect(bloc.settings.modules, isNot(contains('gpu')));
 
       // Module options stay global on the document, not per bar.
-      await tester.ensureVisible(
-        find.byKey(const ValueKey<String>('module-options-clock')),
-      );
-      await tester.tap(
-        find.byKey(const ValueKey<String>('module-options-clock')),
-      );
+      final gear = _key('module-options-clock@default');
+      await tester.ensureVisible(gear);
+      await tester.tap(gear);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey<String>('clock-format-24h')));
+      await tester.tap(_key('clock-format-24h'));
       await _settleEdits(tester);
       expect(bloc.settings.clock.format, ClockFormat.hour24);
-      expect(
-        find.byKey(const ValueKey<String>('module-options-inspector-close')),
-        findsOneWidget,
-      );
+      expect(_key('module-options-inspector-close'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       await _settleEdits(tester);
 
-      // The saved document carries both independent layouts and the option.
       final stored = _stored(file);
       expect(stored.clock.format, ClockFormat.hour24);
       expect(stored.bars, hasLength(2));
@@ -356,7 +464,6 @@ void main() {
       expect(stored.bars[1].modules, contains('gpu'));
       expect(stored.bars[1].modules, isNot(contains('cpu')));
 
-      // Reloading from disk keeps both layouts independent and the option.
       final reloaded = await _loadBloc(file);
       addTearDown(reloaded.close);
       final reloadedBars = reloaded.settings.effectiveBars(reloaded.outputs);
@@ -371,6 +478,211 @@ void main() {
     },
   );
 
+  testWidgets(
+    'drag from available enables in a lane and drag across zones reorders',
+    (tester) async {
+      file.writeAsStringSync(const BarSettings(revision: 2).encode());
+      final bloc = await _loadBloc(file);
+      addTearDown(bloc.close);
+      await _pump(tester, bloc);
+      await _openModules(tester);
+
+      // The synthesized legacy bar renders as a card and its first edit
+      // writes canonical bars and mirrors the default bar top-level keys.
+      expect(_key('module-bar-card@default'), findsOneWidget);
+      expect(bloc.settings.barsDefined, isFalse);
+      final networkToggle = _key('module-toggle-network@default');
+      await tester.ensureVisible(networkToggle);
+      await tester.tap(networkToggle);
+      await _settleEdits(tester);
+      expect(bloc.settings.includes('network'), isFalse);
+
+      await _dragAndDrop(
+        tester,
+        _key('module-drag-network@default'),
+        _key('module-lane-center@default'),
+        alignment: Alignment.topCenter,
+      );
+      expect(bloc.settings.includes('network'), isTrue);
+      expect(bloc.settings.zoneFor('network'), ModuleZone.center);
+      var stored = _stored(file);
+      expect(stored.barsDefined, isTrue);
+      expect(stored.bars.single.id, 'default');
+      expect(stored.bars.single.includes('network'), isTrue);
+      expect(stored.bars.single.zoneFor('network'), ModuleZone.center);
+      expect(stored.modules, contains('network'));
+      expect(stored.zoneFor('network'), ModuleZone.center);
+
+      await _dragAndDrop(
+        tester,
+        _key('module-drag-clock@default'),
+        _key('module-lane-leading@default'),
+        alignment: Alignment.topCenter,
+      );
+      expect(bloc.settings.zoneFor('clock'), ModuleZone.leading);
+      expect(
+        bloc.settings.modules.indexOf('clock'),
+        lessThan(bloc.settings.modules.indexOf('apps')),
+      );
+      stored = _stored(file);
+      expect(stored.zoneFor('clock'), ModuleZone.leading);
+      expect(
+        stored.modules.indexOf('clock'),
+        lessThan(stored.modules.indexOf('apps')),
+      );
+    },
+  );
+
+  testWidgets('drag a module from bar A lane to bar B lane moves it', (
+    tester,
+  ) async {
+    file.writeAsStringSync(
+      BarSettings(
+        revision: 3,
+        bars: [
+          BarDefinition(id: 'default'),
+          BarDefinition(id: 'bar-2'),
+        ],
+      ).encode(),
+    );
+    final bloc = await _loadBloc(file);
+    addTearDown(bloc.close);
+    await _pump(tester, bloc);
+    await _openModules(tester);
+
+    // bar-2 starts without GPU.
+    final gpuToggle = _key('module-toggle-gpu@bar-2');
+    await tester.ensureVisible(gpuToggle);
+    await tester.tap(gpuToggle);
+    await _settleEdits(tester);
+    expect(
+      bloc.settings.effectiveBars(bloc.outputs)[1].includes('gpu'),
+      isFalse,
+    );
+
+    await _dragAndDrop(
+      tester,
+      _key('module-drag-gpu@default'),
+      _key('module-lane-leading@bar-2'),
+      alignment: Alignment.topCenter,
+    );
+    final bars = bloc.settings.effectiveBars(bloc.outputs);
+    expect(bars[0].includes('gpu'), isFalse);
+    expect(bars[1].includes('gpu'), isTrue);
+    expect(bars[1].zoneFor('gpu'), ModuleZone.leading);
+    // Default changed, so the top-level mirror lost GPU too.
+    final stored = _stored(file);
+    expect(stored.modules, isNot(contains('gpu')));
+    expect(stored.bars[1].includes('gpu'), isTrue);
+    expect(stored.bars[1].zoneFor('gpu'), ModuleZone.leading);
+  });
+
+  testWidgets('an unavailable module in the pool is not draggable', (
+    tester,
+  ) async {
+    file.writeAsStringSync(
+      BarSettings(
+        revision: 3,
+        bars: [
+          BarDefinition(id: 'default'),
+          BarDefinition(id: 'bar-2'),
+        ],
+      ).encode(),
+    );
+    final bloc = await _loadBloc(file);
+    addTearDown(bloc.close);
+    await _pump(
+      tester,
+      bloc,
+      availabilityProbe: () => const [
+        ModuleAvailability(
+          module: 'gpu',
+          reason: ModuleUnavailableReason.noGpu,
+        ),
+      ],
+    );
+    await _openModules(tester);
+
+    final gpuToggle = _key('module-toggle-gpu@default');
+    await tester.ensureVisible(gpuToggle);
+    await tester.tap(gpuToggle);
+    await _settleEdits(tester);
+    expect(bloc.settings.includes('gpu'), isFalse);
+
+    final handle = _key('module-drag-gpu@default');
+    await tester.ensureVisible(handle);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: _key('module-available@default'),
+        matching: find.text('No GPU usage source detected'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.ancestor(
+        of: handle,
+        matching: find.byWidgetPredicate((widget) => widget is Draggable),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('keyboard actions add, move, group, and ungroup modules', (
+    tester,
+  ) async {
+    file.writeAsStringSync(
+      const BarSettings(
+        revision: 2,
+        modules: ['clock', 'cpu', 'ram', 'network'],
+      ).encode(),
+    );
+    final bloc = await _loadBloc(file);
+    addTearDown(bloc.close);
+    await _pump(tester, bloc);
+    await _openModules(tester);
+
+    // Disable network from the keyboard, then add it to leading from its
+    // overflow actions menu using only focus and Enter/Space.
+    await _keyboardPress(tester, 'module-toggle-network@default');
+    expect(bloc.settings.includes('network'), isFalse);
+    await _keyboardAction(
+      tester,
+      'network',
+      'default',
+      'module-action-add-leading-network@default',
+    );
+    expect(bloc.settings.includes('network'), isTrue);
+    expect(bloc.settings.zoneFor('network'), ModuleZone.leading);
+
+    // Move CPU earlier from the actions menu.
+    final cpuBefore = bloc.settings.modules.indexOf('cpu');
+    await _keyboardAction(
+      tester,
+      'cpu',
+      'default',
+      'module-action-up-cpu@default',
+    );
+    expect(bloc.settings.modules.indexOf('cpu'), lessThan(cpuBefore));
+
+    // Group ram with cpu through the actions menu, then ungroup from the
+    // group card's keyboard-activatable control.
+    await _keyboardAction(
+      tester,
+      'ram',
+      'default',
+      'module-action-group-ram-with-cpu@default',
+    );
+    expect(bloc.settings.moduleGroups, [
+      ['cpu', 'ram'],
+    ]);
+    expect(_key('module-group-row-cpu+ram@default'), findsOneWidget);
+
+    await _keyboardPress(tester, 'module-group-ungroup-cpu+ram@default');
+    expect(bloc.settings.moduleGroups, isEmpty);
+    expect(_key('module-group-row-cpu+ram@default'), findsNothing);
+  });
+
   testWidgets('Modules shows an empty state when bars is empty', (
     tester,
   ) async {
@@ -381,23 +693,14 @@ void main() {
     final bloc = await _loadBloc(file);
     addTearDown(bloc.close);
     await _pump(tester, bloc);
-    await tester.tap(find.bySemanticsLabel(l10n.settingsModulesTitle));
-    await tester.pumpAndSettle();
+    await _openModules(tester);
 
     expect(find.text(l10n.settingsModulesNoBars), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey<String>('module-bars-empty')),
-      findsOneWidget,
-    );
-    expect(find.byKey(const ValueKey<String>('reset-modules')), findsNothing);
-    expect(
-      find.byKey(const ValueKey<String>('module-zone-leading')),
-      findsNothing,
-    );
-    expect(
-      find.byKey(const ValueKey<String>('module-bar-selector')),
-      findsNothing,
-    );
+    expect(_key('module-bars-empty'), findsOneWidget);
+    expect(_key('reset-modules@default'), findsNothing);
+    expect(_key('module-lane-leading@default'), findsNothing);
+    expect(_key('module-bar-card@default'), findsNothing);
+    expect(_key('module-bar-selector'), findsNothing);
   });
 
   test('availability probe receives the union of every bar modules', () async {

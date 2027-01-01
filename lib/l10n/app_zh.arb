@@ -1437,5 +1437,91 @@
         "example": "Clock"
       }
     }
+  },
+  "settingsModulesAvailable": "可用模块",
+  "@settingsModulesAvailable": {
+    "description": "Heading for modules not enabled on one bar, available to drag in."
+  },
+  "settingsModulesBarSummary": "{side} · {thickness} px · {outputs}",
+  "@settingsModulesBarSummary": {
+    "description": "Read-only summary under a bar name on the Modules page.",
+    "placeholders": {
+      "side": {
+        "type": "String",
+        "example": "顶部"
+      },
+      "thickness": {
+        "type": "int",
+        "example": "32"
+      },
+      "outputs": {
+        "type": "String",
+        "example": "所有输出"
+      }
+    }
+  },
+  "settingsModulesResetBar": "重置{bar}的模块",
+  "@settingsModulesResetBar": {
+    "description": "Accessible label for resetting one bar's module layout.",
+    "placeholders": {
+      "bar": {
+        "type": "String",
+        "example": "secondary"
+      }
+    }
+  },
+  "settingsModuleActions": "模块操作",
+  "@settingsModuleActions": {
+    "description": "Accessible label for a row's overflow actions button."
+  },
+  "settingsModuleActionsLabel": "{module} 操作",
+  "@settingsModuleActionsLabel": {
+    "description": "Accessible label for one module row's actions button.",
+    "placeholders": {
+      "module": {
+        "type": "String",
+        "example": "时钟"
+      }
+    }
+  },
+  "settingsModuleMoveToZone": "移至{zone}",
+  "@settingsModuleMoveToZone": {
+    "description": "Action moving an enabled module to another lane.",
+    "placeholders": {
+      "zone": {
+        "type": "String",
+        "example": "居中"
+      }
+    }
+  },
+  "settingsModuleAddToZone": "添加到{zone}",
+  "@settingsModuleAddToZone": {
+    "description": "Action enabling an available module in a lane.",
+    "placeholders": {
+      "zone": {
+        "type": "String",
+        "example": "起始"
+      }
+    }
+  },
+  "settingsModuleGroupWith": "与 {module} 分组",
+  "@settingsModuleGroupWith": {
+    "description": "Action grouping one module with another module on the same bar.",
+    "placeholders": {
+      "module": {
+        "type": "String",
+        "example": "CPU"
+      }
+    }
+  },
+  "settingsModuleLaneHint": "将模块拖放到{zone}区域",
+  "@settingsModuleLaneHint": {
+    "description": "Accessible hint on a placement lane drop target.",
+    "placeholders": {
+      "zone": {
+        "type": "String",
+        "example": "起始"
+      }
+    }
   }
 }

@@ -943,4 +943,45 @@ class AppLocalizationsZh extends AppLocalizations {
   String settingsModuleGroupRemove(String name) {
     return '将 $name 移出分组';
   }
+
+  @override
+  String get settingsModulesAvailable => '可用模块';
+
+  @override
+  String settingsModulesBarSummary(String side, int thickness, String outputs) {
+    return '$side · $thickness px · $outputs';
+  }
+
+  @override
+  String settingsModulesResetBar(String bar) {
+    return '重置$bar的模块';
+  }
+
+  @override
+  String get settingsModuleActions => '模块操作';
+
+  @override
+  String settingsModuleActionsLabel(String module) {
+    return '$module 操作';
+  }
+
+  @override
+  String settingsModuleMoveToZone(String zone) {
+    return '移至$zone';
+  }
+
+  @override
+  String settingsModuleAddToZone(String zone) {
+    return '添加到$zone';
+  }
+
+  @override
+  String settingsModuleGroupWith(String module) {
+    return '与 $module 分组';
+  }
+
+  @override
+  String settingsModuleLaneHint(String zone) {
+    return '将模块拖放到$zone区域';
+  }
 }

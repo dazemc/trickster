@@ -964,4 +964,45 @@ class AppLocalizationsEn extends AppLocalizations {
   String settingsModuleGroupRemove(String name) {
     return 'Remove $name from its group';
   }
+
+  @override
+  String get settingsModulesAvailable => 'Available modules';
+
+  @override
+  String settingsModulesBarSummary(String side, int thickness, String outputs) {
+    return '$side · $thickness px · $outputs';
+  }
+
+  @override
+  String settingsModulesResetBar(String bar) {
+    return 'Reset $bar modules';
+  }
+
+  @override
+  String get settingsModuleActions => 'Module actions';
+
+  @override
+  String settingsModuleActionsLabel(String module) {
+    return '$module actions';
+  }
+
+  @override
+  String settingsModuleMoveToZone(String zone) {
+    return 'Move to $zone';
+  }
+
+  @override
+  String settingsModuleAddToZone(String zone) {
+    return 'Add to $zone';
+  }
+
+  @override
+  String settingsModuleGroupWith(String module) {
+    return 'Group with $module';
+  }
+
+  @override
+  String settingsModuleLaneHint(String zone) {
+    return 'Drop modules in the $zone zone';
+  }
 }

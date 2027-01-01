@@ -1437,5 +1437,91 @@
         "example": "Clock"
       }
     }
+  },
+  "settingsModulesAvailable": "Available modules",
+  "@settingsModulesAvailable": {
+    "description": "Heading for modules not enabled on one bar, available to drag in."
+  },
+  "settingsModulesBarSummary": "{side} · {thickness} px · {outputs}",
+  "@settingsModulesBarSummary": {
+    "description": "Read-only summary under a bar name on the Modules page.",
+    "placeholders": {
+      "side": {
+        "type": "String",
+        "example": "Top"
+      },
+      "thickness": {
+        "type": "int",
+        "example": "32"
+      },
+      "outputs": {
+        "type": "String",
+        "example": "All outputs"
+      }
+    }
+  },
+  "settingsModulesResetBar": "Reset {bar} modules",
+  "@settingsModulesResetBar": {
+    "description": "Accessible label for resetting one bar's module layout.",
+    "placeholders": {
+      "bar": {
+        "type": "String",
+        "example": "secondary"
+      }
+    }
+  },
+  "settingsModuleActions": "Module actions",
+  "@settingsModuleActions": {
+    "description": "Accessible label for a row's overflow actions button."
+  },
+  "settingsModuleActionsLabel": "{module} actions",
+  "@settingsModuleActionsLabel": {
+    "description": "Accessible label for one module row's actions button.",
+    "placeholders": {
+      "module": {
+        "type": "String",
+        "example": "Clock"
+      }
+    }
+  },
+  "settingsModuleMoveToZone": "Move to {zone}",
+  "@settingsModuleMoveToZone": {
+    "description": "Action moving an enabled module to another lane.",
+    "placeholders": {
+      "zone": {
+        "type": "String",
+        "example": "Center"
+      }
+    }
+  },
+  "settingsModuleAddToZone": "Add to {zone}",
+  "@settingsModuleAddToZone": {
+    "description": "Action enabling an available module in a lane.",
+    "placeholders": {
+      "zone": {
+        "type": "String",
+        "example": "Leading"
+      }
+    }
+  },
+  "settingsModuleGroupWith": "Group with {module}",
+  "@settingsModuleGroupWith": {
+    "description": "Action grouping one module with another module on the same bar.",
+    "placeholders": {
+      "module": {
+        "type": "String",
+        "example": "CPU"
+      }
+    }
+  },
+  "settingsModuleLaneHint": "Drop modules in the {zone} zone",
+  "@settingsModuleLaneHint": {
+    "description": "Accessible hint on a placement lane drop target.",
+    "placeholders": {
+      "zone": {
+        "type": "String",
+        "example": "Leading"
+      }
+    }
   }
 }

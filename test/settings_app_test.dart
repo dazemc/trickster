@@ -167,50 +167,55 @@ Future<void> _pump(
 Future<void> _dragModuleTo(
   WidgetTester tester,
   String module,
-  Finder target,
-) async {
-  final handle = find.byKey(ValueKey<String>('module-drag-$module'));
+  Finder target, {
+  Alignment alignment = Alignment.center,
+}) async {
+  final handle = find.byKey(ValueKey<String>('module-drag-$module@default'));
   await tester.ensureVisible(handle);
   await tester.pumpAndSettle();
   final start = tester.getCenter(handle);
-  final initial = tester.getRect(target);
   final gesture = await tester.startGesture(start);
   await tester.pump(const Duration(milliseconds: 120));
   // Cross the drag slop first so the recognizer claims the pointer.
-  final slop = Offset(0, initial.center.dy >= start.dy ? 24 : -24);
-  await gesture.moveBy(slop);
+  await gesture.moveBy(const Offset(0, 24));
   await tester.pump(const Duration(milliseconds: 60));
 
   // Let the product's edge auto-scroll bring an off-screen target into the
   // viewport, exactly as a real pointer drag does.
-  for (var step = 0; step < 40; step++) {
-    final viewport = tester.getRect(find.byType(SingleChildScrollView));
+  for (var step = 0; step < 80; step++) {
+    final viewport = tester.getRect(find.byType(SingleChildScrollView).first);
     final rect = tester.getRect(target);
-    if (rect.bottom > viewport.top + 8 && rect.top < viewport.bottom - 8) {
+    final point = alignment.alongSize(rect.size) + rect.topLeft;
+    if (point.dy > viewport.top + 32 && point.dy < viewport.bottom - 32) {
       break;
     }
-    final edge = rect.center.dy < viewport.center.dy
+    final edge = point.dy < viewport.center.dy
         ? viewport.top + 12
         : viewport.bottom - 12;
     await gesture.moveTo(Offset(viewport.center.dx, edge));
-    await tester.pump(const Duration(milliseconds: 80));
+    await tester.pump(const Duration(milliseconds: 60));
   }
 
-  final viewport = tester.getRect(find.byType(SingleChildScrollView));
+  final viewport = tester.getRect(find.byType(SingleChildScrollView).first);
   final rect = tester.getRect(target);
+  final point = alignment.alongSize(rect.size) + rect.topLeft;
   final end = Offset(
-    rect.center.dx.clamp(viewport.left + 8, viewport.right - 8),
-    rect.center.dy.clamp(viewport.top + 8, viewport.bottom - 8),
+    point.dx.clamp(viewport.left + 8, viewport.right - 8),
+    point.dy.clamp(viewport.top + 8, viewport.bottom - 8),
   );
   await gesture.moveTo(end);
   await tester.pump(const Duration(milliseconds: 60));
   // Auto-scroll may have kept moving the page while the pointer rested at an
-  // edge; aim once more at the target's settled center, now away from the
-  // edge, so the release lands on the intended target.
+  // edge; aim once more at the target's settled point, now away from the edge.
   final settledRect = tester.getRect(target);
+  final settledPoint =
+      alignment.alongSize(settledRect.size) + settledRect.topLeft;
+  final settledViewport = tester.getRect(
+    find.byType(SingleChildScrollView).first,
+  );
   final settled = Offset(
-    settledRect.center.dx.clamp(viewport.left + 8, viewport.right - 8),
-    settledRect.center.dy.clamp(viewport.top + 8, viewport.bottom - 8),
+    settledPoint.dx.clamp(settledViewport.left + 8, settledViewport.right - 8),
+    settledPoint.dy.clamp(settledViewport.top + 8, settledViewport.bottom - 8),
   );
   if ((settled - end).distance > 1) {
     await gesture.moveTo(settled);
@@ -222,47 +227,18 @@ Future<void> _dragModuleTo(
   await tester.pump();
 }
 
-/// Drags [module] to just below [target]'s bottom edge, the append gesture.
-Future<void> _dragModuleBelow(
+Future<void> _dragModuleToLane(
   WidgetTester tester,
   String module,
-  Finder target,
-) async {
-  final handle = find.byKey(ValueKey<String>('module-drag-$module'));
-  await tester.ensureVisible(handle);
-  await tester.pumpAndSettle();
-  final start = tester.getCenter(handle);
-  final gesture = await tester.startGesture(start);
-  await tester.pump(const Duration(milliseconds: 120));
-  const slop = Offset(0, 24);
-  await gesture.moveBy(slop);
-  await tester.pump(const Duration(milliseconds: 60));
-
-  for (var step = 0; step < 40; step++) {
-    final viewport = tester.getRect(find.byType(SingleChildScrollView));
-    final rect = tester.getRect(target);
-    if (rect.bottom > viewport.top + 8 && rect.top < viewport.bottom - 8) {
-      break;
-    }
-    final edge = rect.center.dy < viewport.center.dy
-        ? viewport.top + 12
-        : viewport.bottom - 12;
-    await gesture.moveTo(Offset(viewport.center.dx, edge));
-    await tester.pump(const Duration(milliseconds: 80));
-  }
-
-  final viewport = tester.getRect(find.byType(SingleChildScrollView));
-  final rect = tester.getRect(target);
-  final end = Offset(
-    rect.center.dx.clamp(viewport.left + 8, viewport.right - 8),
-    (rect.bottom + 12).clamp(viewport.top + 8, viewport.bottom - 8),
+  String laneKey, {
+  Alignment alignment = Alignment.topCenter,
+}) {
+  return _dragModuleTo(
+    tester,
+    module,
+    find.byKey(ValueKey<String>(laneKey)),
+    alignment: alignment,
   );
-  await gesture.moveTo(end);
-  await tester.pump(const Duration(milliseconds: 60));
-  await gesture.up();
-  await tester.pumpAndSettle();
-  await tester.pump(const Duration(milliseconds: 400));
-  await tester.pump();
 }
 
 /// The modules page's own vertical scroll view.
@@ -309,7 +285,7 @@ Future<void> _closeOptions(WidgetTester tester) async {
 
 Future<void> _openOptions(WidgetTester tester, String module) async {
   await _closeOptions(tester);
-  final gear = find.byKey(ValueKey<String>('module-options-$module'));
+  final gear = find.byKey(ValueKey<String>('module-options-$module@default'));
   await tester.scrollUntilVisible(gear, 160, scrollable: _pageScrollable());
   await tester.pumpAndSettle();
   await tester.tap(gear);
@@ -448,24 +424,36 @@ void main() {
     addTearDown(modules.close);
 
     final zone = bloc.settings.zoneFor('clock');
-    modules.add(ModulesDragStarted(module: 'clock', zone: zone));
+    modules.add(
+      ModulesDragStarted(module: 'clock', fromBarId: 'default', zone: zone),
+    );
     await modules.stream.firstWhere((state) => state.dragging == 'clock');
-    final index = modules.state.previewIndex;
+    modules.add(
+      ModulesDragPreviewed(
+        barId: 'default',
+        zone: zone,
+        before: null,
+        position: const Offset(10, 20),
+      ),
+    );
+    await modules.stream.firstWhere((state) => state.previewZone == zone);
     var emits = 0;
     final subscription = modules.stream.listen((_) => emits += 1);
 
     modules
       ..add(
         ModulesDragPreviewed(
+          barId: 'default',
           zone: zone,
-          index: index,
+          before: null,
           position: const Offset(10, 20),
         ),
       )
       ..add(
         ModulesDragPreviewed(
+          barId: 'default',
           zone: zone,
-          index: index,
+          before: null,
           position: const Offset(30, 40),
         ),
       );
@@ -474,12 +462,13 @@ void main() {
     expect(modules.lastPointer, const Offset(30, 40));
 
     final changed = modules.stream.firstWhere(
-      (state) => state.previewIndex != index,
+      (state) => state.previewBefore != null,
     );
     modules.add(
       ModulesDragPreviewed(
+        barId: 'default',
         zone: zone,
-        index: index + 1,
+        before: 'battery',
         position: const Offset(50, 60),
       ),
     );
@@ -593,7 +582,9 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
-    final gear = find.byKey(const ValueKey<String>('module-options-clock'));
+    final gear = find.byKey(
+      const ValueKey<String>('module-options-clock@default'),
+    );
     await tester.scrollUntilVisible(gear, 160, scrollable: _pageScrollable());
     await tester.pumpAndSettle();
     await tester.tap(gear);
@@ -690,15 +681,17 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.byKey(const ValueKey<String>('module-toggle-gpu')),
+      find.byKey(const ValueKey<String>('module-toggle-gpu@default')),
       findsOneWidget,
     );
 
     await tester.ensureVisible(
-      find.byKey(const ValueKey<String>('module-toggle-gpu')),
+      find.byKey(const ValueKey<String>('module-toggle-gpu@default')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey<String>('module-toggle-gpu')));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('module-toggle-gpu@default')),
+    );
     await tester.pump();
     expect(bloc.settings.modules, isNot(contains('gpu')));
 
@@ -710,10 +703,11 @@ void main() {
     );
 
     final before = List<String>.of(bloc.settings.modules);
-    await _dragModuleTo(
+    await _dragModuleToLane(
       tester,
       'clock',
-      find.byKey(const ValueKey<String>('module-battery')),
+      'module-lane-trailing@default',
+      alignment: Alignment.topCenter,
     );
     expect(
       bloc.settings.modules.indexOf('clock'),
@@ -725,10 +719,11 @@ void main() {
     final decoded = BarSettings.decode(file.readAsStringSync());
     expect(decoded.modules.indexOf('clock'), lessThan(before.indexOf('clock')));
 
-    await _dragModuleTo(
+    await _dragModuleToLane(
       tester,
       'clock',
-      find.byKey(const ValueKey<String>('module-apps')),
+      'module-lane-leading@default',
+      alignment: Alignment.topCenter,
     );
     expect(bloc.settings.zoneFor('clock'), ModuleZone.leading);
 
@@ -766,16 +761,19 @@ void main() {
       }
       for (final module in BarSettings.knownModules) {
         await tester.scrollUntilVisible(
-          find.byKey(ValueKey<String>('module-$module')),
+          find.byKey(ValueKey<String>('module-row-$module@default')),
           120,
           scrollable: _pageScrollable(),
         );
         await tester.pump();
-        expect(find.byKey(ValueKey<String>('module-$module')), findsOneWidget);
+        expect(
+          find.byKey(ValueKey<String>('module-row-$module@default')),
+          findsOneWidget,
+        );
         _expectNoException(tester);
       }
       await tester.scrollUntilVisible(
-        find.byKey(const ValueKey<String>('module-zone-disabled')),
+        find.byKey(const ValueKey<String>('module-available@default')),
         120,
         scrollable: _pageScrollable(),
       );
@@ -794,13 +792,15 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
-    final gear = find.byKey(const ValueKey<String>('module-options-opencode'));
+    final gear = find.byKey(
+      const ValueKey<String>('module-options-opencode@default'),
+    );
     await tester.scrollUntilVisible(gear, 160, scrollable: _pageScrollable());
     await tester.pumpAndSettle();
     final pageWidth = tester.getSize(find.byType(ModulesPage)).width;
     final scrollBefore = _pageScroll(tester).position.pixels;
     final rowBefore = tester.getTopLeft(
-      find.byKey(const ValueKey<String>('module-clock')),
+      find.byKey(const ValueKey<String>('module-row-clock@default')),
     );
     await tester.tap(gear);
     await tester.pumpAndSettle();
@@ -810,7 +810,9 @@ void main() {
     expect(tester.getSize(find.byType(ModulesPage)).width, pageWidth);
     expect(_pageScroll(tester).position.pixels, scrollBefore);
     expect(
-      tester.getTopLeft(find.byKey(const ValueKey<String>('module-clock'))),
+      tester.getTopLeft(
+        find.byKey(const ValueKey<String>('module-row-clock@default')),
+      ),
       rowBefore,
     );
     final rect = tester.getRect(_optionsInspector());
@@ -839,12 +841,14 @@ void main() {
 
       final pageWidth = tester.getSize(find.byType(ModulesPage)).width;
       final module = textScale == 2 ? 'cpu' : 'clock';
-      final gear = find.byKey(ValueKey<String>('module-options-$module'));
+      final gear = find.byKey(
+        ValueKey<String>('module-options-$module@default'),
+      );
       await tester.scrollUntilVisible(gear, 160, scrollable: _pageScrollable());
       await tester.pumpAndSettle();
       final scrollBefore = _pageScroll(tester).position.pixels;
       final rowBefore = tester.getTopLeft(
-        find.byKey(ValueKey<String>('module-$module')),
+        find.byKey(ValueKey<String>('module-row-$module@default')),
       );
       final gearBefore = tester.getTopLeft(gear);
       await tester.tap(gear);
@@ -855,7 +859,9 @@ void main() {
       expect(tester.getSize(find.byType(ModulesPage)).width, pageWidth);
       expect(_pageScroll(tester).position.pixels, scrollBefore);
       expect(
-        tester.getTopLeft(find.byKey(ValueKey<String>('module-$module'))),
+        tester.getTopLeft(
+          find.byKey(ValueKey<String>('module-row-$module@default')),
+        ),
         rowBefore,
       );
       expect(tester.getTopLeft(gear), gearBefore);
@@ -931,7 +937,9 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
-    final gear = find.byKey(const ValueKey<String>('module-options-clock'));
+    final gear = find.byKey(
+      const ValueKey<String>('module-options-clock@default'),
+    );
     final action = tester.widget<FocusableActionDetector>(
       find.descendant(of: gear, matching: find.byType(FocusableActionDetector)),
     );
@@ -1005,7 +1013,9 @@ void main() {
 
     final modules = _modulesOf(tester);
     final orderBefore = List<String>.of(bloc.settings.modules);
-    final handle = find.byKey(const ValueKey<String>('module-drag-clock'));
+    final handle = find.byKey(
+      const ValueKey<String>('module-drag-clock@default'),
+    );
     final start = tester.getCenter(handle);
     final inspectorLeft = tester.getRect(_optionsInspector()).left;
     expect(start.dx, lessThan(inspectorLeft));
@@ -1073,7 +1083,9 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
-    final toggle = find.byKey(const ValueKey<String>('module-toggle-network'));
+    final toggle = find.byKey(
+      const ValueKey<String>('module-toggle-network@default'),
+    );
     await tester.scrollUntilVisible(toggle, 160, scrollable: _pageScrollable());
     await tester.pumpAndSettle();
     await tester.tap(toggle);
@@ -1102,7 +1114,7 @@ void main() {
     );
     expect(_modulesOf(tester).state.optionsModule, 'network');
     expect(
-      find.byKey(const ValueKey<String>('module-zone-disabled')),
+      find.byKey(const ValueKey<String>('module-available@default')),
       findsOneWidget,
     );
     _expectNoException(tester);
@@ -1115,8 +1127,14 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey<String>('module-apps')), findsOneWidget);
-    expect(find.byKey(const ValueKey<String>('module-tray')), findsNothing);
+    expect(
+      find.byKey(const ValueKey<String>('module-row-apps@default')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('module-row-tray@default')),
+      findsNothing,
+    );
     expect(find.text('System tray'), findsNothing);
 
     final l10n = AppLocalizationsEn();
@@ -1127,11 +1145,13 @@ void main() {
         reason: 'missing label for $module',
       );
       expect(
-        find.byKey(ValueKey<String>('module-toggle-$module')),
+        find.byKey(ValueKey<String>('module-toggle-$module@default')),
         findsOneWidget,
         reason: 'missing toggle for $module',
       );
-      final gear = find.byKey(ValueKey<String>('module-options-$module'));
+      final gear = find.byKey(
+        ValueKey<String>('module-options-$module@default'),
+      );
       if (moduleHasOptions(module)) {
         expect(gear, findsOneWidget, reason: 'missing gear for $module');
       } else {
@@ -1144,7 +1164,9 @@ void main() {
       var previous = double.negativeInfinity;
       for (final module in entry.value) {
         final y = tester
-            .getTopLeft(find.byKey(ValueKey<String>('module-$module')))
+            .getTopLeft(
+              find.byKey(ValueKey<String>('module-row-$module@default')),
+            )
             .dy;
         expect(y, greaterThan(previous), reason: '${entry.key.wire} order');
         previous = y;
@@ -1162,7 +1184,9 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
-    final gear = find.byKey(const ValueKey<String>('module-options-network'));
+    final gear = find.byKey(
+      const ValueKey<String>('module-options-network@default'),
+    );
     await tester.scrollUntilVisible(gear, 160, scrollable: _pageScrollable());
     await tester.pumpAndSettle();
     await tester.tap(gear);
@@ -1170,7 +1194,9 @@ void main() {
     expect(find.byType(ModuleOptionsPanel), findsOneWidget);
 
     await _closeOptions(tester);
-    final toggle = find.byKey(const ValueKey<String>('module-toggle-network'));
+    final toggle = find.byKey(
+      const ValueKey<String>('module-toggle-network@default'),
+    );
     await tester.ensureVisible(toggle);
     await tester.pumpAndSettle();
     await tester.tap(toggle);
@@ -1180,7 +1206,7 @@ void main() {
     expect(find.byType(ModuleOptionsPanel), findsNothing);
 
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey<String>('module-zone-disabled')),
+      find.byKey(const ValueKey<String>('module-available@default')),
       160,
       scrollable: _pageScrollable(),
     );
@@ -1198,7 +1224,9 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
-    final gear = find.byKey(const ValueKey<String>('module-options-network'));
+    final gear = find.byKey(
+      const ValueKey<String>('module-options-network@default'),
+    );
     final gearAction = tester.widget<FocusableActionDetector>(
       find.descendant(of: gear, matching: find.byType(FocusableActionDetector)),
     );
@@ -1214,7 +1242,9 @@ void main() {
     expect(find.byType(ModuleOptionsPanel), findsNothing);
     expect(gearAction.focusNode!.hasFocus, isTrue);
 
-    final toggle = find.byKey(const ValueKey<String>('module-toggle-network'));
+    final toggle = find.byKey(
+      const ValueKey<String>('module-toggle-network@default'),
+    );
     final toggleAction = tester.widget<FocusableActionDetector>(
       find.descendant(
         of: toggle,
@@ -1244,7 +1274,9 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
-    final gear = find.byKey(const ValueKey<String>('module-options-clock'));
+    final gear = find.byKey(
+      const ValueKey<String>('module-options-clock@default'),
+    );
     await tester.scrollUntilVisible(gear, 160, scrollable: _pageScrollable());
     await tester.pumpAndSettle();
     await tester.tap(gear);
@@ -1261,7 +1293,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ModuleOptionsPanel), findsNothing);
     expect(
-      find.byKey(const ValueKey<String>('module-unavailable-clock')),
+      find.byKey(const ValueKey<String>('module-unavailable-clock@default')),
       findsOneWidget,
     );
   });
@@ -1273,7 +1305,9 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
-    final handle = find.byKey(const ValueKey<String>('module-drag-clock'));
+    final handle = find.byKey(
+      const ValueKey<String>('module-drag-clock@default'),
+    );
     await tester.scrollUntilVisible(handle, 120, scrollable: _pageScrollable());
     await tester.pumpAndSettle();
     await tester.tap(handle);
@@ -1309,7 +1343,9 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
-    final handle = find.byKey(const ValueKey<String>('module-drag-clock'));
+    final handle = find.byKey(
+      const ValueKey<String>('module-drag-clock@default'),
+    );
     await tester.scrollUntilVisible(handle, 160, scrollable: _pageScrollable());
     await tester.pumpAndSettle();
     final scroll = _pageScroll(tester);
@@ -1326,12 +1362,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(scroll.position.pixels, lessThan(before));
-    final apps = find.byKey(const ValueKey<String>('module-apps'));
-    final appsCenter = tester.getCenter(apps);
-    expect(appsCenter.dy, inInclusiveRange(0, 600));
-    expect(appsCenter.dx, inInclusiveRange(0, 900));
+    final leading = find.byKey(
+      const ValueKey<String>('module-lane-leading@default'),
+    );
+    final leadingRect = tester.getRect(leading);
+    expect(leadingRect.center.dx, inInclusiveRange(0, 900));
+    expect(leadingRect.top, lessThan(600));
 
-    await gesture.moveTo(appsCenter);
+    final dropPoint = Offset(
+      leadingRect.center.dx,
+      (leadingRect.top + 6).clamp(8.0, 592.0),
+    );
+    await gesture.moveTo(dropPoint);
     await tester.pump(const Duration(milliseconds: 60));
     await gesture.up();
     await tester.pumpAndSettle();
@@ -1380,7 +1422,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey<String>('module-zone-unavailable')),
+      find.byKey(const ValueKey<String>('module-zone-unavailable@default')),
       160,
       scrollable: _pageScrollable(),
     );
@@ -1391,7 +1433,9 @@ void main() {
     expect(find.text('Configured disk path is unavailable'), findsOneWidget);
     expect(find.text('No network interface detected'), findsOneWidget);
 
-    final gear = find.byKey(const ValueKey<String>('module-options-ram'));
+    final gear = find.byKey(
+      const ValueKey<String>('module-options-ram@default'),
+    );
     await tester.scrollUntilVisible(gear, 160, scrollable: _pageScrollable());
     await tester.pumpAndSettle();
     await tester.tap(gear);
@@ -2006,7 +2050,7 @@ void main() {
     expect(failed.outputs, const OutputsConfig());
   });
 
-  testWidgets('drag preview follows the hovered half of the row', (
+  testWidgets('drag previews lane drops and clears over a grouping row', (
     tester,
   ) async {
     final bloc = await _bloc(file);
@@ -2015,7 +2059,9 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Modules'));
     await tester.pump();
 
-    final handle = find.byKey(const ValueKey<String>('module-drag-gpu'));
+    final handle = find.byKey(
+      const ValueKey<String>('module-drag-media@default'),
+    );
     await tester.ensureVisible(handle);
     await tester.pumpAndSettle();
     final gesture = await tester.startGesture(tester.getCenter(handle));
@@ -2023,27 +2069,19 @@ void main() {
     await gesture.moveBy(const Offset(0, 24));
     await tester.pump(const Duration(milliseconds: 60));
 
-    final battery = find.byKey(const ValueKey<String>('module-battery'));
     final preview = find.byKey(const ValueKey<String>('module-drop-preview'));
-
-    // The lower half lands the gap below the hovered row.
-    var batteryRect = tester.getRect(battery);
-    await gesture.moveTo(
-      batteryRect.center + Offset(0, batteryRect.height * 0.28),
+    final lane = find.byKey(
+      const ValueKey<String>('module-lane-trailing@default'),
     );
+    final laneRect = tester.getRect(lane);
+    await gesture.moveTo(Offset(laneRect.center.dx, laneRect.bottom - 6));
     await tester.pump(const Duration(milliseconds: 60));
     expect(preview, findsOneWidget);
-    batteryRect = tester.getRect(battery);
-    expect(tester.getCenter(preview).dy, greaterThan(batteryRect.center.dy));
 
-    // The upper half lands it above.
-    batteryRect = tester.getRect(battery);
-    await gesture.moveTo(
-      batteryRect.center - Offset(0, batteryRect.height * 0.28),
-    );
+    final cpu = find.byKey(const ValueKey<String>('module-row-cpu@default'));
+    await gesture.moveTo(tester.getCenter(cpu));
     await tester.pump(const Duration(milliseconds: 60));
-    batteryRect = tester.getRect(battery);
-    expect(tester.getCenter(preview).dy, lessThan(batteryRect.center.dy));
+    expect(preview, findsNothing);
 
     await gesture.up();
     await tester.pumpAndSettle();
@@ -2058,7 +2096,9 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Modules'));
     await tester.pump();
 
-    final handle = find.byKey(const ValueKey<String>('module-drag-clock'));
+    final handle = find.byKey(
+      const ValueKey<String>('module-drag-clock@default'),
+    );
     await tester.ensureVisible(handle);
     await tester.pumpAndSettle();
     final gesture = await tester.startGesture(tester.getCenter(handle));
@@ -2074,38 +2114,45 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('mouse drag from the row body reorders', (tester) async {
+  testWidgets('mouse drag from the row body moves across zones', (
+    tester,
+  ) async {
     final bloc = await _bloc(file);
     addTearDown(bloc.close);
     await _pump(tester, bloc);
     await tester.tap(find.bySemanticsLabel('Modules'));
     await tester.pump();
 
-    final before = List<String>.of(bloc.settings.modules);
-    final row = find.byKey(const ValueKey<String>('module-clock'));
+    final row = find.byKey(const ValueKey<String>('module-row-clock@default'));
     await tester.ensureVisible(row);
     await tester.pumpAndSettle();
-    final start = tester.getCenter(row);
-    final target = tester.getCenter(
-      find.byKey(const ValueKey<String>('module-battery')),
-    );
     final gesture = await tester.startGesture(
-      start,
+      tester.getCenter(row),
       kind: PointerDeviceKind.mouse,
     );
     await tester.pump(const Duration(milliseconds: 120));
     await gesture.moveBy(const Offset(0, -24));
     await tester.pump(const Duration(milliseconds: 60));
-    await gesture.moveTo(target);
+    final lane = find.byKey(
+      const ValueKey<String>('module-lane-leading@default'),
+    );
+    for (var step = 0; step < 80; step++) {
+      final viewport = tester.getRect(find.byType(SingleChildScrollView).first);
+      final rect = tester.getRect(lane);
+      if (rect.top > viewport.top + 16) {
+        break;
+      }
+      await gesture.moveTo(Offset(viewport.center.dx, viewport.top + 12));
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    final laneRect = tester.getRect(lane);
+    await gesture.moveTo(Offset(laneRect.center.dx, laneRect.top + 8));
     await tester.pump(const Duration(milliseconds: 60));
     await gesture.up();
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
-    expect(
-      bloc.settings.modules.indexOf('clock'),
-      lessThan(before.indexOf('clock')),
-    );
+    expect(bloc.settings.zoneFor('clock'), ModuleZone.leading);
   });
 
   testWidgets('dragging previews the landing slot before release', (
@@ -2118,22 +2165,38 @@ void main() {
     await tester.pump();
 
     final before = List<String>.of(bloc.settings.modules);
-    final handle = find.byKey(const ValueKey<String>('module-drag-clock'));
+    final handle = find.byKey(
+      const ValueKey<String>('module-drag-clock@default'),
+    );
     await tester.ensureVisible(handle);
     await tester.pumpAndSettle();
-    final start = tester.getCenter(handle);
-    final gesture = await tester.startGesture(start);
+    final gesture = await tester.startGesture(tester.getCenter(handle));
     await tester.pump(const Duration(milliseconds: 120));
     await gesture.moveBy(const Offset(0, -24));
     await tester.pump(const Duration(milliseconds: 60));
-    await gesture.moveTo(
-      tester.getCenter(find.byKey(const ValueKey<String>('module-battery'))),
+    final lane = find.byKey(
+      const ValueKey<String>('module-lane-leading@default'),
     );
+    for (var step = 0; step < 80; step++) {
+      final viewport = tester.getRect(find.byType(SingleChildScrollView).first);
+      final rect = tester.getRect(lane);
+      if (rect.top > viewport.top + 16) {
+        break;
+      }
+      await gesture.moveTo(Offset(viewport.center.dx, viewport.top + 12));
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    final laneRect = tester.getRect(lane);
+    await gesture.moveTo(Offset(laneRect.center.dx, laneRect.top + 8));
     await tester.pump(const Duration(milliseconds: 60));
 
     // The lifted row leaves its slot and the landing slot previews.
     expect(
-      tester.getSize(find.byKey(const ValueKey<String>('module-clock'))).height,
+      tester
+          .getSize(
+            find.byKey(const ValueKey<String>('module-row-clock@default')),
+          )
+          .height,
       0,
     );
     expect(
@@ -2186,26 +2249,28 @@ void main() {
     await tester.pump();
 
     final unavailable = find.byKey(
-      const ValueKey<String>('module-zone-unavailable'),
+      const ValueKey<String>('module-zone-unavailable@default'),
     );
     expect(unavailable, findsOneWidget);
     final battery = find.byKey(
-      const ValueKey<String>('module-unavailable-battery'),
+      const ValueKey<String>('module-unavailable-battery@default'),
     );
     expect(battery, findsOneWidget);
     expect(find.text('No battery detected'), findsOneWidget);
     expect(
-      find.byKey(const ValueKey<String>('module-unavailable-gpu')),
+      find.byKey(const ValueKey<String>('module-unavailable-gpu@default')),
       findsOneWidget,
     );
     expect(find.text('No GPU usage source detected'), findsOneWidget);
     expect(
-      find.byKey(const ValueKey<String>('module-unavailable-vram')),
+      find.byKey(const ValueKey<String>('module-unavailable-vram@default')),
       findsOneWidget,
     );
     expect(find.text('No dedicated GPU memory detected'), findsOneWidget);
     expect(
-      find.byKey(const ValueKey<String>('module-unavailable-keyboard_layout')),
+      find.byKey(
+        const ValueKey<String>('module-unavailable-keyboard_layout@default'),
+      ),
       findsOneWidget,
     );
     expect(
@@ -2215,8 +2280,12 @@ void main() {
     // An enabled unavailable module is still disableable from its row.
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey<String>('module-zone-unavailable-card')),
-        matching: find.byKey(const ValueKey<String>('module-toggle-battery')),
+        of: find.byKey(
+          const ValueKey<String>('module-zone-unavailable-card@default'),
+        ),
+        matching: find.byKey(
+          const ValueKey<String>('module-toggle-battery@default'),
+        ),
       ),
       findsOneWidget,
     );
@@ -2235,7 +2304,9 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
-    final toggle = find.byKey(const ValueKey<String>('module-toggle-network'));
+    final toggle = find.byKey(
+      const ValueKey<String>('module-toggle-network@default'),
+    );
     await tester.scrollUntilVisible(toggle, 160, scrollable: _pageScrollable());
     await tester.pumpAndSettle();
     await tester.tap(toggle);
@@ -2243,12 +2314,14 @@ void main() {
     expect(bloc.settings.modules, isNot(contains('network')));
 
     final disabled = find.byKey(
-      const ValueKey<String>('module-zone-disabled-drop'),
+      const ValueKey<String>('module-available@default'),
     );
     expect(find.descendant(of: disabled, matching: toggle), findsOneWidget);
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey<String>('module-zone-unavailable-card')),
+        of: find.byKey(
+          const ValueKey<String>('module-zone-unavailable-card@default'),
+        ),
         matching: toggle,
       ),
       findsNothing,
@@ -2263,7 +2336,9 @@ void main() {
     expect(find.descendant(of: disabled, matching: toggle), findsNothing);
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey<String>('module-zone-unavailable-card')),
+        of: find.byKey(
+          const ValueKey<String>('module-zone-unavailable-card@default'),
+        ),
         matching: toggle,
       ),
       findsNothing,
@@ -2294,13 +2369,15 @@ void main() {
       await tester.pumpAndSettle();
 
       final disabled = find.byKey(
-        const ValueKey<String>('module-zone-disabled-drop'),
+        const ValueKey<String>('module-available@default'),
       );
       for (final (module, reason) in [
         ('battery', 'No battery detected'),
         ('brightness', 'No backlight detected'),
       ]) {
-        final toggle = find.byKey(ValueKey<String>('module-toggle-$module'));
+        final toggle = find.byKey(
+          ValueKey<String>('module-toggle-$module@default'),
+        );
         await tester.scrollUntilVisible(
           toggle,
           160,
@@ -2311,7 +2388,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(
-              const ValueKey<String>('module-zone-unavailable-card'),
+              const ValueKey<String>('module-zone-unavailable-card@default'),
             ),
             matching: toggle,
           ),
@@ -2325,7 +2402,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(
-              const ValueKey<String>('module-zone-unavailable-card'),
+              const ValueKey<String>('module-zone-unavailable-card@default'),
             ),
             matching: toggle,
           ),
@@ -2343,7 +2420,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(
-              const ValueKey<String>('module-zone-unavailable-card'),
+              const ValueKey<String>('module-zone-unavailable-card@default'),
             ),
             matching: toggle,
           ),
@@ -2370,7 +2447,9 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
-    final toggle = find.byKey(const ValueKey<String>('module-toggle-network'));
+    final toggle = find.byKey(
+      const ValueKey<String>('module-toggle-network@default'),
+    );
     await tester.scrollUntilVisible(toggle, 160, scrollable: _pageScrollable());
     await tester.pumpAndSettle();
     await tester.tap(toggle);
@@ -2386,12 +2465,14 @@ void main() {
     await tester.pumpAndSettle();
 
     final disabled = find.byKey(
-      const ValueKey<String>('module-zone-disabled-drop'),
+      const ValueKey<String>('module-available@default'),
     );
     expect(find.descendant(of: disabled, matching: toggle), findsOneWidget);
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey<String>('module-zone-unavailable-card')),
+        of: find.byKey(
+          const ValueKey<String>('module-zone-unavailable-card@default'),
+        ),
         matching: toggle,
       ),
       findsNothing,
@@ -2424,9 +2505,11 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
     final unavailableRow = find.byKey(
-      const ValueKey<String>('module-unavailable-disk'),
+      const ValueKey<String>('module-unavailable-disk@default'),
     );
-    final toggle = find.byKey(const ValueKey<String>('module-toggle-disk'));
+    final toggle = find.byKey(
+      const ValueKey<String>('module-toggle-disk@default'),
+    );
     await tester.scrollUntilVisible(
       unavailableRow,
       160,
@@ -2460,7 +2543,7 @@ void main() {
     expect(unavailableRow, findsNothing);
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey<String>('module-zone-disabled-drop')),
+        of: find.byKey(const ValueKey<String>('module-available@default')),
         matching: toggle,
       ),
       findsOneWidget,
@@ -2477,7 +2560,9 @@ void main() {
     expect(unavailableRow, findsNothing);
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey<String>('module-zone-unavailable-card')),
+        of: find.byKey(
+          const ValueKey<String>('module-zone-unavailable-card@default'),
+        ),
         matching: toggle,
       ),
       findsNothing,
@@ -2518,34 +2603,34 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
-        find.byKey(const ValueKey<String>('module-toggle-battery')),
+        find.byKey(const ValueKey<String>('module-toggle-battery@default')),
         160,
         scrollable: _pageScrollable(),
       );
       await tester.pumpAndSettle();
       await tester.tap(
-        find.byKey(const ValueKey<String>('module-toggle-battery')),
+        find.byKey(const ValueKey<String>('module-toggle-battery@default')),
       );
       await tester.pumpAndSettle();
       await tester.tap(
-        find.byKey(const ValueKey<String>('module-toggle-brightness')),
+        find.byKey(const ValueKey<String>('module-toggle-brightness@default')),
       );
       await tester.pumpAndSettle();
       expect(bloc.settings.modules, isNot(contains('battery')));
       expect(bloc.settings.modules, isNot(contains('brightness')));
 
       await tester.scrollUntilVisible(
-        find.byKey(const ValueKey<String>('module-zone-disabled')),
+        find.byKey(const ValueKey<String>('module-available@default')),
         160,
         scrollable: _pageScrollable(),
       );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey<String>('module-battery')),
+        find.byKey(const ValueKey<String>('module-row-battery@default')),
         findsOneWidget,
       );
       expect(
-        find.byKey(const ValueKey<String>('module-brightness')),
+        find.byKey(const ValueKey<String>('module-row-brightness@default')),
         findsOneWidget,
       );
       expect(tester.getSize(find.byType(SettingsHome)), size);
@@ -2566,22 +2651,33 @@ void main() {
 
     expect(bloc.settings.modules, ['clock', 'apps']);
     expect(bloc.settings.zoneFor('apps'), ModuleZone.center);
-    expect(find.byKey(const ValueKey<String>('module-apps')), findsOneWidget);
-    expect(find.byKey(const ValueKey<String>('module-tray')), findsNothing);
     expect(
-      find.byKey(const ValueKey<String>('module-toggle-apps')),
+      find.byKey(const ValueKey<String>('module-row-apps@default')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('module-row-tray@default')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('module-toggle-apps@default')),
       findsOneWidget,
     );
     expect(find.text('System tray'), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey<String>('module-toggle-apps')));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('module-toggle-apps@default')),
+    );
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
 
     final decoded = BarSettings.decode(file.readAsStringSync());
     expect(decoded.modules, ['clock']);
     expect(decoded.includes('tray'), isFalse);
-    expect(find.byKey(const ValueKey<String>('module-apps')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('module-row-apps@default')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('duplicate and unknown modules never multiply rows', (
@@ -2596,66 +2692,92 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey<String>('module-clock')), findsOneWidget);
-    expect(find.byKey(const ValueKey<String>('module-cpu')), findsOneWidget);
-    expect(find.byKey(const ValueKey<String>('module-weather')), findsNothing);
+    expect(
+      find.byKey(const ValueKey<String>('module-row-clock@default')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('module-row-cpu@default')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('module-row-weather@default')),
+      findsNothing,
+    );
     expect(bloc.settings.modules, ['clock', 'weather', 'cpu']);
   });
 
-  testWidgets('modules group by placement zone', (tester) async {
+  testWidgets('lanes group modules by placement zone', (tester) async {
     final bloc = await _bloc(file);
     addTearDown(bloc.close);
     await _pump(tester, bloc);
     await tester.tap(find.bySemanticsLabel('Modules'));
     await tester.pump();
 
-    final leading = find.byKey(const ValueKey<String>('module-zone-leading'));
-    final center = find.byKey(const ValueKey<String>('module-zone-center'));
+    final leading = find.byKey(
+      const ValueKey<String>('module-lane-leading@default'),
+    );
+    final center = find.byKey(
+      const ValueKey<String>('module-lane-center@default'),
+    );
     expect(leading, findsOneWidget);
     expect(center, findsOneWidget);
     expect(
-      find.byKey(const ValueKey<String>('module-zone-trailing')),
+      find.byKey(const ValueKey<String>('module-lane-trailing@default')),
       findsOneWidget,
     );
 
-    final leadingY = tester.getCenter(leading).dy;
-    final centerY = tester.getCenter(center).dy;
     final appsY = tester
-        .getCenter(find.byKey(const ValueKey<String>('module-apps')))
+        .getCenter(
+          find.byKey(const ValueKey<String>('module-row-apps@default')),
+        )
         .dy;
-    expect(appsY, greaterThan(leadingY));
-    expect(appsY, lessThan(centerY));
+    final workspacesY = tester
+        .getCenter(
+          find.byKey(const ValueKey<String>('module-row-workspaces@default')),
+        )
+        .dy;
+    final mediaY = tester
+        .getCenter(
+          find.byKey(const ValueKey<String>('module-row-media@default')),
+        )
+        .dy;
+    expect(appsY, lessThan(workspacesY));
+    expect(workspacesY, lessThan(mediaY));
 
-    // Dragging Apps onto the center segment re-segments it.
-    await _dragModuleTo(
+    // Dragging Apps into the center lane changes its placement.
+    await _dragModuleToLane(
       tester,
       'apps',
-      find.byKey(const ValueKey<String>('module-workspaces')),
+      'module-lane-center@default',
+      alignment: Alignment.topCenter,
     );
-    final movedApps = tester
-        .getCenter(find.byKey(const ValueKey<String>('module-apps')))
-        .dy;
-    final movedCenterY = tester.getCenter(center).dy;
-    expect(movedApps, greaterThan(movedCenterY));
+    expect(bloc.settings.zoneFor('apps'), ModuleZone.center);
 
-    // Turning a module off moves it to the Disabled segment.
+    // Turning a module off moves it to the Available modules pool.
     await tester.ensureVisible(
-      find.byKey(const ValueKey<String>('module-toggle-gpu')),
+      find.byKey(const ValueKey<String>('module-toggle-gpu@default')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey<String>('module-toggle-gpu')));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('module-toggle-gpu@default')),
+    );
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
-    final disabled = find.byKey(const ValueKey<String>('module-zone-disabled'));
-    expect(disabled, findsOneWidget);
-    final disabledY = tester.getCenter(disabled).dy;
-    final gpuY = tester
-        .getCenter(find.byKey(const ValueKey<String>('module-gpu')))
-        .dy;
-    expect(gpuY, greaterThan(disabledY));
+    final available = find.byKey(
+      const ValueKey<String>('module-available@default'),
+    );
+    expect(available, findsOneWidget);
+    expect(
+      find.descendant(
+        of: available,
+        matching: find.byKey(const ValueKey<String>('module-row-gpu@default')),
+      ),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('dropping below the last row appends', (tester) async {
+  testWidgets('dropping at the lane bottom appends', (tester) async {
     file.writeAsStringSync(
       '{"revision": 1, "modules": ["workspaces", "cpu", "battery"]}',
     );
@@ -2668,10 +2790,11 @@ void main() {
     // The empty leading zone carries the hint; populated zones do not.
     expect(find.text('Drop a module here'), findsWidgets);
 
-    await _dragModuleBelow(
+    await _dragModuleToLane(
       tester,
       'workspaces',
-      find.byKey(const ValueKey<String>('module-battery')),
+      'module-lane-trailing@default',
+      alignment: const Alignment(0, 0.99),
     );
     expect(bloc.settings.zoneFor('workspaces'), ModuleZone.trailing);
     expect(bloc.settings.modules.last, 'workspaces');
@@ -2697,12 +2820,13 @@ void main() {
     await tester.pump();
 
     // Battery is hidden in the unavailable segment; cpu is the first visible
-    // trailing row. Dropping below the last visible row must append after
-    // gpu, not land one row early because battery still sits in the document.
-    await _dragModuleBelow(
+    // trailing row. Dropping at the lane bottom must append after gpu, not
+    // land one row early because battery still sits in the document.
+    await _dragModuleToLane(
       tester,
       'cpu',
-      find.byKey(const ValueKey<String>('module-gpu')),
+      'module-lane-trailing@default',
+      alignment: const Alignment(0, 0.99),
     );
     expect(
       bloc.settings.modules.indexOf('cpu'),
@@ -2710,7 +2834,9 @@ void main() {
     );
   });
 
-  testWidgets('a disabled module drags to the end of trailing', (tester) async {
+  testWidgets('an available module drags to the end of trailing', (
+    tester,
+  ) async {
     file.writeAsStringSync(
       '{"revision": 1, "modules": ["workspaces", "cpu", "battery"]}',
     );
@@ -2721,10 +2847,11 @@ void main() {
     await tester.pump();
     expect(bloc.settings.modules, isNot(contains('gpu')));
 
-    await _dragModuleBelow(
+    await _dragModuleToLane(
       tester,
       'gpu',
-      find.byKey(const ValueKey<String>('module-battery')),
+      'module-lane-trailing@default',
+      alignment: const Alignment(0, 0.99),
     );
     expect(bloc.settings.modules, contains('gpu'));
     expect(bloc.settings.modules.last, 'gpu');
@@ -2740,10 +2867,11 @@ void main() {
 
     // Trailing holds media, cpu, gpu, battery, clock, opencode; media goes
     // last.
-    await _dragModuleBelow(
+    await _dragModuleToLane(
       tester,
       'media',
-      find.byKey(const ValueKey<String>('module-opencode')),
+      'module-lane-trailing@default',
+      alignment: const Alignment(0, 0.99),
     );
     expect(bloc.settings.zoneFor('media'), ModuleZone.trailing);
     expect(bloc.settings.modules.last, 'media');
@@ -2763,7 +2891,7 @@ void main() {
 
     // Present with the hint while everything is enabled.
     expect(
-      find.byKey(const ValueKey<String>('module-zone-disabled')),
+      find.byKey(const ValueKey<String>('module-available@default')),
       findsOneWidget,
     );
     expect(find.text('Drop a module here'), findsWidgets);
@@ -2772,11 +2900,11 @@ void main() {
     await _dragModuleTo(
       tester,
       'battery',
-      find.byKey(const ValueKey<String>('module-zone-disabled-drop')),
+      find.byKey(const ValueKey<String>('module-available@default')),
     );
     expect(bloc.settings.modules, isNot(contains('battery')));
     expect(
-      find.byKey(const ValueKey<String>('module-battery')),
+      find.byKey(const ValueKey<String>('module-row-battery@default')),
       findsOneWidget,
     );
   });
@@ -2796,7 +2924,7 @@ void main() {
     await _dragModuleTo(
       tester,
       'gpu',
-      find.byKey(const ValueKey<String>('module-zone-leading')),
+      find.byKey(const ValueKey<String>('module-lane-leading@default')),
     );
     expect(bloc.settings.modules, contains('gpu'));
     expect(bloc.settings.zoneFor('gpu'), ModuleZone.leading);
@@ -2820,7 +2948,7 @@ void main() {
     await _dragModuleTo(
       tester,
       'gpu',
-      find.byKey(const ValueKey<String>('reset-modules')),
+      find.byKey(const ValueKey<String>('reset-modules@default')),
     );
     expect(bloc.settings.modules, isNot(contains('gpu')));
     expect(bloc.settings.zoneFor('gpu'), ModuleZone.trailing);
@@ -2845,7 +2973,7 @@ void main() {
     await _dragModuleTo(
       tester,
       'gpu',
-      find.byKey(const ValueKey<String>('module-zone-leading')),
+      find.byKey(const ValueKey<String>('module-lane-leading@default')),
     );
     expect(bloc.settings.modules, contains('gpu'));
     expect(bloc.settings.zoneFor('gpu'), ModuleZone.leading);
@@ -2920,20 +3048,22 @@ void main() {
       await settle();
     }
 
-    await _dragModuleTo(
+    await _dragModuleToLane(
       tester,
       'clock',
-      find.byKey(const ValueKey<String>('module-battery')),
+      'module-lane-leading@default',
+      alignment: Alignment.topCenter,
     );
-    await _dragModuleTo(
+    await _dragModuleToLane(
       tester,
       'apps',
-      find.byKey(const ValueKey<String>('module-workspaces')),
+      'module-lane-center@default',
+      alignment: Alignment.topCenter,
     );
     expect(bloc.settings.modules, isNot(BarSettings.knownModules));
     expect(bloc.settings.zoneFor('apps'), ModuleZone.center);
 
-    await reset('reset-modules');
+    await reset('reset-modules@default');
     expect(bloc.settings.modules, BarSettings.knownModules);
     expect(bloc.settings.zoneFor('apps'), ModuleZone.leading);
 
@@ -4562,7 +4692,10 @@ void main() {
     transport.release();
     await bloc.stream.firstWhere((state) => !state.busy);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey<String>('module-clock')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('module-row-clock@default')),
+      findsOneWidget,
+    );
 
     // The open inspector paints only the document too.
     await _openOptions(tester, 'clock');

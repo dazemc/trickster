@@ -68,7 +68,9 @@ const AppPin _code = AppPin(
 Future<SettingsAppBloc> _bloc(File file) async {
   final directory = file.parent;
   final bloc = SettingsAppBloc(
-    socket: SocketSettingsTransport(socketPath: '${directory.path}/no-bar.sock'),
+    socket: SocketSettingsTransport(
+      socketPath: '${directory.path}/no-bar.sock',
+    ),
     file: FileSettingsTransport(file, asyncLock: false),
     outputsSocket: SocketOutputsTransport(
       socketPath: '${directory.path}/no-bar.sock',
@@ -260,7 +262,7 @@ void main() {
     addTearDown(bloc.close);
     await _pumpModulesPage(tester, bloc, catalog: () async => _catalog);
 
-    final gear = _key('module-options-apps');
+    final gear = _key('module-options-apps@default');
     await tester.scrollUntilVisible(gear, 160, scrollable: _pageScrollable());
     await tester.pumpAndSettle();
     await tester.tap(gear);
@@ -416,11 +418,7 @@ void main() {
     final l10n = AppLocalizationsEn();
     final bloc = await _bloc(file);
     addTearDown(bloc.close);
-    await _pumpPanel(
-      tester,
-      bloc,
-      catalog: () async => const <DesktopApp>[],
-    );
+    await _pumpPanel(tester, bloc, catalog: () async => const <DesktopApp>[]);
 
     expect(find.text(l10n.settingsAppsNoApplications), findsOneWidget);
     _expectNoException(tester);

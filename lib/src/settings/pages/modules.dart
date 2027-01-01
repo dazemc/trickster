@@ -9,7 +9,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart' show Scrollbar;
 import 'package:trickster/l10n/generated/app_localizations.dart';
+import 'package:trickster/src/bar/metric_icons.dart';
 import 'package:trickster/src/config/settings.dart';
+import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/locale.dart';
 import 'package:trickster/src/settings/availability.dart';
 import 'package:trickster/src/settings/bloc.dart';
@@ -37,6 +39,16 @@ String moduleLabel(AppLocalizations l10n, String module) {
     'clock' => l10n.moduleClock,
     'opencode' => l10n.moduleOpencode,
     _ => module,
+  };
+}
+
+/// The glyph shown before a module's label on the Modules page.
+IconData moduleIcon(String module) {
+  return switch (module) {
+    'workspaces' => LucideIcons.panelsTopLeft,
+    'apps' => LucideIcons.appWindow,
+    'clock' => LucideIcons.clock,
+    _ => metricModuleIcon(module),
   };
 }
 
@@ -80,9 +92,39 @@ String _zoneLabel(AppLocalizations l10n, ModuleZone zone) {
   };
 }
 
-/// Modules page: every module the bar knows, grouped by placement zone and
-/// ordered as the strip renders it. Dragging a row lifts it whole, opens a
-/// live gap where it would land, and commits on release.
+String _sideLabel(AppLocalizations l10n, SystemBarSide side) {
+  return switch (side) {
+    SystemBarSide.top => l10n.settingsSideTop,
+    SystemBarSide.bottom => l10n.settingsSideBottom,
+    SystemBarSide.left => l10n.settingsSideLeft,
+    SystemBarSide.right => l10n.settingsSideRight,
+    SystemBarSide.hidden => l10n.settingsSideHidden,
+  };
+}
+
+/// What a module drag carries: the module, where it came from (null bar for
+/// the available pool), and whether it was a group member chip.
+@immutable
+class ModuleDragData {
+  const ModuleDragData({
+    required this.module,
+    this.fromBarId,
+    this.fromZone,
+    this.fromPool = false,
+    this.fromGroup = false,
+  });
+
+  final String module;
+  final String? fromBarId;
+  final ModuleZone? fromZone;
+  final bool fromPool;
+  final bool fromGroup;
+}
+
+/// Modules page: one card per effective bar, each with Leading/Center/Trailing
+/// lanes, an Unavailable section, and an Available modules pool. Every bar is
+/// visible at once; dragging between lanes and cards moves modules, dropping a
+/// row on another row groups them, and dropping on a group card joins it.
 class ModulesPage extends StatefulWidget {
   const ModulesPage({this.workspaceNames, this.appsCatalog, super.key});
 
@@ -102,52 +144,41 @@ class _ModulesPageState extends State<ModulesPage> {
   /// Pointer distance from a viewport edge that starts auto-scroll.
   static const double _autoScrollEdge = 64;
 
-  /// How far past a zone's heading or card still counts as entering that
-  /// segment for a disabled-origin drag. Small enough that the page header is
-  /// never mistaken for a drop target.
-  static const double _zoneEntryReach = 16;
-
-  /// How far past a zone's card an enabled-row release still counts, used
-  /// when the page target accepted the whole column rather than a zone.
-  static const double _zoneDropReach = 120;
+  /// How far outside a lane's box still counts as entering it.
+  static const double _laneEntryReach = 8;
 
   /// Maximum pixels per auto-scroll tick at the very edge.
   static const double _autoScrollStep = 22;
 
   static const Duration _autoScrollTick = Duration(milliseconds: 16);
 
-  final Map<String, GlobalKey> _rowKeys = <String, GlobalKey>{};
-  final Map<ModuleZone, GlobalKey> _zoneKeys = <ModuleZone, GlobalKey>{};
-  final Map<ModuleZone, GlobalKey> _zoneHeadingKeys = <ModuleZone, GlobalKey>{};
+  final Map<String, GlobalKey> _entryKeys = <String, GlobalKey>{};
+  final Map<String, GlobalKey> _laneKeys = <String, GlobalKey>{};
+  final Map<String, GlobalKey> _groupKeys = <String, GlobalKey>{};
   final Map<String, FocusNode> _optionsFocus = <String, FocusNode>{};
   final OverlayPortalController _optionsPortal = OverlayPortalController(
     debugLabel: 'module-options',
   );
 
-  final GlobalKey _disabledKey = GlobalKey();
-  final GlobalKey _newGroupKey = GlobalKey();
-  final Map<int, GlobalKey> _groupRowKeys = <int, GlobalKey>{};
-
   Timer? _autoScrollTimer;
   Offset? _autoScrollPointer;
   FocusNode? _optionsReturnFocus;
+  String? _actionsKey;
 
-  GlobalKey _rowKey(String module) =>
-      _rowKeys.putIfAbsent(module, GlobalKey.new);
+  GlobalKey _entryKey(String barId, ModuleZone zone, String anchor) =>
+      _entryKeys.putIfAbsent('$barId|${zone.wire}|$anchor', GlobalKey.new);
 
-  GlobalKey _zoneKey(ModuleZone zone) =>
-      _zoneKeys.putIfAbsent(zone, GlobalKey.new);
+  GlobalKey _laneKey(String barId, ModuleZone zone) =>
+      _laneKeys.putIfAbsent('$barId|${zone.wire}', GlobalKey.new);
 
-  GlobalKey _zoneHeadingKey(ModuleZone zone) =>
-      _zoneHeadingKeys.putIfAbsent(zone, GlobalKey.new);
+  GlobalKey _groupKey(String barId, String joined) =>
+      _groupKeys.putIfAbsent('$barId|$joined', GlobalKey.new);
 
-  GlobalKey _groupRowKey(int index) =>
-      _groupRowKeys.putIfAbsent(index, GlobalKey.new);
-
-  FocusNode _optionsFocusNode(String module) => _optionsFocus.putIfAbsent(
-    module,
-    () => FocusNode(debugLabel: 'module-options-$module'),
-  );
+  FocusNode _optionsFocusNode(String module, String barId) =>
+      _optionsFocus.putIfAbsent(
+        '$module@$barId',
+        () => FocusNode(debugLabel: 'module-options-$module@$barId'),
+      );
 
   @override
   void dispose() {
@@ -175,8 +206,7 @@ class _ModulesPageState extends State<ModulesPage> {
 
   /// Keeps the lifted row moving toward the pointer when the pointer rests
   /// near a viewport edge. A custom Draggable does not scroll a parent; this
-  /// timer is the edge-scroll that lets leading/trailing meet at small
-  /// windows.
+  /// timer is the edge-scroll that lets distant bars meet in small windows.
   void _autoScroll() {
     if (!mounted) {
       _stopAutoScroll();
@@ -226,16 +256,29 @@ class _ModulesPageState extends State<ModulesPage> {
       return;
     }
     position.jumpTo(next);
-    // The rows moved under a stationary pointer; refresh the landing gap.
-    _updateDrag(modules, pointer, fromAutoScroll: true);
+    // The lanes moved under a stationary pointer; refresh the landing slot.
+    _updateDrag(modules, pointer);
   }
 
-  void _toggleOptions(ModulesBloc modules, String module) {
+  void _closeActions() {
+    if (_actionsKey == null) {
+      return;
+    }
+    setState(() => _actionsKey = null);
+  }
+
+  void _toggleActions(String module, String barId) {
+    final key = '$module@$barId';
+    setState(() => _actionsKey = _actionsKey == key ? null : key);
+  }
+
+  void _toggleOptions(ModulesBloc modules, String module, String barId) {
+    _closeActions();
     if (modules.state.optionsModule == module) {
       _closeOptions();
       return;
     }
-    _optionsReturnFocus = _optionsFocusNode(module);
+    _optionsReturnFocus = _optionsFocusNode(module, barId);
     modules.add(ModulesOptionsToggled(module));
   }
 
@@ -283,200 +326,304 @@ class _ModulesPageState extends State<ModulesPage> {
     );
   }
 
-  /// Tracks the pointer over the segment geometry so the gap follows the
-  /// drag before release.
-  ///
-  /// A row lifted from a zone follows the nearest zone wherever the pointer
-  /// is, so releasing under the last row appends there. A row lifted from
-  /// Disabled has no zone slot yet: it previews nothing until the pointer is
-  /// actually inside a segment, and clears its preview when it leaves again.
-  /// Hovering the Disabled area leaves the preview alone (only the pointer is
-  /// recorded): that card is the drag-to-disable gesture.
-  void _updateDrag(
-    ModulesBloc modules,
-    Offset position, {
-    bool fromAutoScroll = false,
-  }) {
-    _autoScrollPointer = position;
-    final state = modules.state;
-    final dragging = state.dragging;
-    if (dragging == null) {
-      return;
-    }
-    if (_groupTargetAt(position)) {
-      // Group drop targets own the pointer: clear the zone preview so no
-      // insertion line suggests a reorder while hovering a group.
-      modules.add(
-        ModulesDragPreviewed(zone: null, index: 0, position: position),
-      );
-      return;
-    }
-    final disabledBox =
-        _disabledKey.currentContext?.findRenderObject() as RenderBox?;
-    if (disabledBox != null) {
-      final disabledRect =
-          disabledBox.localToGlobal(Offset.zero) & disabledBox.size;
-      if (disabledRect.contains(position)) {
-        modules.add(
-          ModulesDragPreviewed(
-            zone: state.previewZone,
-            index: state.previewIndex,
-            position: position,
-          ),
-        );
-        return;
-      }
-    }
+  List<BarDefinition> _currentBars() {
     final settingsBloc = context.read<SettingsAppBloc>();
-    final bar = selectedBar(
-      settingsBloc.settings,
-      settingsBloc.outputs,
-      state.selectedBarId,
-    );
-    final groups = bar == null
-        ? <ModuleZone, List<String>>{
-            for (final candidate in ModuleZone.values)
-              candidate: const <String>[],
-          }
-        : moduleGroupsForBar(bar, state.unavailable, exclude: dragging);
-    ModuleZone? zone = _zoneAt(position);
-    if (zone == null && state.draggingFromDisabled) {
-      // Scrolling moves the segment under a stationary pointer; keep the
-      // preview the user already entered rather than turning a valid release
-      // into a header drop. A real pointer move that leaves the segments
-      // still clears the preview below.
-      if (fromAutoScroll && state.previewZone != null) {
-        modules.add(
-          ModulesDragPreviewed(
-            zone: state.previewZone,
-            index: state.previewIndex,
-            position: position,
-          ),
-        );
-        return;
-      }
-      // Leaving every segment (for example over the page header) must not
-      // leave a phantom preview behind. Only the pointer is recorded until a
-      // real segment is entered.
-      modules.add(
-        ModulesDragPreviewed(zone: null, index: 0, position: position),
-      );
-      return;
-    }
-    if (zone == null) {
-      var bestDistance = double.infinity;
-      for (final entry in groups.entries) {
-        final box =
-            _zoneKey(entry.key).currentContext?.findRenderObject()
-                as RenderBox?;
-        if (box == null) {
-          continue;
-        }
-        final rect = box.localToGlobal(Offset.zero) & box.size;
-        final distance = position.dy < rect.top
-            ? rect.top - position.dy
-            : position.dy > rect.bottom
-            ? position.dy - rect.bottom
-            : 0.0;
-        if (zone == null || distance < bestDistance) {
-          bestDistance = distance;
-          zone = entry.key;
-        }
-      }
-    }
-    if (zone == null) {
-      return;
-    }
-    var index = 0;
-    for (final candidate in groups[zone]!) {
-      final rowBox =
-          _rowKey(candidate).currentContext?.findRenderObject() as RenderBox?;
-      if (rowBox == null) {
-        continue;
-      }
-      final rowRect = rowBox.localToGlobal(Offset.zero) & rowBox.size;
-      if (position.dy > rowRect.center.dy) {
-        index += 1;
-      }
-    }
-    modules.add(
-      ModulesDragPreviewed(zone: zone, index: index, position: position),
-    );
+    return settingsBloc.settings.effectiveBars(settingsBloc.outputs);
   }
 
-  /// True when [position] is over the New group drop target or any existing
-  /// group row, whether or not that target accepts the current drag.
-  bool _groupTargetAt(Offset position) {
-    for (final key in [_newGroupKey, ..._groupRowKeys.values]) {
-      final box = key.currentContext?.findRenderObject() as RenderBox?;
-      if (box == null) {
-        continue;
-      }
-      final rect = box.localToGlobal(Offset.zero) & box.size;
-      if (rect.contains(position)) {
-        return true;
-      }
-    }
-    return false;
-  }
+  bool _moduleAvailable(String module, Set<String> hidden) =>
+      BarSettings.knownModules.contains(module) && !hidden.contains(module);
 
-  /// The placement segment [position] is inside, if any. A segment owns its
-  /// heading and its card; a disabled-origin drag uses these strict bounds,
-  /// so the page header just above a segment is not a target until the
-  /// pointer is actually in the segment.
-  ModuleZone? _zoneAt(Offset position) {
-    for (final zone in ModuleZone.values) {
-      for (final key in [_zoneHeadingKey(zone), _zoneKey(zone)]) {
-        final box = key.currentContext?.findRenderObject() as RenderBox?;
-        if (box == null) {
-          continue;
-        }
-        final rect = box.localToGlobal(Offset.zero) & box.size;
-        if (rect.inflate(_zoneEntryReach).contains(position)) {
-          return zone;
-        }
+  BarDefinition? _barById(List<BarDefinition> bars, String id) {
+    for (final bar in bars) {
+      if (bar.id == id) {
+        return bar;
       }
     }
     return null;
   }
 
-  /// True when [position] sits in a placement segment, or just past one for
-  /// an enabled-row drag; used when the page target accepted the whole
-  /// column rather than a zone. A disabled-origin drag uses the preview
-  /// state instead of geometry.
-  bool _withinSegment(Offset position) {
-    for (final zone in ModuleZone.values) {
-      final box =
-          _zoneKey(zone).currentContext?.findRenderObject() as RenderBox?;
-      if (box == null) {
-        continue;
-      }
-      final rect = box.localToGlobal(Offset.zero) & box.size;
-      if (rect.inflate(_zoneDropReach).contains(position)) {
-        return true;
+  bool _canGroupWithData(
+    ModuleDragData data,
+    BarDefinition bar,
+    String other,
+    Set<String> hidden,
+  ) {
+    if (data.module == other || data.fromBarId != bar.id) {
+      return false;
+    }
+    if (!_moduleAvailable(data.module, hidden) ||
+        !_moduleAvailable(other, hidden)) {
+      return false;
+    }
+    if (!bar.includes(data.module) || !bar.includes(other)) {
+      return false;
+    }
+    final target = moduleGroupContainingIn(bar.moduleGroups, other);
+    if (target != null && target.contains(data.module)) {
+      return false;
+    }
+    return true;
+  }
+
+  bool _canJoinGroupData(
+    ModuleDragData data,
+    BarDefinition bar,
+    List<String> group,
+    Set<String> hidden,
+  ) {
+    if (data.fromBarId != bar.id) {
+      return false;
+    }
+    if (!_moduleAvailable(data.module, hidden)) {
+      return false;
+    }
+    if (!bar.includes(data.module) || group.contains(data.module)) {
+      return false;
+    }
+    return true;
+  }
+
+  bool _overAnyGroupCard(Offset position) {
+    final state = context.read<ModulesBloc>().state;
+    for (final bar in _currentBars()) {
+      final entries = laneEntriesForBar(bar, state.unavailable);
+      for (final zone in ModuleZone.values) {
+        for (final entry in entries[zone]!) {
+          if (!entry.isGroup) {
+            continue;
+          }
+          final box =
+              _groupKey(bar.id, entry.joined).currentContext?.findRenderObject()
+                  as RenderBox?;
+          if (box == null) {
+            continue;
+          }
+          final rect = box.localToGlobal(Offset.zero) & box.size;
+          if (rect.contains(position)) {
+            return true;
+          }
+        }
       }
     }
     return false;
   }
 
-  /// The zone's rows without the module currently in flight; the dragged row
-  /// stays in the tree (collapsed) so the drag survives rebuilds, but an
-  /// emptied zone still shows its drop hint.
-  List<String> _visibleModules(List<String> modules, String? dragging) {
-    if (dragging == null) {
-      return modules;
+  /// The module before which a drop at [pointer] lands inside [barId]'s
+  /// [zone], or null to append after the zone's last visible entry.
+  String? _beforeModuleAt(
+    Offset? pointer,
+    String barId,
+    ModuleZone zone,
+    ModuleDragData data,
+  ) {
+    if (pointer == null) {
+      return null;
     }
-    return [
-      for (final module in modules)
-        if (module != dragging) module,
-    ];
+    final bars = _currentBars();
+    final bar = _barById(bars, barId);
+    if (bar == null) {
+      return null;
+    }
+    final unavailable = context.read<ModulesBloc>().state.unavailable;
+    final entries = laneEntriesForBar(bar, unavailable)[zone]!;
+    final skipSource = data.fromBarId == barId && data.fromZone == zone;
+    for (final entry in entries) {
+      if (skipSource && entry.modules.contains(data.module)) {
+        continue;
+      }
+      final box =
+          _entryKey(
+                barId,
+                zone,
+                entry.anchorModule,
+              ).currentContext?.findRenderObject()
+              as RenderBox?;
+      if (box == null) {
+        continue;
+      }
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      if (pointer.dy < rect.center.dy) {
+        return entry.anchorModule;
+      }
+    }
+    return null;
   }
 
-  /// The always-present "Drop a module here" strip at the end of a zone and
-  /// in an empty Disabled section.
+  /// Tracks the pointer over the lane geometry so the insertion line follows
+  /// the drag before release. Hovering a group or row drop target that accepts
+  /// the drag clears the lane preview.
+  void _updateDrag(ModulesBloc modules, Offset position) {
+    _autoScrollPointer = position;
+    final state = modules.state;
+    final module = state.dragging;
+    if (module == null) {
+      return;
+    }
+    final hidden = <String>{
+      for (final entry in state.unavailable) entry.module,
+    };
+    final data = ModuleDragData(
+      module: module,
+      fromBarId: state.draggingFromBarId,
+      fromZone: state.draggingFromZone,
+      fromPool: state.draggingFromPool,
+      fromGroup: state.draggingFromGroup,
+    );
+    final bars = _currentBars();
+    for (final bar in bars) {
+      final entriesByZone = laneEntriesForBar(bar, state.unavailable);
+      for (final zone in ModuleZone.values) {
+        for (final entry in entriesByZone[zone]!) {
+          if (entry.isGroup) {
+            final box =
+                _groupKey(
+                      bar.id,
+                      entry.joined,
+                    ).currentContext?.findRenderObject()
+                    as RenderBox?;
+            if (box == null) {
+              continue;
+            }
+            final rect = box.localToGlobal(Offset.zero) & box.size;
+            if (rect.contains(position)) {
+              modules.add(
+                ModulesDragPreviewed(
+                  barId: null,
+                  zone: null,
+                  before: null,
+                  position: position,
+                ),
+              );
+              return;
+            }
+            continue;
+          }
+          final targetModule = entry.modules.first;
+          if (!_canGroupWithData(data, bar, targetModule, hidden)) {
+            continue;
+          }
+          final box =
+              _entryKey(
+                    bar.id,
+                    zone,
+                    entry.anchorModule,
+                  ).currentContext?.findRenderObject()
+                  as RenderBox?;
+          if (box == null) {
+            continue;
+          }
+          final rect = box.localToGlobal(Offset.zero) & box.size;
+          if (rect.contains(position)) {
+            modules.add(
+              ModulesDragPreviewed(
+                barId: null,
+                zone: null,
+                before: null,
+                position: position,
+              ),
+            );
+            return;
+          }
+        }
+      }
+    }
+    for (final bar in bars) {
+      final entriesByZone = laneEntriesForBar(bar, state.unavailable);
+      for (final zone in ModuleZone.values) {
+        final box =
+            _laneKey(bar.id, zone).currentContext?.findRenderObject()
+                as RenderBox?;
+        if (box == null) {
+          continue;
+        }
+        final rect = box.localToGlobal(Offset.zero) & box.size;
+        if (!rect.inflate(_laneEntryReach).contains(position)) {
+          continue;
+        }
+        final before = _beforeModuleAtForBar(
+          position,
+          bar.id,
+          zone,
+          data,
+          bar,
+          entriesByZone[zone]!,
+        );
+        modules.add(
+          ModulesDragPreviewed(
+            barId: bar.id,
+            zone: zone,
+            before: before,
+            position: position,
+          ),
+        );
+        return;
+      }
+    }
+    modules.add(
+      ModulesDragPreviewed(
+        barId: null,
+        zone: null,
+        before: null,
+        position: position,
+      ),
+    );
+  }
+
+  String? _beforeModuleAtForBar(
+    Offset pointer,
+    String barId,
+    ModuleZone zone,
+    ModuleDragData data,
+    BarDefinition bar,
+    List<BarLaneEntry> entries,
+  ) {
+    final skipSource = data.fromBarId == barId && data.fromZone == zone;
+    for (final entry in entries) {
+      if (skipSource && entry.modules.contains(data.module)) {
+        continue;
+      }
+      final box =
+          _entryKey(
+                barId,
+                zone,
+                entry.anchorModule,
+              ).currentContext?.findRenderObject()
+              as RenderBox?;
+      if (box == null) {
+        continue;
+      }
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      if (pointer.dy < rect.center.dy) {
+        return entry.anchorModule;
+      }
+    }
+    return null;
+  }
+
+  void _onDragStart(
+    ModulesBloc modules,
+    ModuleDragData data,
+    ModuleZone? zone,
+  ) {
+    if (_actionsKey != null) {
+      setState(() => _actionsKey = null);
+    }
+    modules.add(
+      ModulesDragStarted(
+        module: data.module,
+        fromBarId: data.fromBarId,
+        zone: zone ?? data.fromZone,
+        fromPool: data.fromPool,
+        fromGroup: data.fromGroup,
+      ),
+    );
+    _startAutoScroll();
+  }
+
   Widget _dropHere({required String label, required bool active}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: active
@@ -491,8 +638,6 @@ class _ModulesPageState extends State<ModulesPage> {
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          // Keep the label's space when highlighted so the card never
-          // resizes under the pointer; hovering just fades the text out.
           child: Opacity(
             opacity: active ? 0 : 1,
             child: Text(
@@ -507,6 +652,706 @@ class _ModulesPageState extends State<ModulesPage> {
     );
   }
 
+  Widget _actionButton({
+    required Key key,
+    required String label,
+    required VoidCallback onPressed,
+  }) {
+    return _GroupControlButton(
+      key: key,
+      label: label,
+      semanticLabel: label,
+      onPressed: () {
+        _closeActions();
+        onPressed();
+      },
+    );
+  }
+
+  Widget _buildModuleRow({
+    required AppLocalizations l10n,
+    required ModulesBloc modules,
+    required ModulesState state,
+    required BarDefinition bar,
+    required String module,
+    required ModuleZone zone,
+    required bool inPool,
+    required bool draggable,
+    required double feedbackWidth,
+    required Set<String> hidden,
+    String? note,
+  }) {
+    final label = moduleLabel(l10n, module);
+    final hasOptions = moduleHasOptions(module);
+    final checked = !inPool;
+    final rowKey = ValueKey<String>('module-row-$module@${bar.id}');
+    final optionsNode = hasOptions ? _optionsFocusNode(module, bar.id) : null;
+    final actionsKey = '$module@${bar.id}';
+    final availableForGroup = !inPool
+        ? <String>[
+            for (final candidate in BarSettings.renderableModules(bar.modules))
+              if (candidate != module && !hidden.contains(candidate)) candidate,
+          ]
+        : const <String>[];
+    final actions = <Widget>[];
+    if (!inPool) {
+      actions.add(
+        _actionButton(
+          key: ValueKey('module-action-up-$module@${bar.id}'),
+          label: l10n.settingsModuleMoveUp,
+          onPressed: () => modules.add(
+            ModulesMovedWithinZone(module: module, delta: -1, barId: bar.id),
+          ),
+        ),
+      );
+      actions.add(
+        _actionButton(
+          key: ValueKey('module-action-down-$module@${bar.id}'),
+          label: l10n.settingsModuleMoveDown,
+          onPressed: () => modules.add(
+            ModulesMovedWithinZone(module: module, delta: 1, barId: bar.id),
+          ),
+        ),
+      );
+    }
+    final currentZone = bar.zoneFor(module);
+    for (final option in ModuleZone.values) {
+      if (!inPool && option == currentZone) {
+        continue;
+      }
+      final zoneName = _zoneLabel(l10n, option);
+      final labelText = inPool
+          ? l10n.settingsModuleAddToZone(zoneName)
+          : l10n.settingsModuleMoveToZone(zoneName);
+      actions.add(
+        _actionButton(
+          key: ValueKey(
+            'module-action-${inPool ? 'add' : 'move'}-${option.wire}-$module@${bar.id}',
+          ),
+          label: labelText,
+          onPressed: () => modules.add(
+            ModulesPlaced(
+              module: module,
+              fromBarId: inPool ? null : bar.id,
+              toBarId: bar.id,
+              zone: option,
+            ),
+          ),
+        ),
+      );
+    }
+    if (!inPool) {
+      for (final other in availableForGroup) {
+        actions.add(
+          _actionButton(
+            key: ValueKey('module-action-group-$module-with-$other@${bar.id}'),
+            label: l10n.settingsModuleGroupWith(moduleLabel(l10n, other)),
+            onPressed: () => modules.add(
+              ModulesGroupedWith(module: module, other: other, barId: bar.id),
+            ),
+          ),
+        );
+      }
+    }
+    final zoneForDrag = zone;
+    final dragData = ModuleDragData(
+      module: module,
+      fromBarId: inPool ? null : bar.id,
+      fromZone: inPool ? null : zoneForDrag,
+      fromPool: inPool,
+    );
+    return _ModuleRow(
+      key: rowKey,
+      module: module,
+      barId: bar.id,
+      label: label,
+      icon: moduleIcon(module),
+      note: note,
+      checked: checked,
+      draggable: draggable,
+      dragData: dragData,
+      feedbackWidth: feedbackWidth,
+      onDragStart: () {
+        _onDragStart(modules, dragData, zoneForDrag);
+      },
+      onDragUpdate: (position) => _updateDrag(modules, position),
+      onDragEnd: (_) {
+        _stopAutoScroll();
+        modules.add(const ModulesDragEnded());
+      },
+      onToggle: (value) => modules.add(
+        ModulesToggled(module: module, enabled: value, barId: bar.id),
+      ),
+      dragKey: ValueKey('module-drag-$module@${bar.id}'),
+      toggleKey: ValueKey('module-toggle-$module@${bar.id}'),
+      actionsKey: ValueKey('module-actions-$module@${bar.id}'),
+      optionsKey: ValueKey('module-options-$module@${bar.id}'),
+      optionsFocusNode: optionsNode,
+      optionsExpanded:
+          state.optionsModule == module &&
+          identical(_optionsReturnFocus, optionsNode),
+      onToggleOptions: hasOptions
+          ? () => _toggleOptions(modules, module, bar.id)
+          : null,
+      actionsOpen: _actionsKey == actionsKey,
+      onToggleActions: actions.isNotEmpty
+          ? () => _toggleActions(module, bar.id)
+          : null,
+      actionButtons: actions,
+      reorderable: !inPool && draggable,
+      onKeyboardMove: (delta) => modules.add(
+        ModulesMovedWithinZone(module: module, delta: delta, barId: bar.id),
+      ),
+      onKeyboardZone: (delta) => modules.add(
+        ModulesMovedZoneBy(module: module, delta: delta, barId: bar.id),
+      ),
+      dragHint: inPool
+          ? l10n.settingsModuleDragZoneHint
+          : l10n.settingsModuleDragHint,
+    );
+  }
+
+  Widget _buildLane({
+    required AppLocalizations l10n,
+    required ModulesBloc modules,
+    required ModulesState state,
+    required BarDefinition bar,
+    required ModuleZone zone,
+    required List<BarLaneEntry> entries,
+    required double feedbackWidth,
+    required Set<String> hidden,
+  }) {
+    final activePreview =
+        state.previewBarId == bar.id && state.previewZone == zone;
+    final before = state.previewBefore;
+    final hasBefore =
+        activePreview &&
+        before != null &&
+        entries.any((entry) => entry.modules.contains(before));
+    final appendLine = activePreview && before == null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Semantics(
+        hint: l10n.settingsModuleLaneHint(_zoneLabel(l10n, zone)),
+        child: DragTarget<ModuleDragData>(
+          key: ValueKey('module-lane-${zone.wire}@${bar.id}'),
+          onWillAcceptWithDetails: (details) =>
+              _moduleAvailable(details.data.module, hidden),
+          onAcceptWithDetails: (details) {
+            final pointer = modules.lastPointer;
+            if (pointer != null && _overAnyGroupCard(pointer)) {
+              return;
+            }
+            final beforeModule = _beforeModuleAt(
+              pointer,
+              bar.id,
+              zone,
+              details.data,
+            );
+            modules.add(
+              ModulesPlaced(
+                module: details.data.module,
+                fromBarId: details.data.fromBarId,
+                toBarId: bar.id,
+                zone: zone,
+                beforeModule: beforeModule,
+                leaveGroup: details.data.fromGroup,
+              ),
+            );
+          },
+          builder: (context, candidates, rejected) {
+            return DecoratedBox(
+              key: _laneKey(bar.id, zone),
+              decoration: BoxDecoration(
+                color: activePreview
+                    ? ShellBrandColors.defaultAccent.withValues(alpha: 0.06)
+                    : null,
+                borderRadius: const BorderRadius.all(Radius.circular(14)),
+                border: Border.all(
+                  color: activePreview
+                      ? ShellBrandColors.defaultAccent
+                      : SettingsColors.outline,
+                  width: 1.5,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                      child: Text(
+                        _zoneLabel(l10n, zone),
+                        style: ShellText.systemBarCaption.copyWith(
+                          color: ShellMediaColors.lightForegroundSecondary,
+                        ),
+                      ),
+                    ),
+                    if (entries.isEmpty)
+                      _dropHere(
+                        label: l10n.settingsModulesEmptyZone,
+                        active: activePreview,
+                      )
+                    else
+                      for (var index = 0; index < entries.length; index++) ...[
+                        if (index > 0) const SizedBox(height: 6),
+                        _RowSlot(
+                          key: _entryKey(
+                            bar.id,
+                            zone,
+                            entries[index].anchorModule,
+                          ),
+                          lineAbove:
+                              activePreview &&
+                              hasBefore &&
+                              entries[index].modules.contains(before),
+                          lineBelow: appendLine && index == entries.length - 1,
+                          child: entries[index].isGroup
+                              ? _buildGroupCard(
+                                  l10n: l10n,
+                                  modules: modules,
+                                  bar: bar,
+                                  zone: zone,
+                                  entry: entries[index],
+                                  hidden: hidden,
+                                )
+                              : _buildRowEntry(
+                                  l10n: l10n,
+                                  modules: modules,
+                                  state: state,
+                                  bar: bar,
+                                  zone: zone,
+                                  module: entries[index].modules.first,
+                                  feedbackWidth: feedbackWidth,
+                                  hidden: hidden,
+                                ),
+                        ),
+                      ],
+                    if (entries.isNotEmpty) const SizedBox(height: 10),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRowEntry({
+    required AppLocalizations l10n,
+    required ModulesBloc modules,
+    required ModulesState state,
+    required BarDefinition bar,
+    required ModuleZone zone,
+    required String module,
+    required double feedbackWidth,
+    required Set<String> hidden,
+  }) {
+    final row = _buildModuleRow(
+      l10n: l10n,
+      modules: modules,
+      state: state,
+      bar: bar,
+      module: module,
+      zone: zone,
+      inPool: false,
+      draggable: true,
+      feedbackWidth: feedbackWidth,
+      hidden: hidden,
+    );
+    return DragTarget<ModuleDragData>(
+      onWillAcceptWithDetails: (details) =>
+          _canGroupWithData(details.data, bar, module, hidden),
+      onAcceptWithDetails: (details) => modules.add(
+        ModulesGroupedWith(
+          module: details.data.module,
+          other: module,
+          barId: bar.id,
+        ),
+      ),
+      builder: (context, candidates, rejected) {
+        final active = candidates.isNotEmpty;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: const BorderRadius.all(Radius.circular(12)),
+            border: Border.all(
+              color: active
+                  ? ShellBrandColors.defaultAccent
+                  : const Color(0x00000000),
+              width: 1.5,
+            ),
+          ),
+          child: row,
+        );
+      },
+    );
+  }
+
+  Widget _buildGroupCard({
+    required AppLocalizations l10n,
+    required ModulesBloc modules,
+    required BarDefinition bar,
+    required ModuleZone zone,
+    required BarLaneEntry entry,
+    required Set<String> hidden,
+  }) {
+    final joined = entry.joined;
+    final group = entry.modules;
+    return DragTarget<ModuleDragData>(
+      key: ValueKey('module-group-row-$joined@${bar.id}'),
+      onWillAcceptWithDetails: (details) =>
+          _canJoinGroupData(details.data, bar, group, hidden),
+      onAcceptWithDetails: (details) => modules.add(
+        ModulesGroupedWith(
+          module: details.data.module,
+          other: group.first,
+          barId: bar.id,
+        ),
+      ),
+      builder: (context, candidates, rejected) {
+        final active = candidates.isNotEmpty;
+        return Semantics(
+          container: true,
+          label: group.map((module) => moduleLabel(l10n, module)).join(', '),
+          hint: l10n.settingsModuleGroupJoinHint,
+          child: KeyedSubtree(
+            key: _groupKey(bar.id, joined),
+            child: DecoratedBox(
+              key: ValueKey('module-group-row-surface-$joined@${bar.id}'),
+              decoration: BoxDecoration(
+                color: active
+                    ? ShellBrandColors.defaultAccent.withValues(alpha: 0.10)
+                    : SettingsColors.surfaceHigh.withValues(alpha: 0.55),
+                borderRadius: const BorderRadius.all(Radius.circular(14)),
+                border: Border.all(
+                  color: active
+                      ? ShellBrandColors.defaultAccent
+                      : SettingsColors.outline,
+                  width: active ? 1.5 : 1,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          for (final member in group)
+                            _GroupMemberChip(
+                              key: ValueKey(
+                                'module-group-chip-$member@${bar.id}',
+                              ),
+                              module: member,
+                              label: moduleLabel(l10n, member),
+                              icon: moduleIcon(member),
+                              dragData: ModuleDragData(
+                                module: member,
+                                fromBarId: bar.id,
+                                fromZone: zone,
+                                fromGroup: true,
+                              ),
+                              removeKey: ValueKey(
+                                'module-group-remove-$member@${bar.id}',
+                              ),
+                              removeLabel: l10n.settingsModuleGroupRemove(
+                                moduleLabel(l10n, member),
+                              ),
+                              onDragStart: () => _onDragStart(
+                                modules,
+                                ModuleDragData(
+                                  module: member,
+                                  fromBarId: bar.id,
+                                  fromZone: zone,
+                                  fromGroup: true,
+                                ),
+                                zone,
+                              ),
+                              onDragUpdate: (position) =>
+                                  _updateDrag(modules, position),
+                              onDragEnd: () {
+                                _stopAutoScroll();
+                                modules.add(const ModulesDragEnded());
+                              },
+                              onRemove: () => modules.add(
+                                ModulesGroupMemberRemoved(
+                                  member: member,
+                                  barId: bar.id,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _GroupControlButton(
+                      key: ValueKey('module-group-ungroup-$joined@${bar.id}'),
+                      label: l10n.settingsModuleGroupUngroup,
+                      semanticLabel: l10n.settingsModuleGroupUngroupLabel(
+                        group
+                            .map((module) => moduleLabel(l10n, module))
+                            .join(', '),
+                      ),
+                      onPressed: () => modules.add(
+                        ModulesGroupUngrouped(
+                          module: group.first,
+                          barId: bar.id,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildUnavailableSection({
+    required AppLocalizations l10n,
+    required ModulesBloc modules,
+    required BarDefinition bar,
+    required List<ModuleAvailability> enabledUnavailable,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          l10n.settingsModulesUnavailable,
+          key: ValueKey('module-zone-unavailable@${bar.id}'),
+          style: ShellText.systemBarValue.copyWith(fontSize: 13),
+        ),
+        const SizedBox(height: 6),
+        DecoratedBox(
+          key: ValueKey('module-zone-unavailable-card@${bar.id}'),
+          decoration: BoxDecoration(
+            borderRadius: const BorderRadius.all(Radius.circular(14)),
+            border: Border.all(color: SettingsColors.outline),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              children: [
+                for (final unavailable in enabledUnavailable)
+                  _UnavailableRow(
+                    key: ValueKey(
+                      'module-unavailable-${unavailable.module}@${bar.id}',
+                    ),
+                    module: unavailable.module,
+                    barId: bar.id,
+                    label: moduleLabel(l10n, unavailable.module),
+                    icon: moduleIcon(unavailable.module),
+                    reason: _reasonLabel(l10n, unavailable.reason),
+                    onToggle: (value) => modules.add(
+                      ModulesToggled(
+                        module: unavailable.module,
+                        enabled: value,
+                        barId: bar.id,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAvailableSection({
+    required AppLocalizations l10n,
+    required ModulesBloc modules,
+    required ModulesState state,
+    required BarDefinition bar,
+    required List<String> availableModules,
+    required double feedbackWidth,
+    required Set<String> hidden,
+    required Map<String, ModuleUnavailableReason> unavailableReasons,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          l10n.settingsModulesAvailable,
+          key: ValueKey('module-zone-available-heading@${bar.id}'),
+          style: ShellText.systemBarValue.copyWith(fontSize: 13),
+        ),
+        const SizedBox(height: 6),
+        DragTarget<ModuleDragData>(
+          key: ValueKey('module-available@${bar.id}'),
+          onWillAcceptWithDetails: (details) =>
+              details.data.fromBarId == bar.id &&
+              _moduleAvailable(details.data.module, hidden),
+          onAcceptWithDetails: (details) => modules.add(
+            ModulesToggled(
+              module: details.data.module,
+              enabled: false,
+              barId: bar.id,
+            ),
+          ),
+          builder: (context, candidates, rejected) {
+            final active = candidates.isNotEmpty;
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                color: active
+                    ? ShellBrandColors.defaultAccent.withValues(alpha: 0.06)
+                    : null,
+                borderRadius: const BorderRadius.all(Radius.circular(14)),
+                border: Border.all(
+                  color: active
+                      ? ShellBrandColors.defaultAccent
+                      : SettingsColors.outline,
+                  width: 1.5,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final module in availableModules)
+                      _buildModuleRow(
+                        l10n: l10n,
+                        modules: modules,
+                        state: state,
+                        bar: bar,
+                        module: module,
+                        zone: bar.zoneFor(module),
+                        inPool: true,
+                        draggable: !hidden.contains(module),
+                        feedbackWidth: feedbackWidth,
+                        hidden: hidden,
+                        note: switch (unavailableReasons[module]) {
+                          null => null,
+                          final reason => _reasonLabel(l10n, reason),
+                        },
+                      ),
+                    if (availableModules.isEmpty)
+                      _dropHere(
+                        label: l10n.settingsModulesEmptyZone,
+                        active: active,
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBarCard({
+    required AppLocalizations l10n,
+    required ModulesBloc modules,
+    required ModulesState state,
+    required BarDefinition bar,
+    required Set<String> hidden,
+    required Map<String, ModuleUnavailableReason> unavailableReasons,
+    required double pageWidth,
+  }) {
+    final innerWidth = math.max(0.0, pageWidth - 32);
+    final entries = laneEntriesForBar(bar, state.unavailable);
+    final enabledUnavailable = <ModuleAvailability>[
+      for (final entry in state.unavailable)
+        if (bar.includes(entry.module)) entry,
+    ];
+    final availableModules = <String>[
+      for (final module in BarSettings.knownModules)
+        if (!bar.includes(module)) module,
+    ];
+    final resetEnabled =
+        !listEquals(bar.modules, BarSettings.knownModules) ||
+        bar.modulePlacement.isNotEmpty ||
+        bar.moduleGroups.isNotEmpty;
+    final summary = l10n.settingsModulesBarSummary(
+      _sideLabel(l10n, bar.side),
+      bar.thickness.isFinite ? bar.thickness.round() : 32,
+      bar.connectors.isEmpty
+          ? l10n.settingsOutputAll
+          : bar.connectors.join(', '),
+    );
+    return SettingsCard(
+      key: ValueKey('module-bar-card@${bar.id}'),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      bar.id,
+                      style: ShellText.systemBarValue.copyWith(fontSize: 15),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      summary,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: ShellText.systemBarCaption.copyWith(
+                        color: ShellMediaColors.lightForegroundSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              SettingsResetButton(
+                key: ValueKey('reset-modules@${bar.id}'),
+                label: l10n.settingsModulesResetBar(bar.id),
+                enabled: resetEnabled,
+                onPressed: () => modules.add(ModulesReset(barId: bar.id)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          for (final zone in ModuleZone.values)
+            _buildLane(
+              l10n: l10n,
+              modules: modules,
+              state: state,
+              bar: bar,
+              zone: zone,
+              entries: entries[zone]!,
+              feedbackWidth: innerWidth,
+              hidden: hidden,
+            ),
+          if (enabledUnavailable.isNotEmpty) ...[
+            _buildUnavailableSection(
+              l10n: l10n,
+              modules: modules,
+              bar: bar,
+              enabledUnavailable: enabledUnavailable,
+            ),
+            const SizedBox(height: 12),
+          ],
+          _buildAvailableSection(
+            l10n: l10n,
+            modules: modules,
+            state: state,
+            bar: bar,
+            availableModules: availableModules,
+            feedbackWidth: innerWidth,
+            hidden: hidden,
+            unavailableReasons: unavailableReasons,
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -516,536 +1361,48 @@ class _ModulesPageState extends State<ModulesPage> {
     final modules = context.watch<ModulesBloc>();
     final state = modules.state;
     final bars = settings.effectiveBars(outputs);
-    final bar = selectedBar(settings, outputs, state.selectedBarId);
-    // The dragged row stays in the tree (its Draggable collapses it to a
-    // zero-height slot) so the drag survives the preview rebuilds.
-    final groups = bar == null
-        ? <ModuleZone, List<String>>{
-            for (final zone in ModuleZone.values) zone: const <String>[],
-          }
-        : moduleGroupsForBar(bar, state.unavailable);
+    final hidden = <String>{
+      for (final entry in state.unavailable) entry.module,
+    };
     final unavailableReasons = <String, ModuleUnavailableReason>{
       for (final unavailable in state.unavailable)
         unavailable.module: unavailable.reason,
     };
-    final disabled = <String>[
-      for (final module in BarSettings.knownModules)
-        if (!(bar?.includes(module) ?? false)) module,
-    ];
-    final enabledUnavailable = <ModuleAvailability>[
-      for (final unavailable in state.unavailable)
-        if (bar?.includes(unavailable.module) ?? false) unavailable,
-    ];
-
-    Widget moduleRow(
-      String module, {
-      required ModuleZone zone,
-      required bool reorderable,
-      required double feedbackWidth,
-      bool draggableOut = false,
-      String? note,
-    }) {
-      final hasOptions = moduleHasOptions(module);
-      return _ModuleRow(
-        key: ValueKey<String>('module-$module'),
-        module: module,
-        label: moduleLabel(l10n, module),
-        note: note,
-        enabled: bar?.includes(module) ?? false,
-        reorderable: reorderable || draggableOut,
-        optionsFocusNode: hasOptions ? _optionsFocusNode(module) : null,
-        optionsExpanded: state.optionsModule == module,
-        onToggleOptions: hasOptions
-            ? () => _toggleOptions(modules, module)
-            : null,
-        feedbackWidth: feedbackWidth,
-        onDragStart: () {
-          modules.add(
-            ModulesDragStarted(
-              module: module,
-              zone: zone,
-              fromDisabled: draggableOut,
-            ),
-          );
-          _startAutoScroll();
-        },
-        onDragUpdate: (position) => _updateDrag(modules, position),
-        onDragEnd: (accepted) {
-          _stopAutoScroll();
-          final state = modules.state;
-          final pointer = modules.lastPointer;
-          // For a disabled-origin drag the preview is the proof of intent:
-          // it only exists after the pointer entered a real segment, and a
-          // pointer move out of every segment clears it. Geometry alone is
-          // unreliable while edge auto-scroll moves the page under the
-          // pointer. A release over any group target never reorders.
-          final withinSegment = state.draggingFromDisabled
-              ? state.previewZone != null
-              : pointer != null &&
-                    !_groupTargetAt(pointer) &&
-                    _withinSegment(pointer);
-          modules.add(
-            ModulesDragEnded(accepted: accepted, withinSegment: withinSegment),
-          );
-        },
-        onToggle: (value) =>
-            modules.add(ModulesToggled(module: module, enabled: value)),
-        keyboardReorder: !draggableOut,
-        onKeyboardMove: draggableOut
-            ? (_) {}
-            : (delta) => modules.add(
-                ModulesMovedWithinZone(module: module, delta: delta),
-              ),
-        onKeyboardZone: (delta) =>
-            modules.add(ModulesMovedZoneBy(module: module, delta: delta)),
-      );
-    }
-
-    List<Widget> segmentChildren(
-      ModuleZone zone,
-      List<String> modules,
-      double feedbackWidth,
-    ) {
-      final dragging = state.dragging;
-      final showPreview = dragging != null && state.previewZone == zone;
-      // The preview index counts the rows without the lifted one, while the
-      // rendered list still holds its collapsed slot; step past that slot
-      // so the gap lands under the half of the row the pointer is on.
-      var previewAt = state.previewIndex.clamp(0, modules.length);
-      if (showPreview) {
-        final sourceIndex = modules.indexOf(dragging);
-        if (sourceIndex >= 0 && sourceIndex < previewAt) {
-          previewAt += 1;
-        }
-      }
-      return <Widget>[
-        for (var index = 0; index < modules.length; index++)
-          _RowSlot(
-            key: _rowKey(modules[index]),
-            lineAbove: showPreview && index == previewAt,
-            lineBelow:
-                showPreview &&
-                previewAt == modules.length &&
-                index == modules.length - 1,
-            child: moduleRow(
-              modules[index],
-              zone: zone,
-              reorderable: true,
-              feedbackWidth: feedbackWidth,
-            ),
-          ),
-      ];
-    }
-
-    bool canJoinGroup(String module, List<String> group) {
-      if (!(bar?.includes(module) ?? false)) {
-        return false;
-      }
-      final current = moduleGroupContainingIn(
-        bar?.moduleGroups ?? const <List<String>>[],
-        module,
-      );
-      return current == null || current.first != group.first;
-    }
-
-    Widget groupRow(int index, List<String> group) {
-      final joined = group.join('+');
-      return Padding(
-        key: _groupRowKey(index),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        child: DragTarget<String>(
-          key: ValueKey<String>('module-group-row-$joined'),
-          onWillAcceptWithDetails: (details) =>
-              canJoinGroup(details.data, group),
-          onAcceptWithDetails: (details) => modules.add(
-            ModulesGroupJoined(module: details.data, other: group.first),
-          ),
-          builder: (context, candidates, rejected) {
-            final active = candidates.isNotEmpty;
-            return Semantics(
-              hint: l10n.settingsModuleGroupJoinHint,
-              child: DecoratedBox(
-                key: ValueKey<String>('module-group-row-surface-$joined'),
-                decoration: BoxDecoration(
-                  color: active
-                      ? ShellBrandColors.defaultAccent.withValues(alpha: 0.10)
-                      : null,
-                  borderRadius: const BorderRadius.all(Radius.circular(14)),
-                  border: Border.all(
-                    color: active
-                        ? ShellBrandColors.defaultAccent
-                        : SettingsColors.outline,
-                    width: active ? 1.5 : 1,
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            for (final module in group)
-                              _GroupMemberChip(
-                                key: ValueKey<String>(
-                                  'module-group-chip-$module',
-                                ),
-                                module: module,
-                                label: moduleLabel(l10n, module),
-                                draggable: bar?.includes(module) ?? false,
-                                removeKey: ValueKey<String>(
-                                  'module-group-remove-$module',
-                                ),
-                                removeLabel: l10n.settingsModuleGroupRemove(
-                                  moduleLabel(l10n, module),
-                                ),
-                                onRemove: () => modules.add(
-                                  ModulesGroupMemberRemoved(member: module),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      _GroupControlButton(
-                        key: ValueKey<String>('module-group-ungroup-$joined'),
-                        label: l10n.settingsModuleGroupUngroup,
-                        semanticLabel: l10n.settingsModuleGroupUngroupLabel(
-                          group
-                              .map((module) => moduleLabel(l10n, module))
-                              .join(', '),
-                        ),
-                        onPressed: () => modules.add(
-                          ModulesGroupUngrouped(module: group.first),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
-      );
-    }
-
-    Widget newGroupTarget() {
-      return Padding(
-        key: _newGroupKey,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        child: DragTarget<String>(
-          key: const ValueKey<String>('module-group-new'),
-          onWillAcceptWithDetails: (details) =>
-              bar?.includes(details.data) ?? false,
-          onAcceptWithDetails: (details) =>
-              modules.add(ModulesGroupCreated(module: details.data)),
-          builder: (context, candidates, rejected) {
-            final active = candidates.isNotEmpty;
-            final accent = ShellBrandColors.defaultAccent;
-            return Semantics(
-              hint: l10n.settingsModuleGroupNewHint,
-              child: DecoratedBox(
-                key: const ValueKey<String>('module-group-new-surface'),
-                decoration: BoxDecoration(
-                  color: active ? accent.withValues(alpha: 0.10) : null,
-                  borderRadius: const BorderRadius.all(Radius.circular(12)),
-                  border: Border.all(
-                    color: active ? accent : SettingsColors.outline,
-                    width: active ? 1.5 : 1,
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    children: [
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: active ? accent : SettingsColors.outline,
-                          ),
-                        ),
-                        child: SizedBox.square(
-                          dimension: 24,
-                          child: Center(
-                            child: Text(
-                              '+',
-                              style: ShellText.systemBarValue.copyWith(
-                                color: active
-                                    ? accent
-                                    : ShellMediaColors.lightForegroundSecondary,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              l10n.settingsModuleGroupNew,
-                              style: ShellText.systemBarValue.copyWith(
-                                color: active
-                                    ? accent
-                                    : ShellMediaColors.lightForeground,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              l10n.settingsModuleGroupNewHint,
-                              style: ShellText.systemBarCaption.copyWith(
-                                color:
-                                    ShellMediaColors.lightForegroundSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
-      );
-    }
 
     final content = LayoutBuilder(
-      builder: (context, constraints) => DragTarget<String>(
-        onWillAcceptWithDetails: (details) => true,
-        onAcceptWithDetails: (_) {},
-        builder: (context, candidates, rejected) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: SettingsHeading(
-                    title: l10n.settingsModulesTitle,
-                    caption: l10n.settingsModulesCaption,
-                  ),
+      builder: (context, constraints) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SettingsHeading(
+            title: l10n.settingsModulesTitle,
+            caption: l10n.settingsModulesCaption,
+          ),
+          const SizedBox(height: 16),
+          if (bars.isEmpty)
+            SettingsCard(
+              key: const ValueKey<String>('module-bars-empty'),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Text(
+                l10n.settingsModulesNoBars,
+                style: ShellText.systemBarCaption.copyWith(
+                  color: ShellMediaColors.lightForegroundSecondary,
                 ),
-                if (bar != null)
-                  SettingsResetButton(
-                    key: const ValueKey<String>('reset-modules'),
-                    label: l10n.settingsResetOption(l10n.settingsModulesTitle),
-                    enabled:
-                        !listEquals(bar.modules, BarSettings.knownModules) ||
-                        bar.modulePlacement.isNotEmpty ||
-                        bar.moduleGroups.isNotEmpty,
-                    onPressed: () => modules.add(const ModulesReset()),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            if (bars.isEmpty)
-              SettingsCard(
-                key: const ValueKey<String>('module-bars-empty'),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                child: Text(
-                  l10n.settingsModulesNoBars,
-                  style: ShellText.systemBarCaption.copyWith(
-                    color: ShellMediaColors.lightForegroundSecondary,
-                  ),
-                ),
-              )
-            else ...[
-              SettingsHeading(
-                key: const ValueKey<String>('module-bar-heading'),
-                title: l10n.settingsModulesBarLabel,
               ),
-              const SizedBox(height: 10),
-              Wrap(
-                key: const ValueKey<String>('module-bar-selector'),
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final candidate in bars)
-                    SettingsChoiceChip(
-                      key: ValueKey<String>('module-bar-${candidate.id}'),
-                      label: candidate.id,
-                      selected: candidate.id == bar?.id,
-                      onPressed: () =>
-                          modules.add(ModulesBarSelected(candidate.id)),
-                    ),
-                ],
+            )
+          else
+            for (final bar in bars) ...[
+              _buildBarCard(
+                l10n: l10n,
+                modules: modules,
+                state: state,
+                bar: bar,
+                hidden: hidden,
+                unavailableReasons: unavailableReasons,
+                pageWidth: constraints.maxWidth,
               ),
-              const SizedBox(height: 20),
-              if (bar != null) ...[
-                SettingsHeading(
-                  key: const ValueKey<String>('module-groups-heading'),
-                  title: l10n.settingsModulesGroups,
-                ),
-                const SizedBox(height: 10),
-                SettingsCard(
-                  key: const ValueKey<String>('module-groups-card'),
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Column(
-                    children: [
-                      newGroupTarget(),
-                      for (
-                        var index = 0;
-                        index < bar.moduleGroups.length;
-                        index++
-                      )
-                        groupRow(index, bar.moduleGroups[index]),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                for (final entry in groups.entries) ...[
-                  KeyedSubtree(
-                    key: _zoneHeadingKey(entry.key),
-                    child: SettingsHeading(
-                      key: ValueKey<String>('module-zone-${entry.key.wire}'),
-                      title: _zoneLabel(l10n, entry.key),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  DecoratedBox(
-                    key: _zoneKey(entry.key),
-                    decoration: BoxDecoration(
-                      borderRadius: const BorderRadius.all(Radius.circular(18)),
-                      border:
-                          state.dragging != null &&
-                              state.previewZone == entry.key
-                          ? Border.all(
-                              color: ShellBrandColors.defaultAccent,
-                              width: 1.5,
-                            )
-                          : null,
-                    ),
-                    child: SettingsCard(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Column(
-                        children: [
-                          ...segmentChildren(
-                            entry.key,
-                            entry.value,
-                            constraints.maxWidth,
-                          ),
-                          // The dragged row stays in the tree (collapsed) so the
-                          // drag survives; an emptied zone keeps its hint for the
-                          // whole drag so the layout never toggles under the
-                          // pointer.
-                          if (_visibleModules(
-                            entry.value,
-                            state.dragging,
-                          ).isEmpty)
-                            _dropHere(
-                              label: l10n.settingsModulesEmptyZone,
-                              active: state.previewZone == entry.key,
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                if (enabledUnavailable.isNotEmpty) ...[
-                  SettingsHeading(
-                    key: const ValueKey<String>('module-zone-unavailable'),
-                    title: l10n.settingsModulesUnavailable,
-                  ),
-                  const SizedBox(height: 10),
-                  SettingsCard(
-                    key: const ValueKey<String>('module-zone-unavailable-card'),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Column(
-                      children: [
-                        for (final unavailable in enabledUnavailable)
-                          _UnavailableRow(
-                            key: ValueKey<String>(
-                              'module-unavailable-${unavailable.module}',
-                            ),
-                            module: unavailable.module,
-                            label: moduleLabel(l10n, unavailable.module),
-                            reason: _reasonLabel(l10n, unavailable.reason),
-                            onToggle: (value) => modules.add(
-                              ModulesToggled(
-                                module: unavailable.module,
-                                enabled: value,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                SettingsHeading(
-                  key: const ValueKey<String>('module-zone-disabled'),
-                  title: l10n.settingsModulesDisabled,
-                ),
-                const SizedBox(height: 10),
-                DragTarget<String>(
-                  key: const ValueKey<String>('module-zone-disabled-drop'),
-                  onWillAcceptWithDetails: (_) => true,
-                  onAcceptWithDetails: (details) =>
-                      modules.add(ModulesDroppedOnDisabled(details.data)),
-                  builder: (context, candidates, rejected) => DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: const BorderRadius.all(Radius.circular(18)),
-                      border: candidates.isNotEmpty
-                          ? Border.all(
-                              color: ShellBrandColors.defaultAccent,
-                              width: 1.5,
-                            )
-                          : null,
-                    ),
-                    child: SettingsCard(
-                      key: _disabledKey,
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      // Rows stay in the tree (the dragged one collapses) so the
-                      // drag survives; an emptied section keeps its hint. The
-                      // hint never changes size, so hovering cannot toggle it.
-                      child: Column(
-                        children: [
-                          for (final module in disabled)
-                            moduleRow(
-                              module,
-                              zone: bar.zoneFor(module),
-                              reorderable: false,
-                              draggableOut: true,
-                              feedbackWidth: constraints.maxWidth,
-                              // An unavailable module that is off still belongs
-                              // here: the reason explains why it renders nothing,
-                              // and its toggle is the way back.
-                              note: switch (unavailableReasons[module]) {
-                                null => null,
-                                final reason => _reasonLabel(l10n, reason),
-                              },
-                            ),
-                          if (_visibleModules(disabled, state.dragging).isEmpty)
-                            _dropHere(
-                              label: l10n.settingsModulesEmptyZone,
-                              active: candidates.isNotEmpty,
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+              const SizedBox(height: 16),
             ],
-          ],
-        ),
+        ],
       ),
     );
 
@@ -1090,9 +1447,9 @@ class _RowSlot extends StatelessWidget {
       children: [
         child,
         if (lineAbove)
-          Positioned(left: 16, right: 16, top: 0, height: 3, child: _line()),
+          Positioned(left: 12, right: 12, top: 0, height: 3, child: _line()),
         if (lineBelow)
-          Positioned(left: 16, right: 16, bottom: 0, height: 3, child: _line()),
+          Positioned(left: 12, right: 12, bottom: 0, height: 3, child: _line()),
       ],
     );
   }
@@ -1112,23 +1469,33 @@ class _RowSlot extends StatelessWidget {
 class _UnavailableRow extends StatelessWidget {
   const _UnavailableRow({
     required this.module,
+    required this.barId,
     required this.label,
+    required this.icon,
     required this.reason,
     required this.onToggle,
     super.key,
   });
 
   final String module;
+  final String barId;
   final String label;
+  final IconData icon;
   final String reason;
   final ValueChanged<bool> onToggle;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Row(
         children: [
+          Icon(
+            icon,
+            size: 15,
+            color: ShellMediaColors.lightForegroundSecondary,
+          ),
+          const SizedBox(width: 8),
           Expanded(
             flex: 3,
             child: Text(
@@ -1138,7 +1505,7 @@ class _UnavailableRow extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
           Flexible(
             flex: 2,
             child: Text(
@@ -1153,9 +1520,9 @@ class _UnavailableRow extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           SettingsToggle(
-            key: ValueKey<String>('module-toggle-$module'),
+            key: ValueKey<String>('module-toggle-$module@$barId'),
             label: label,
             enabled: true,
             onChanged: onToggle,
@@ -1169,116 +1536,134 @@ class _UnavailableRow extends StatelessWidget {
 class _ModuleRow extends StatelessWidget {
   const _ModuleRow({
     required this.module,
+    required this.barId,
     required this.label,
+    required this.icon,
     this.note,
-    required this.enabled,
-    required this.reorderable,
-    required this.optionsFocusNode,
-    required this.optionsExpanded,
-    required this.onToggleOptions,
+    required this.checked,
+    required this.draggable,
+    required this.dragData,
     required this.feedbackWidth,
     required this.onDragStart,
     required this.onDragUpdate,
     required this.onDragEnd,
     required this.onToggle,
+    required this.dragKey,
+    required this.toggleKey,
+    required this.actionsKey,
+    required this.optionsKey,
+    required this.optionsFocusNode,
+    required this.optionsExpanded,
+    required this.onToggleOptions,
+    required this.actionsOpen,
+    required this.onToggleActions,
+    required this.actionButtons,
+    required this.reorderable,
     required this.onKeyboardMove,
     required this.onKeyboardZone,
-    required this.keyboardReorder,
+    required this.dragHint,
     super.key,
   });
 
   final String module;
+  final String barId;
   final String label;
+  final IconData icon;
   final String? note;
-  final bool enabled;
-  final bool reorderable;
-  final FocusNode? optionsFocusNode;
-  final bool optionsExpanded;
-  final VoidCallback? onToggleOptions;
+  final bool checked;
+  final bool draggable;
+  final ModuleDragData dragData;
   final double feedbackWidth;
   final VoidCallback onDragStart;
   final ValueChanged<Offset> onDragUpdate;
   final ValueChanged<bool> onDragEnd;
   final ValueChanged<bool> onToggle;
+  final Key dragKey;
+  final Key toggleKey;
+  final Key actionsKey;
+  final Key optionsKey;
+  final FocusNode? optionsFocusNode;
+  final bool optionsExpanded;
+  final VoidCallback? onToggleOptions;
+  final bool actionsOpen;
+  final VoidCallback? onToggleActions;
+  final List<Widget> actionButtons;
+  final bool reorderable;
   final ValueChanged<int> onKeyboardMove;
   final ValueChanged<int> onKeyboardZone;
-
-  /// False for rows lifted out of the Disabled section: Ctrl+Arrow reorder is
-  /// not meaningful there, but Ctrl+Shift+Arrow still assigns a zone.
-  final bool keyboardReorder;
+  final String dragHint;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final header = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       child: Row(
         children: [
           _ModuleDragHandle(
-            key: ValueKey<String>('module-drag-$module'),
+            key: dragKey,
             label: l10n.settingsModuleDrag,
-            hint: keyboardReorder
-                ? l10n.settingsModuleDragHint
-                : l10n.settingsModuleDragZoneHint,
-            enabled: reorderable,
+            hint: dragHint,
+            enabled: draggable,
+            keyboardActive: reorderable,
             onKeyboardMove: onKeyboardMove,
             onKeyboardZone: onKeyboardZone,
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
+          Icon(
+            icon,
+            size: 15,
+            color: checked
+                ? ShellMediaColors.lightForegroundSecondary
+                : ShellMediaColors.lightForegroundSecondary.withValues(
+                    alpha: 0.75,
+                  ),
+          ),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
               label,
               style: ShellText.systemBarValue.copyWith(
-                color: enabled
+                color: checked
                     ? ShellMediaColors.lightForeground
                     : ShellMediaColors.lightForegroundSecondary,
               ),
             ),
           ),
-          if (onToggleOptions != null) ...[
+          if (onToggleActions != null)
+            _ModuleIconButton(
+              key: actionsKey,
+              icon: LucideIcons.ellipsisVertical,
+              label: l10n.settingsModuleActionsLabel(label),
+              expanded: actionsOpen,
+              onPressed: onToggleActions!,
+            ),
+          if (onToggleActions != null) const SizedBox(width: 6),
+          if (onToggleOptions != null)
             _ModuleOptionsButton(
-              key: ValueKey<String>('module-options-$module'),
+              key: optionsKey,
               focusNode: optionsFocusNode!,
               label: l10n.settingsModuleOptions(label),
               expanded: optionsExpanded,
               onPressed: onToggleOptions!,
             ),
-            const SizedBox(width: 8),
-          ],
+          if (onToggleOptions != null) const SizedBox(width: 8),
           SettingsToggle(
-            key: ValueKey<String>('module-toggle-$module'),
+            key: toggleKey,
             label: label,
-            enabled: enabled,
+            enabled: checked,
             onChanged: onToggle,
           ),
         ],
       ),
     );
-    final Widget top = !reorderable
-        ? header
-        // The row travels whole and its slot closes behind it; the proxy
-        // keeps the segment's width so the move previews its landing shape.
-        : Draggable<String>(
-            data: module,
-            maxSimultaneousDrags: 1,
-            feedback: SizedBox(
-              key: const ValueKey<String>('module-drag-feedback'),
-              width: feedbackWidth,
-              child: _DragFeedback(label: label),
-            ),
-            childWhenDragging: const SizedBox.shrink(),
-            onDragStarted: onDragStart,
-            onDragUpdate: (details) => onDragUpdate(details.globalPosition),
-            onDragEnd: (details) => onDragEnd(details.wasAccepted),
-            child: header,
-          );
-    return Column(
+    final Widget content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        top,
+        header,
         if (note case final note?)
           Padding(
-            padding: const EdgeInsets.only(left: 64, right: 16, top: 2),
+            padding: const EdgeInsets.only(left: 56, right: 12, top: 2),
             child: Text(
               note,
               maxLines: 2,
@@ -1290,12 +1675,39 @@ class _ModuleRow extends StatelessWidget {
               ),
             ),
           ),
+        if (actionsOpen && actionButtons.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),
+            child: Wrap(spacing: 6, runSpacing: 6, children: actionButtons),
+          ),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (draggable)
+          Draggable<ModuleDragData>(
+            data: dragData,
+            maxSimultaneousDrags: 1,
+            feedback: SizedBox(
+              key: const ValueKey<String>('module-drag-feedback'),
+              width: feedbackWidth,
+              child: _DragFeedback(module: module, label: label, icon: icon),
+            ),
+            childWhenDragging: const SizedBox.shrink(),
+            onDragStarted: onDragStart,
+            onDragUpdate: (details) => onDragUpdate(details.globalPosition),
+            onDragEnd: (details) => onDragEnd(details.wasAccepted),
+            child: content,
+          )
+        else
+          content,
       ],
     );
   }
 }
 
-/// Compact pill-like control used by group rows and member chips.
+/// Compact pill-like control used by group rows and row action panels.
 class _GroupControlButton extends StatefulWidget {
   const _GroupControlButton({
     required this.label,
@@ -1382,24 +1794,32 @@ class _GroupControlButtonState extends State<_GroupControlButton> {
   }
 }
 
-/// One member of a module group with a remove action; enabled members are
-/// draggable to another group row or the New group target.
+/// One member of a module group with a remove action; the whole chip is
+/// draggable to a lane (leave the group) or to another group card (move).
 class _GroupMemberChip extends StatelessWidget {
   const _GroupMemberChip({
     required this.module,
     required this.label,
-    required this.draggable,
+    required this.icon,
+    required this.dragData,
     required this.removeKey,
     required this.removeLabel,
+    required this.onDragStart,
+    required this.onDragUpdate,
+    required this.onDragEnd,
     required this.onRemove,
     super.key,
   });
 
   final String module;
   final String label;
-  final bool draggable;
+  final IconData icon;
+  final ModuleDragData dragData;
   final Key removeKey;
   final String removeLabel;
+  final VoidCallback onDragStart;
+  final ValueChanged<Offset> onDragUpdate;
+  final VoidCallback onDragEnd;
   final VoidCallback onRemove;
 
   Widget _chip({required bool withRemove}) {
@@ -1411,11 +1831,17 @@ class _GroupMemberChip extends StatelessWidget {
       ),
       child: Padding(
         padding: withRemove
-            ? const EdgeInsets.only(left: 10, right: 4, top: 3, bottom: 3)
+            ? const EdgeInsets.only(left: 9, right: 3, top: 3, bottom: 3)
             : const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Icon(
+              icon,
+              size: 12,
+              color: ShellMediaColors.lightForegroundSecondary,
+            ),
+            const SizedBox(width: 5),
             Text(label, style: ShellText.systemBarValue.copyWith(fontSize: 12)),
             if (withRemove) ...[
               const SizedBox(width: 4),
@@ -1434,19 +1860,18 @@ class _GroupMemberChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final chip = _chip(withRemove: true);
-    if (!draggable) {
-      return chip;
-    }
-    return Draggable<String>(
-      data: module,
+    return Draggable<ModuleDragData>(
+      data: dragData,
       maxSimultaneousDrags: 1,
       feedback: _chip(withRemove: false),
       childWhenDragging: Opacity(
         opacity: 0.35,
         child: _chip(withRemove: false),
       ),
-      child: chip,
+      onDragStarted: onDragStart,
+      onDragUpdate: (details) => onDragUpdate(details.globalPosition),
+      onDragEnd: (_) => onDragEnd(),
+      child: _chip(withRemove: true),
     );
   }
 }
@@ -1524,6 +1949,102 @@ class _ModuleOptionsButtonState extends State<_ModuleOptionsButton> {
                       padding: const EdgeInsets.all(2),
                       child: Icon(
                         LucideIcons.settings,
+                        size: 15,
+                        color: widget.expanded
+                            ? ShellBrandColors.defaultAccent
+                            : ShellMediaColors.lightForegroundSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Overflow button opening a row's keyboard- and pointer-reachable actions.
+class _ModuleIconButton extends StatefulWidget {
+  const _ModuleIconButton({
+    required this.icon,
+    required this.label,
+    required this.expanded,
+    required this.onPressed,
+    super.key,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool expanded;
+  final VoidCallback onPressed;
+
+  @override
+  State<_ModuleIconButton> createState() => _ModuleIconButtonState();
+}
+
+class _ModuleIconButtonState extends State<_ModuleIconButton> {
+  final FocusNode _focus = FocusNode(debugLabel: 'module-row-action');
+  var _focused = false;
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _activate() {
+    _focus.requestFocus();
+    widget.onPressed();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      expanded: widget.expanded,
+      label: widget.label,
+      onTap: _activate,
+      child: ExcludeSemantics(
+        child: FocusableActionDetector(
+          focusNode: _focus,
+          onShowFocusHighlight: (value) => setState(() => _focused = value),
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                _activate();
+                return null;
+              },
+            ),
+          },
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _activate,
+              child: SizedBox.square(
+                dimension: 24,
+                child: Center(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: _focused
+                          ? Border.all(
+                              color: ShellBrandColors.defaultAccent,
+                              width: 1.5,
+                            )
+                          : null,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(
+                        widget.icon,
                         size: 15,
                         color: widget.expanded
                             ? ShellBrandColors.defaultAccent
@@ -1664,10 +2185,6 @@ class _ModuleOptionsOverlayState extends State<_ModuleOptionsOverlay> {
                                     child: Row(
                                       children: [
                                         Expanded(
-                                          // The route label already names the
-                                          // inspector; keep the visible title
-                                          // out of the tree so it is not read
-                                          // twice.
                                           child: ExcludeSemantics(
                                             child: Text(
                                               l10n.settingsModuleOptions(label),
@@ -1831,6 +2348,7 @@ class _ModuleDragHandle extends StatefulWidget {
     required this.label,
     required this.hint,
     required this.enabled,
+    required this.keyboardActive,
     required this.onKeyboardMove,
     required this.onKeyboardZone,
     super.key,
@@ -1839,6 +2357,9 @@ class _ModuleDragHandle extends StatefulWidget {
   final String label;
   final String hint;
   final bool enabled;
+
+  /// Whether Ctrl/Alt+Arrow shortcuts are meaningful on this row.
+  final bool keyboardActive;
   final ValueChanged<int> onKeyboardMove;
   final ValueChanged<int> onKeyboardZone;
 
@@ -1884,8 +2405,10 @@ class _ModuleDragHandleState extends State<_ModuleDragHandle> {
             focusNode: _focus,
             canRequestFocus: widget.enabled,
             onKeyEvent: (node, event) {
-              if (event is! KeyDownEvent ||
-                  !HardwareKeyboard.instance.isControlPressed) {
+              if (!widget.keyboardActive ||
+                  event is! KeyDownEvent ||
+                  !(HardwareKeyboard.instance.isControlPressed ||
+                      HardwareKeyboard.instance.isAltPressed)) {
                 return KeyEventResult.ignored;
               }
               final shift = HardwareKeyboard.instance.isShiftPressed;
@@ -1936,9 +2459,15 @@ class _ModuleDragHandleState extends State<_ModuleDragHandle> {
 /// The lifted row under the pointer: the row's own layout at the segment's
 /// width, so the proxy reads as the row moving rather than a floating label.
 class _DragFeedback extends StatelessWidget {
-  const _DragFeedback({required this.label});
+  const _DragFeedback({
+    required this.module,
+    required this.label,
+    required this.icon,
+  });
 
+  final String module;
   final String label;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -1949,7 +2478,7 @@ class _DragFeedback extends StatelessWidget {
         border: Border.all(color: SettingsColors.outline),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
         child: Row(
           children: [
             SizedBox.square(
@@ -1962,7 +2491,13 @@ class _DragFeedback extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 8),
+            Icon(
+              icon,
+              size: 15,
+              color: ShellMediaColors.lightForegroundSecondary,
+            ),
+            const SizedBox(width: 8),
             Expanded(child: Text(label, style: ShellText.systemBarValue)),
             SettingsToggle(label: label, enabled: true, onChanged: (_) {}),
           ],

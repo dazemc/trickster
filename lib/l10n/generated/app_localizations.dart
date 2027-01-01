@@ -1799,6 +1799,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remove {name} from its group'**
   String settingsModuleGroupRemove(String name);
+
+  /// Heading for modules not enabled on one bar, available to drag in.
+  ///
+  /// In en, this message translates to:
+  /// **'Available modules'**
+  String get settingsModulesAvailable;
+
+  /// Read-only summary under a bar name on the Modules page.
+  ///
+  /// In en, this message translates to:
+  /// **'{side} · {thickness} px · {outputs}'**
+  String settingsModulesBarSummary(String side, int thickness, String outputs);
+
+  /// Accessible label for resetting one bar's module layout.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset {bar} modules'**
+  String settingsModulesResetBar(String bar);
+
+  /// Accessible label for a row's overflow actions button.
+  ///
+  /// In en, this message translates to:
+  /// **'Module actions'**
+  String get settingsModuleActions;
+
+  /// Accessible label for one module row's actions button.
+  ///
+  /// In en, this message translates to:
+  /// **'{module} actions'**
+  String settingsModuleActionsLabel(String module);
+
+  /// Action moving an enabled module to another lane.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to {zone}'**
+  String settingsModuleMoveToZone(String zone);
+
+  /// Action enabling an available module in a lane.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to {zone}'**
+  String settingsModuleAddToZone(String zone);
+
+  /// Action grouping one module with another module on the same bar.
+  ///
+  /// In en, this message translates to:
+  /// **'Group with {module}'**
+  String settingsModuleGroupWith(String module);
+
+  /// Accessible hint on a placement lane drop target.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop modules in the {zone} zone'**
+  String settingsModuleLaneHint(String zone);
 }
 
 class _AppLocalizationsDelegate

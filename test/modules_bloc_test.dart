@@ -131,38 +131,33 @@ void main() {
     modules.add(const ModulesOptionsToggled('cpu'));
     await modules.stream.firstWhere((state) => state.optionsModule == 'cpu');
     modules.add(
-      const ModulesDragStarted(module: 'clock', zone: ModuleZone.trailing),
+      const ModulesDragStarted(
+        module: 'clock',
+        fromBarId: 'default',
+        zone: ModuleZone.trailing,
+      ),
     );
     await modules.stream.firstWhere((state) => state.dragging == 'clock');
     expect(modules.state.optionsModule, isNull);
   });
 
-  test(
-    'disabling or dropping the active module clears its inspector',
-    () async {
-      final settings = SettingsAppBloc();
-      addTearDown(settings.close);
-      final modules = ModulesBloc(
-        settings: settings,
-        availabilityProbe: () => const <ModuleAvailability>[],
-      );
-      addTearDown(modules.close);
+  test('disabling the active module clears its inspector', () async {
+    final settings = SettingsAppBloc();
+    addTearDown(settings.close);
+    final modules = ModulesBloc(
+      settings: settings,
+      availabilityProbe: () => const <ModuleAvailability>[],
+    );
+    addTearDown(modules.close);
 
-      modules.add(const ModulesOptionsToggled('clock'));
-      await modules.stream.firstWhere(
-        (state) => state.optionsModule == 'clock',
-      );
-      modules.add(const ModulesToggled(module: 'clock', enabled: false));
-      await modules.stream.firstWhere((state) => state.optionsModule == null);
-      expect(modules.state.optionsModule, isNull);
-
-      modules.add(const ModulesOptionsToggled('cpu'));
-      await modules.stream.firstWhere((state) => state.optionsModule == 'cpu');
-      modules.add(const ModulesDroppedOnDisabled('cpu'));
-      await modules.stream.firstWhere((state) => state.dropHandled);
-      expect(modules.state.optionsModule, isNull);
-    },
-  );
+    modules.add(const ModulesOptionsToggled('clock'));
+    await modules.stream.firstWhere((state) => state.optionsModule == 'clock');
+    modules.add(
+      const ModulesToggled(module: 'clock', enabled: false, barId: 'default'),
+    );
+    await modules.stream.firstWhere((state) => state.optionsModule == null);
+    expect(modules.state.optionsModule, isNull);
+  });
 
   test('disabled unavailable modules keep their options open', () async {
     final settings = SettingsAppBloc();
@@ -512,7 +507,7 @@ void main() {
     await modules.stream.firstWhere(
       (state) => state.optionsModule == 'network',
     );
-    modules.add(const ModulesReset());
+    modules.add(const ModulesReset(barId: 'default'));
     final closed = await modules.stream.firstWhere(
       (state) => state.optionsModule == null,
     );
@@ -521,7 +516,7 @@ void main() {
     // An available module keeps its inspector across the same reset.
     modules.add(const ModulesOptionsToggled('clock'));
     await modules.stream.firstWhere((state) => state.optionsModule == 'clock');
-    modules.add(const ModulesReset());
+    modules.add(const ModulesReset(barId: 'default'));
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(modules.state.optionsModule, 'clock');
   });
@@ -557,14 +552,16 @@ void main() {
     await modules.stream.firstWhere(
       (state) => state.optionsModule == 'network',
     );
-    modules.add(const ModulesToggled(module: 'network', enabled: true));
+    modules.add(
+      const ModulesToggled(module: 'network', enabled: true, barId: 'default'),
+    );
     final closed = await modules.stream.firstWhere(
       (state) => state.optionsModule == null,
     );
     expect(closed.optionsModule, isNull);
   });
 
-  test('a disabled-row drag previews nothing until a real zone', () async {
+  test('a pool drag previews nothing until a real lane', () async {
     final settings = SettingsAppBloc();
     addTearDown(settings.close);
     settings.add(
@@ -587,30 +584,28 @@ void main() {
     addTearDown(modules.close);
 
     modules.add(
-      ModulesDragStarted(
-        module: 'gpu',
-        zone: settings.settings.zoneFor('gpu'),
-        fromDisabled: true,
-      ),
+      const ModulesDragStarted(module: 'gpu', fromBarId: null, fromPool: true),
     );
     final started = await modules.stream.firstWhere(
       (state) => state.dragging == 'gpu',
     );
-    expect(started.draggingFromDisabled, isTrue);
+    expect(started.draggingFromPool, isTrue);
+    expect(started.previewBarId, isNull);
     expect(started.previewZone, isNull);
-    expect(started.previewIndex, 0);
 
     modules.add(
       const ModulesDragPreviewed(
+        barId: 'default',
         zone: ModuleZone.leading,
-        index: 0,
+        before: null,
         position: Offset(10, 20),
       ),
     );
     final previewed = await modules.stream.firstWhere(
       (state) => state.previewZone == ModuleZone.leading,
     );
-    expect(previewed.previewIndex, 0);
+    expect(previewed.previewBarId, 'default');
+    expect(previewed.previewBefore, isNull);
     expect(previewed.lastPointer, const Offset(10, 20));
   });
 
@@ -624,11 +619,13 @@ void main() {
       ],
       optionsModule: 'clock',
       dragging: 'tray',
-      draggingFromDisabled: true,
+      draggingFromBarId: 'secondary',
+      draggingFromZone: ModuleZone.center,
+      draggingFromGroup: true,
+      previewBarId: 'default',
       previewZone: ModuleZone.trailing,
-      previewIndex: 2,
+      previewBefore: 'cpu',
       lastPointer: Offset(12, 34),
-      dropHandled: true,
     );
     expect(ModulesState.fromJson(state.toJson()), state);
   });
@@ -663,5 +660,141 @@ void main() {
       ModulesAvailabilityLoaded(probe()),
       ModulesAvailabilityLoaded(probe()),
     );
+  });
+
+  test('lane entries place groups, including singletons, in their zone', () {
+    final bar = BarDefinition(
+      id: 'default',
+      modules: const ['apps', 'clock', 'cpu', 'ram'],
+      modulePlacement: const {'clock': ModuleZone.center},
+      moduleGroups: const [
+        ['cpu', 'ram'],
+        ['apps'],
+      ],
+    );
+    final entries = laneEntriesForBar(bar, const []);
+    expect(entries[ModuleZone.leading]!.single.isGroup, isTrue);
+    expect(entries[ModuleZone.leading]!.single.modules, ['apps']);
+    expect(entries[ModuleZone.center]!.single.modules, ['clock']);
+    expect(entries[ModuleZone.trailing]!.single.isGroup, isTrue);
+    expect(entries[ModuleZone.trailing]!.single.modules, ['cpu', 'ram']);
+    expect(entries[ModuleZone.trailing]!.single.anchorModule, 'cpu');
+    expect(entries[ModuleZone.trailing]!.single.lastIndex, 3);
+  });
+
+  testWidgets('placing across bars moves the module and mirrors default only', (
+    tester,
+  ) async {
+    final settings = SettingsAppBloc();
+    addTearDown(settings.close);
+    settings.add(
+      SettingsAppPreviewed(
+        BarSettings(
+          bars: [
+            BarDefinition(id: 'default'),
+            BarDefinition(id: 'secondary'),
+          ],
+          barsDefined: true,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(settings.settings.bars, isNotEmpty);
+    final modules = ModulesBloc(
+      settings: settings,
+      availabilityProbe: () => const <ModuleAvailability>[],
+    );
+    addTearDown(modules.close);
+
+    modules.add(
+      const ModulesPlaced(
+        module: 'clock',
+        fromBarId: 'default',
+        toBarId: 'secondary',
+        zone: ModuleZone.leading,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    var stored = settings.settings;
+    expect(stored.bars[0].includes('clock'), isFalse);
+    expect(stored.bars[0].zoneFor('clock'), ModuleZone.trailing);
+    expect(stored.bars[1].includes('clock'), isTrue);
+    expect(stored.bars[1].zoneFor('clock'), ModuleZone.leading);
+    // The default bar changed, so the top-level mirror follows it.
+    expect(stored.modules, isNot(contains('clock')));
+
+    // Editing only the non-default bar leaves the mirror alone.
+    final mirrored = stored.modules;
+    modules.add(
+      const ModulesToggled(module: 'cpu', enabled: false, barId: 'secondary'),
+    );
+    await tester.pump();
+    await tester.pump();
+    stored = settings.settings;
+    expect(stored.bars[1].includes('cpu'), isFalse);
+    expect(stored.modules, mirrored);
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('grouping two modules preserves strip order and joins groups', (
+    tester,
+  ) async {
+    final settings = SettingsAppBloc();
+    addTearDown(settings.close);
+    settings.add(
+      SettingsAppPreviewed(
+        const BarSettings(modules: ['clock', 'cpu', 'ram', 'network']),
+      ),
+    );
+    await tester.pump();
+    expect(settings.settings.modules, hasLength(4));
+    final modules = ModulesBloc(
+      settings: settings,
+      availabilityProbe: () => const <ModuleAvailability>[],
+    );
+    addTearDown(modules.close);
+
+    modules.add(
+      const ModulesGroupedWith(module: 'ram', other: 'clock', barId: 'default'),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(settings.settings.moduleGroups, [
+      ['clock', 'ram'],
+    ]);
+
+    modules.add(
+      const ModulesGroupedWith(module: 'cpu', other: 'clock', barId: 'default'),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(settings.settings.moduleGroups, [
+      ['clock', 'ram', 'cpu'],
+    ]);
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  test('pruneOptionsForBars keeps inspectors visible on any bar', () {
+    final bars = [
+      BarDefinition(id: 'default', modules: const ['clock', 'network']),
+      BarDefinition(id: 'secondary', modules: const ['clock']),
+    ];
+    const unavailable = [
+      ModuleAvailability(
+        module: 'network',
+        reason: ModuleUnavailableReason.noNetwork,
+      ),
+    ];
+    expect(pruneOptionsForBars('network', bars, unavailable), 'network');
+    final hiddenEverywhere = [
+      BarDefinition(id: 'default', modules: const ['clock', 'network']),
+      BarDefinition(id: 'secondary', modules: const ['network']),
+    ];
+    expect(
+      pruneOptionsForBars('network', hiddenEverywhere, unavailable),
+      isNull,
+    );
+    expect(pruneOptionsForBars('network', const [], unavailable), isNull);
   });
 }
