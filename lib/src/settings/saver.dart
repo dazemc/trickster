@@ -63,10 +63,28 @@ class DebouncedSaver {
   /// end, so replaying the batch rewrites that field once at its latest value.
   /// Keys must be stable per field (and per module where field names repeat),
   /// never derived from the value. Unkeyed applies append as before.
-  void apply(BarSettings Function(BarSettings) change, {Object? coalesceKey}) {
+  ///
+  /// [delay] overrides the saver's default quiet period for this apply, so a
+  /// page that documents a 250 ms debounce keeps it even while another page
+  /// shares the same saver.
+  void apply(
+    BarSettings Function(BarSettings) change, {
+    Object? coalesceKey,
+    Duration? delay,
+  }) {
     _base ??= bloc.settings;
     final next = change(_pending ?? bloc.settings);
     _pending = next;
+    _retain(change, coalesceKey);
+    _timer?.cancel();
+    _timer = Timer(delay ?? this.delay, () {
+      _timer = null;
+      _saveComposed();
+    });
+    _schedulePreview();
+  }
+
+  void _retain(BarSettings Function(BarSettings) change, Object? coalesceKey) {
     if (coalesceKey == null) {
       _changes[_UnkeyedChange()] = change;
     } else {
@@ -75,11 +93,9 @@ class DebouncedSaver {
       _changes.remove(coalesceKey);
       _changes[coalesceKey] = change;
     }
-    _timer?.cancel();
-    _timer = Timer(delay, () {
-      _timer = null;
-      _saveComposed();
-    });
+  }
+
+  void _schedulePreview() {
     if (_previewScheduled) {
       return;
     }
@@ -91,6 +107,31 @@ class DebouncedSaver {
         bloc.add(SettingsAppPreviewed(pending));
       }
     });
+  }
+
+  /// Applies [change] and writes it immediately, composing with any edit still
+  /// waiting on the debounce and skipping the timer. Discrete choices (edge,
+  /// output selection, rename, add/remove/reorder) use this so they persist
+  /// before the next frame, while a slider keeps [apply]'s debounce.
+  void applyNow(
+    BarSettings Function(BarSettings) change, {
+    Object? coalesceKey,
+  }) {
+    _base ??= bloc.settings;
+    final next = change(_pending ?? bloc.settings);
+    _pending = next;
+    _retain(change, coalesceKey);
+    _timer?.cancel();
+    _timer = null;
+    final pending = _composedPending();
+    _pending = null;
+    _base = null;
+    _changes.clear();
+    if (pending == null || bloc.isClosed) {
+      return;
+    }
+    bloc.add(SettingsAppPreviewed(pending));
+    bloc.add(SettingsAppSaveRequested(pending));
   }
 
   /// Writes the pending edit now. [wait] waits for the bloc to finish the

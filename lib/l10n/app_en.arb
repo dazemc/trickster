@@ -508,6 +508,14 @@
   "@settingsModulesCaption": {
     "description": "Caption under the modules page title."
   },
+  "settingsModulesBarLabel": "Bar",
+  "@settingsModulesBarLabel": {
+    "description": "Heading above the bar selector on the Modules page."
+  },
+  "settingsModulesNoBars": "No bars are configured. Add a bar on the Displays page to edit its modules.",
+  "@settingsModulesNoBars": {
+    "description": "Shown on the Modules page when the document defines no bars."
+  },
   "settingsResetOption": "Reset {option}",
   "@settingsResetOption": {
     "description": "Accessible label for a control that reverts one option.",
@@ -801,6 +809,50 @@
   "settingsOutputsSaveError": "Could not save display settings; the bar keeps its previous placement.",
   "@settingsOutputsSaveError": {
     "description": "Inline error banner when an outputs.conf write fails."
+  },
+  "settingsBarsTitle": "Bars",
+  "@settingsBarsTitle": {
+    "description": "Heading above the list of independent bars on the Displays page."
+  },
+  "settingsBarsCaption": "Each bar has its own edge, thickness, outputs, and module layout.",
+  "@settingsBarsCaption": {
+    "description": "Caption describing independent bars."
+  },
+  "settingsBarsEmpty": "No bars are configured. The bar renders nothing until you add one.",
+  "@settingsBarsEmpty": {
+    "description": "Shown on the Displays page when the document defines no bars."
+  },
+  "settingsBarAdd": "Add bar",
+  "@settingsBarAdd": {
+    "description": "Button that appends a new bar definition."
+  },
+  "settingsBarRemove": "Remove bar",
+  "@settingsBarRemove": {
+    "description": "Button that removes one bar definition."
+  },
+  "settingsBarUp": "Move up",
+  "@settingsBarUp": {
+    "description": "Button that moves a bar earlier in the list."
+  },
+  "settingsBarDown": "Move down",
+  "@settingsBarDown": {
+    "description": "Button that moves a bar later in the list."
+  },
+  "settingsBarRenameLabel": "Name",
+  "@settingsBarRenameLabel": {
+    "description": "Label above the editable bar id."
+  },
+  "settingsBarRename": "Rename",
+  "@settingsBarRename": {
+    "description": "Button that commits a bar rename."
+  },
+  "settingsBarRenameEmpty": "A bar name is required.",
+  "@settingsBarRenameEmpty": {
+    "description": "Inline validation error when a bar rename is empty."
+  },
+  "settingsBarRenameDuplicate": "Another bar already uses this name.",
+  "@settingsBarRenameDuplicate": {
+    "description": "Inline validation error when a bar rename duplicates another bar id."
   },
   "settingsHiddenNote": "Hidden removes the bar; edge, thickness, and output selection are ignored.",
   "@settingsHiddenNote": {

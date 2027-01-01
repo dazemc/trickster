@@ -17,20 +17,26 @@ import 'package:trickster/src/settings/pages/displays.dart';
 
 void main() {
   late Directory directory;
+  late File settingsFile;
   late File outputsFile;
 
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('trickster-displays');
+    settingsFile = File('${directory.path}/settings.json');
     outputsFile = File('${directory.path}/outputs.conf');
   });
 
   tearDown(() => directory.delete(recursive: true));
 
-  testWidgets('a failed outputs write is visible and stays unapplied', (
+  testWidgets('a failed settings write is visible and stays unapplied', (
     tester,
   ) async {
-    final failing = _FailingOutputsTransport();
-    final bloc = _bloc(outputsFile, outputsSocket: failing);
+    final failing = _FailingSettingsTransport();
+    final bloc = _bloc(
+      settingsFile: settingsFile,
+      outputsFile: outputsFile,
+      settingsSocket: failing,
+    );
     addTearDown(bloc.close);
     await _load(bloc);
     await _pump(tester, bloc);
@@ -38,26 +44,29 @@ void main() {
     final l10n = AppLocalizationsEn();
     expect(find.text(l10n.settingsOutputsSaveError), findsNothing);
 
-    final failed = bloc.stream.firstWhere(
-      (state) => state.outputsError != null,
-    );
+    final failed = bloc.stream.firstWhere((state) => state.error != null);
     await tester.tap(find.byKey(const ValueKey<String>('side-bottom')));
     final state = await failed;
     await tester.pumpAndSettle();
 
-    expect(state.outputsError, contains('read-only'));
+    expect(state.error, contains('read-only'));
     expect(find.text(l10n.settingsOutputsSaveError), findsOneWidget);
     expect(find.textContaining('read-only'), findsOneWidget);
     expect(failing.writes, 1);
     // The transport never accepted the change, so the document it still
     // serves is the original placement. The banner says the bar keeps it.
-    expect(OutputsConfig.parse(await failing.read()).side, SystemBarSide.top);
+    final current = BarSettings.decode((await failing.read()).json);
+    expect(
+      current.effectiveBars(const OutputsConfig()).single.side,
+      SystemBarSide.top,
+    );
+    expect(outputsFile.existsSync(), isFalse);
   });
 
   testWidgets('a pending slider preview is saved on direct unmount', (
     tester,
   ) async {
-    final bloc = _bloc(outputsFile);
+    final bloc = _bloc(settingsFile: settingsFile, outputsFile: outputsFile);
     addTearDown(bloc.close);
     await _load(bloc);
     await _pump(tester, bloc);
@@ -71,32 +80,35 @@ void main() {
     await gesture.moveBy(const Offset(80, 0));
     await tester.pump();
 
-    final pending = bloc.outputs.thickness;
+    final pending = bloc.settings.effectiveBars(bloc.outputs).single.thickness;
     expect(pending, isNot(32));
     // The 250ms debounce has not fired; the only way this value survives is
-    // the page's dispose hook enqueueing it explicitly.
-    expect(outputsFile.existsSync(), isFalse);
+    // the saver flush on dispose.
+    expect(
+      BarSettings.decode(settingsFile.readAsStringSync()).barsDefined,
+      isFalse,
+    );
 
     await tester.pumpWidget(const SizedBox());
     await gesture.cancel();
 
     for (var attempt = 0; attempt < 50; attempt++) {
-      if (outputsFile.existsSync()) {
+      final decoded = BarSettings.decode(settingsFile.readAsStringSync());
+      if (decoded.barsDefined) {
         break;
       }
       await tester.pump(const Duration(milliseconds: 10));
     }
-    expect(outputsFile.existsSync(), isTrue);
-    expect(
-      OutputsConfig.parse(outputsFile.readAsStringSync()).thickness,
-      pending,
-    );
+    final decoded = BarSettings.decode(settingsFile.readAsStringSync());
+    expect(decoded.barsDefined, isTrue);
+    expect(decoded.bars.single.thickness, pending);
+    expect(outputsFile.existsSync(), isFalse);
   });
 
   testWidgets('hidden ignores and discards the visible selection', (
     tester,
   ) async {
-    final bloc = _bloc(outputsFile);
+    final bloc = _bloc(settingsFile: settingsFile, outputsFile: outputsFile);
     addTearDown(bloc.close);
     await _load(bloc);
     await _pump(tester, bloc);
@@ -104,38 +116,40 @@ void main() {
     final l10n = AppLocalizationsEn();
     await tester.tap(find.byKey(const ValueKey<String>('output-eDP-1')));
     await tester.pumpAndSettle();
-    expect(
-      outputsFile.readAsStringSync(),
-      contains('system_bar=top,32,HDMI-A-1'),
-    );
+    var decoded = BarSettings.decode(settingsFile.readAsStringSync());
+    expect(decoded.bars.single.connectors, const <String>['HDMI-A-1']);
+    expect(outputsFile.existsSync(), isFalse);
 
     await tester.tap(find.byKey(const ValueKey<String>('side-hidden')));
     await tester.pumpAndSettle();
-    expect(outputsFile.readAsStringSync(), contains('system_bar=hidden'));
+    decoded = BarSettings.decode(settingsFile.readAsStringSync());
+    expect(decoded.bars.single.side, SystemBarSide.hidden);
+    expect(decoded.bars.single.connectors, isEmpty);
     expect(find.text(l10n.settingsHiddenNote), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('output-eDP-1')), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey<String>('side-top')));
     await tester.pumpAndSettle();
-    final parsed = OutputsConfig.parse(outputsFile.readAsStringSync());
-    expect(parsed.side, SystemBarSide.top);
-    expect(parsed.thickness, 32);
-    expect(parsed.connectors, isEmpty);
+    decoded = BarSettings.decode(settingsFile.readAsStringSync());
+    final bar = decoded.bars.single;
+    expect(bar.side, SystemBarSide.top);
+    expect(bar.thickness, 32);
+    expect(bar.connectors, isEmpty);
     expect(find.text(l10n.settingsHiddenNote), findsNothing);
     expect(find.text(l10n.settingsOutputAll), findsOneWidget);
+    expect(outputsFile.existsSync(), isFalse);
   });
 }
 
-SettingsAppBloc _bloc(
-  File outputsFile, {
-  OutputsDocumentTransport? outputsSocket,
+SettingsAppBloc _bloc({
+  required File settingsFile,
+  required File outputsFile,
+  SettingsDocumentTransport? settingsSocket,
 }) {
   return SettingsAppBloc(
-    socket: _MemorySettingsTransport(),
-    file: FileSettingsTransport(
-      File('${outputsFile.parent.path}/settings.json'),
-    ),
-    outputsSocket: outputsSocket ?? _NoBarOutputsTransport(),
+    socket: settingsSocket ?? _NoBarSettingsTransport(),
+    file: FileSettingsTransport(settingsFile, asyncLock: false),
+    outputsSocket: _NoBarOutputsTransport(),
     outputsFile: FileOutputsTransport(outputsFile),
     layerShell: _FakeLayerShell(),
   );
@@ -156,9 +170,18 @@ Future<void> _pump(WidgetTester tester, SettingsAppBloc bloc) {
       value: bloc,
       child: TricksterLocalizationScope(
         locale: const Locale('en'),
-        child: const SingleChildScrollView(
-          padding: EdgeInsets.all(24),
-          child: DisplaysPage(),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Overlay(
+            initialEntries: [
+              OverlayEntry(
+                builder: (_) => const SingleChildScrollView(
+                  padding: EdgeInsets.all(24),
+                  child: DisplaysPage(),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     ),
@@ -175,16 +198,36 @@ class _FakeLayerShell extends LayerShell {
   ];
 }
 
-class _MemorySettingsTransport implements SettingsDocumentTransport {
+class _NoBarSettingsTransport implements SettingsDocumentTransport {
   @override
   Future<SettingsDocument> read() async =>
-      SettingsDocument(revision: 1, json: const BarSettings().encode());
+      throw const ControlSocketException('no bar');
 
   @override
   Future<SettingsDocument> write({
     required int expectedRevision,
     required String document,
-  }) async => throw UnimplementedError();
+  }) async => throw const ControlSocketException('no bar');
+}
+
+class _FailingSettingsTransport implements SettingsDocumentTransport {
+  var writes = 0;
+  final _document = SettingsDocument(
+    revision: 1,
+    json: const BarSettings().encode(),
+  );
+
+  @override
+  Future<SettingsDocument> read() async => _document;
+
+  @override
+  Future<SettingsDocument> write({
+    required int expectedRevision,
+    required String document,
+  }) async {
+    writes += 1;
+    throw FileSystemException('read-only file system', _document.json);
+  }
 }
 
 class _NoBarOutputsTransport implements OutputsDocumentTransport {
@@ -194,21 +237,4 @@ class _NoBarOutputsTransport implements OutputsDocumentTransport {
   @override
   Future<String> write(String document) async =>
       throw const ControlSocketException('no bar');
-}
-
-class _FailingOutputsTransport implements OutputsDocumentTransport {
-  var writes = 0;
-  final _document = const OutputsConfig(
-    side: SystemBarSide.top,
-    thickness: 32,
-  ).encode();
-
-  @override
-  Future<String> read() async => _document;
-
-  @override
-  Future<String> write(String document) async {
-    writes += 1;
-    throw FileSystemException('read-only file system', _document);
-  }
 }

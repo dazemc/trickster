@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:trickster/src/config/settings.dart';
+import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/services/brightness.dart';
 import 'package:trickster/src/services/gpu.dart';
 import 'package:trickster/src/services/network.dart';
@@ -37,6 +38,42 @@ enum ModuleUnavailableReason {
   noNetwork,
   noKeyboardLayoutBackend,
   noBacklight,
+}
+
+/// Every module configured on at least one effective bar, in the catalog's
+/// order (unknown names keep their first-seen order after the catalog).
+Set<String> configuredModulesAcrossBars(
+  BarSettings settings,
+  OutputsConfig outputs,
+) {
+  final union = <String>{};
+  for (final bar in settings.effectiveBars(outputs)) {
+    union.addAll(bar.modules);
+  }
+  return {
+    for (final module in BarSettings.knownModules)
+      if (union.contains(module)) module,
+    for (final module in union)
+      if (!BarSettings.knownModules.contains(module)) module,
+  };
+}
+
+/// The document shape the availability probe reads. Hardware availability is
+/// machine-wide, so a probe triggered while one bar is selected still covers
+/// the union of every bar's configured modules rather than only that bar's.
+BarSettings availabilityProbeSettings(
+  BarSettings settings,
+  OutputsConfig outputs,
+) {
+  if (!settings.barsDefined && settings.bars.isEmpty) {
+    return settings;
+  }
+  return settings.copyWith(
+    modules: configuredModulesAcrossBars(
+      settings,
+      outputs,
+    ).toList(growable: false),
+  );
 }
 
 /// Probes the machine for hardware and configured paths the bar might not

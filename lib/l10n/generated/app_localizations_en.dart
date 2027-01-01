@@ -308,6 +308,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Choose which pills the bar shows and in what order.';
 
   @override
+  String get settingsModulesBarLabel => 'Bar';
+
+  @override
+  String get settingsModulesNoBars =>
+      'No bars are configured. Add a bar on the Displays page to edit its modules.';
+
+  @override
   String settingsResetOption(String option) {
     return 'Reset $option';
   }
@@ -531,6 +538,42 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsOutputsSaveError =>
       'Could not save display settings; the bar keeps its previous placement.';
+
+  @override
+  String get settingsBarsTitle => 'Bars';
+
+  @override
+  String get settingsBarsCaption =>
+      'Each bar has its own edge, thickness, outputs, and module layout.';
+
+  @override
+  String get settingsBarsEmpty =>
+      'No bars are configured. The bar renders nothing until you add one.';
+
+  @override
+  String get settingsBarAdd => 'Add bar';
+
+  @override
+  String get settingsBarRemove => 'Remove bar';
+
+  @override
+  String get settingsBarUp => 'Move up';
+
+  @override
+  String get settingsBarDown => 'Move down';
+
+  @override
+  String get settingsBarRenameLabel => 'Name';
+
+  @override
+  String get settingsBarRename => 'Rename';
+
+  @override
+  String get settingsBarRenameEmpty => 'A bar name is required.';
+
+  @override
+  String get settingsBarRenameDuplicate =>
+      'Another bar already uses this name.';
 
   @override
   String get settingsHiddenNote =>

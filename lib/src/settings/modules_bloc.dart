@@ -5,6 +5,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter/widgets.dart' show Offset;
 
 import 'package:trickster/src/config/settings.dart';
+import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/settings/availability.dart';
 import 'package:trickster/src/settings/bloc.dart';
 import 'package:trickster/src/settings/saver.dart';
@@ -24,11 +25,27 @@ String? pruneOptions(
   BarSettings settings,
   List<ModuleAvailability> unavailable,
 ) {
+  return _pruneOptions(module, settings.includes, unavailable);
+}
+
+String? pruneOptionsForBar(
+  String? module,
+  BarDefinition bar,
+  List<ModuleAvailability> unavailable,
+) {
+  return _pruneOptions(module, bar.includes, unavailable);
+}
+
+String? _pruneOptions(
+  String? module,
+  bool Function(String module) includes,
+  List<ModuleAvailability> unavailable,
+) {
   if (module == null || !BarSettings.knownModules.contains(module)) {
     return null;
   }
   final hidden = <String>{for (final entry in unavailable) entry.module};
-  if (settings.includes(module) && hidden.contains(module)) {
+  if (includes(module) && hidden.contains(module)) {
     return null;
   }
   return module;
@@ -41,18 +58,71 @@ Map<ModuleZone, List<String>> moduleGroups(
   List<ModuleAvailability> unavailable, {
   String? exclude,
 }) {
+  return _moduleGroups(
+    settings.modules,
+    settings.zoneFor,
+    unavailable,
+    exclude: exclude,
+  );
+}
+
+Map<ModuleZone, List<String>> moduleGroupsForBar(
+  BarDefinition bar,
+  List<ModuleAvailability> unavailable, {
+  String? exclude,
+}) {
+  return _moduleGroups(bar.modules, bar.zoneFor, unavailable, exclude: exclude);
+}
+
+Map<ModuleZone, List<String>> _moduleGroups(
+  List<String> modules,
+  ModuleZone Function(String module) zoneFor,
+  List<ModuleAvailability> unavailable, {
+  String? exclude,
+}) {
   final missing = <String>{for (final entry in unavailable) entry.module};
-  final configured = BarSettings.renderableModules(settings.modules);
+  final configured = BarSettings.renderableModules(modules);
   return <ModuleZone, List<String>>{
     for (final zone in ModuleZone.values)
       zone: [
         for (final module in configured)
           if (module != exclude &&
               !missing.contains(module) &&
-              settings.zoneFor(module) == zone)
+              zoneFor(module) == zone)
             module,
       ],
   };
+}
+
+/// The selected bar id resolved against the current document's effective
+/// bars; null when the document defines no bars at all.
+String? resolveSelectedBarId(
+  BarSettings settings,
+  OutputsConfig outputs,
+  String? selected,
+) {
+  final bars = settings.effectiveBars(outputs);
+  if (bars.isEmpty) {
+    return null;
+  }
+  if (selected != null && bars.any((bar) => bar.id == selected)) {
+    return selected;
+  }
+  return bars.first.id;
+}
+
+/// The bar the Modules page is currently editing, or null when no bars exist.
+BarDefinition? selectedBar(
+  BarSettings settings,
+  OutputsConfig outputs,
+  String? selected,
+) {
+  final bars = settings.effectiveBars(outputs);
+  if (bars.isEmpty) {
+    return null;
+  }
+  final id = resolveSelectedBarId(settings, outputs, selected);
+  return bars.firstWhere((bar) => bar.id == id);
 }
 
 /// Events the settings modules page dispatches.
@@ -85,6 +155,16 @@ class ModulesOptionsToggled extends ModulesEvent {
 /// Dismisses the options inspector, returning focus to its gear.
 class ModulesOptionsClosed extends ModulesEvent {
   const ModulesOptionsClosed();
+}
+
+/// Selects the bar whose module layout the seeded Modules page edits.
+class ModulesBarSelected extends ModulesEvent {
+  const ModulesBarSelected(this.barId);
+
+  final String? barId;
+
+  @override
+  List<Object?> get props => [barId];
 }
 
 /// Creates a new one-member group holding [module], removing it from any
@@ -228,6 +308,7 @@ class ModulesReset extends ModulesEvent {
 class ModulesState extends Equatable {
   const ModulesState({
     this.unavailable = const <ModuleAvailability>[],
+    this.selectedBarId,
     this.optionsModule,
     this.dragging,
     this.draggingFromDisabled = false,
@@ -239,6 +320,10 @@ class ModulesState extends Equatable {
 
   /// Hardware this machine cannot run, with the reason.
   final List<ModuleAvailability> unavailable;
+
+  /// The bar whose modules, placement, and groups the page edits; null when
+  /// the document defines no bars.
+  final String? selectedBarId;
 
   /// The module whose options inspector is open, if any.
   final String? optionsModule;
@@ -256,6 +341,7 @@ class ModulesState extends Equatable {
 
   ModulesState copyWith({
     List<ModuleAvailability>? unavailable,
+    Object? selectedBarId = _unset,
     Object? optionsModule = _unset,
     Object? dragging = _unset,
     bool? draggingFromDisabled,
@@ -266,6 +352,9 @@ class ModulesState extends Equatable {
   }) {
     return ModulesState(
       unavailable: unavailable ?? this.unavailable,
+      selectedBarId: identical(selectedBarId, _unset)
+          ? this.selectedBarId
+          : selectedBarId as String?,
       optionsModule: identical(optionsModule, _unset)
           ? this.optionsModule
           : optionsModule as String?,
@@ -287,6 +376,7 @@ class ModulesState extends Equatable {
   @override
   List<Object?> get props => [
     ...unavailable.map((entry) => Object.hash(entry.module, entry.reason)),
+    selectedBarId,
     optionsModule,
     dragging,
     draggingFromDisabled,
@@ -301,6 +391,7 @@ class ModulesState extends Equatable {
       for (final entry in unavailable)
         {'module': entry.module, 'reason': entry.reason.name},
     ],
+    if (selectedBarId != null) 'selected_bar_id': selectedBarId,
     if (optionsModule != null) 'options_module': optionsModule,
     if (dragging != null) 'dragging': dragging,
     'dragging_from_disabled': draggingFromDisabled,
@@ -316,6 +407,7 @@ class ModulesState extends Equatable {
       throw const FormatException('modules state must be an object');
     }
     final unavailable = json['unavailable'];
+    final selectedBarId = json['selected_bar_id'];
     final optionsModule = json['options_module'];
     final pointer = json['last_pointer'];
     final zone = json['preview_zone'];
@@ -341,6 +433,7 @@ class ModulesState extends Equatable {
                   ),
             ]
           : const <ModuleAvailability>[],
+      selectedBarId: selectedBarId is String ? selectedBarId : null,
       optionsModule: optionsModule is String ? optionsModule : null,
       dragging: json['dragging'] as String?,
       draggingFromDisabled: json['dragging_from_disabled'] == true,
@@ -370,12 +463,23 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
        _availabilityLoader = availabilityLoader,
        super(
          ModulesState(
+           selectedBarId: resolveSelectedBarId(
+             settings.settings,
+             settings.outputs,
+             null,
+           ),
            unavailable:
                availabilityProbe?.call() ??
-               probeModuleAvailability(settings: settings.settings),
+               probeModuleAvailability(
+                 settings: availabilityProbeSettings(
+                   settings.settings,
+                   settings.outputs,
+                 ),
+               ),
          ),
        ) {
     on<ModulesToggled>(_onToggled);
+    on<ModulesBarSelected>(_onBarSelected);
     on<ModulesOptionsToggled>(_onOptionsToggled);
     on<ModulesOptionsClosed>(_onOptionsClosed);
     on<ModulesGroupCreated>(_onGroupCreated);
@@ -442,6 +546,54 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
 
   BarSettings get _document => _settings.settings;
 
+  /// The bar currently selected for editing in [settings].
+  BarDefinition? _selectedBar([BarSettings? settings]) {
+    return selectedBar(
+      settings ?? _document,
+      _settings.outputs,
+      state.selectedBarId,
+    );
+  }
+
+  /// Applies [update] to the selected bar now, capturing its id so a later
+  /// selection change before the debounce fires cannot redirect the edit.
+  void _applyToSelectedBar(BarDefinition Function(BarDefinition bar) update) {
+    final barId = _selectedBar()?.id;
+    if (barId == null) {
+      return;
+    }
+    _apply((settings) => _updateBar(settings, barId, update));
+  }
+
+  /// Applies [update] to bar [barId] in [settings], writing canonical `bars`.
+  /// When the edited bar is the legacy `default` bar its modules, placement,
+  /// and groups also mirror onto the top-level keys so single-bar documents
+  /// and older readers keep seeing the same layout.
+  BarSettings _updateBar(
+    BarSettings settings,
+    String barId,
+    BarDefinition Function(BarDefinition bar) update,
+  ) {
+    final bars = settings.effectiveBars(_settings.outputs);
+    final index = bars.indexWhere((bar) => bar.id == barId);
+    if (index < 0) {
+      return settings;
+    }
+    final updated = update(bars[index]);
+    final next = List<BarDefinition>.of(bars);
+    next[index] = updated;
+    final unmodifiable = List<BarDefinition>.unmodifiable(next);
+    if (updated.id == 'default') {
+      return settings.copyWith(
+        bars: unmodifiable,
+        modules: updated.modules,
+        modulePlacement: updated.modulePlacement,
+        moduleGroups: updated.moduleGroups,
+      );
+    }
+    return settings.copyWith(bars: unmodifiable);
+  }
+
   /// Re-probes availability on demand. Availability-relevant document edits
   /// call this after their debounce; pages may also call it after a save so
   /// the Unavailable section cannot keep a stale reason.
@@ -462,6 +614,14 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
     final wasBusy = _settingsBusy;
     _settingsBusy = next.busy;
     final settings = next.settings;
+    final resolvedBar = resolveSelectedBarId(
+      settings,
+      _settings.outputs,
+      state.selectedBarId,
+    );
+    if (resolvedBar != state.selectedBarId) {
+      add(ModulesBarSelected(resolvedBar));
+    }
     final diskPath = settings.disk.path;
     final networkInterface = settings.network.interface;
     if (diskPath != _observedDiskPath ||
@@ -517,26 +677,66 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
     BarSettings settings, {
     String? exclude,
   }) {
-    return moduleGroups(settings, state.unavailable, exclude: exclude);
+    final bar = _selectedBar(settings);
+    if (bar == null) {
+      return <ModuleZone, List<String>>{
+        for (final zone in ModuleZone.values) zone: const <String>[],
+      };
+    }
+    return moduleGroupsForBar(bar, state.unavailable, exclude: exclude);
+  }
+
+  void _onBarSelected(ModulesBarSelected event, Emitter<ModulesState> emit) {
+    final bars = _document.effectiveBars(_settings.outputs);
+    String? next;
+    if (event.barId != null && bars.any((bar) => bar.id == event.barId)) {
+      next = event.barId;
+    } else {
+      next = bars.isEmpty ? null : bars.first.id;
+    }
+    if (next == state.selectedBarId && state.dragging == null) {
+      return;
+    }
+    _lastPointer = null;
+    final matches = bars.where((bar) => bar.id == next);
+    final bar = matches.isEmpty ? null : matches.first;
+    emit(
+      state.copyWith(
+        selectedBarId: next,
+        dragging: null,
+        draggingFromDisabled: false,
+        previewZone: null,
+        previewIndex: 0,
+        lastPointer: null,
+        dropHandled: false,
+        optionsModule: bar == null
+            ? null
+            : pruneOptionsForBar(state.optionsModule, bar, state.unavailable),
+      ),
+    );
   }
 
   void _onToggled(ModulesToggled event, Emitter<ModulesState> emit) {
-    final modules = List<String>.of(_document.modules);
+    final bar = _selectedBar();
+    if (bar == null) {
+      return;
+    }
+    final nextModules = List<String>.of(bar.modules);
     if (event.enabled) {
-      if (!modules.contains(event.module)) {
-        modules.add(event.module);
+      if (!nextModules.contains(event.module)) {
+        nextModules.add(event.module);
       }
     } else {
-      modules.remove(event.module);
+      nextModules.remove(event.module);
     }
     if (!event.enabled && state.optionsModule == event.module) {
       // Disabling via the row itself closes its inspector, as before.
       emit(state.copyWith(optionsModule: null));
     } else {
-      _pruneOptionsFor(_document.copyWith(modules: modules), emit);
+      _pruneOptionsFor(bar.copyWith(modules: nextModules), emit);
     }
-    _apply((settings) {
-      final modules = List<String>.of(settings.modules);
+    _applyToSelectedBar((bar) {
+      final modules = List<String>.of(bar.modules);
       if (event.enabled) {
         if (!modules.contains(event.module)) {
           modules.add(event.module);
@@ -544,14 +744,24 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
       } else {
         modules.remove(event.module);
       }
-      return settings.copyWith(modules: modules);
+      return bar.copyWith(modules: modules);
     });
   }
 
   /// Closes the inspector when [next] would enable [ModulesState.optionsModule]
   /// while it is unavailable: that row loses its gear.
-  void _pruneOptionsFor(BarSettings next, Emitter<ModulesState> emit) {
-    final pruned = pruneOptions(state.optionsModule, next, state.unavailable);
+  void _pruneOptionsFor(BarDefinition? next, Emitter<ModulesState> emit) {
+    if (next == null) {
+      if (state.optionsModule != null) {
+        emit(state.copyWith(optionsModule: null));
+      }
+      return;
+    }
+    final pruned = pruneOptionsForBar(
+      state.optionsModule,
+      next,
+      state.unavailable,
+    );
     if (pruned != state.optionsModule) {
       emit(state.copyWith(optionsModule: pruned));
     }
@@ -582,24 +792,24 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
 
   void _onGroupCreated(ModulesGroupCreated event, Emitter<ModulesState> emit) {
     emit(state.copyWith(dropHandled: true));
-    _apply((settings) {
-      if (!settings.includes(event.module)) {
-        return settings;
+    _applyToSelectedBar((bar) {
+      if (!bar.includes(event.module)) {
+        return bar;
       }
       final groups = [
-        for (final group in settings.moduleGroups) List<String>.of(group),
+        for (final group in bar.moduleGroups) List<String>.of(group),
       ];
       if (groups.length == 1 &&
           groups.first.length == 1 &&
           groups.first.first == event.module) {
-        return settings;
+        return bar;
       }
       for (final group in groups) {
         group.remove(event.module);
       }
       groups.removeWhere((group) => group.isEmpty);
       groups.add(<String>[event.module]);
-      return settings.copyWith(moduleGroups: _normalizeGroups(groups));
+      return bar.copyWith(moduleGroups: _normalizeGroups(groups));
     });
   }
 
@@ -608,24 +818,24 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
       return;
     }
     emit(state.copyWith(dropHandled: true));
-    _apply((settings) {
-      if (!settings.includes(event.module) || !settings.includes(event.other)) {
-        return settings;
+    _applyToSelectedBar((bar) {
+      if (!bar.includes(event.module) || !bar.includes(event.other)) {
+        return bar;
       }
       final groups = [
-        for (final group in settings.moduleGroups) List<String>.of(group),
+        for (final group in bar.moduleGroups) List<String>.of(group),
       ];
       final targetIndex = groups.indexWhere(
         (group) => group.contains(event.other),
       );
       if (targetIndex < 0) {
-        return settings;
+        return bar;
       }
       final sourceIndex = groups.indexWhere(
         (group) => group.contains(event.module),
       );
       if (sourceIndex == targetIndex) {
-        return settings;
+        return bar;
       }
       if (sourceIndex >= 0) {
         groups[sourceIndex].remove(event.module);
@@ -635,10 +845,10 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
       }
       final target = groups.indexWhere((group) => group.contains(event.other));
       if (target < 0) {
-        return settings;
+        return bar;
       }
       groups[target].add(event.module);
-      return settings.copyWith(moduleGroups: _normalizeGroups(groups));
+      return bar.copyWith(moduleGroups: _normalizeGroups(groups));
     });
   }
 
@@ -646,16 +856,16 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
     ModulesGroupMemberRemoved event,
     Emitter<ModulesState> emit,
   ) {
-    _apply((settings) {
+    _applyToSelectedBar((bar) {
       final groups = [
-        for (final group in settings.moduleGroups) List<String>.of(group),
+        for (final group in bar.moduleGroups) List<String>.of(group),
       ];
       final index = groups.indexWhere((group) => group.contains(event.member));
       if (index < 0) {
-        return settings;
+        return bar;
       }
       groups[index].remove(event.member);
-      return settings.copyWith(moduleGroups: _normalizeGroups(groups));
+      return bar.copyWith(moduleGroups: _normalizeGroups(groups));
     });
   }
 
@@ -663,10 +873,10 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
     ModulesGroupUngrouped event,
     Emitter<ModulesState> emit,
   ) {
-    _apply((settings) {
+    _applyToSelectedBar((bar) {
       final groups = <List<String>>[];
       var changed = false;
-      for (final group in settings.moduleGroups) {
+      for (final group in bar.moduleGroups) {
         if (group.contains(event.module)) {
           changed = true;
           continue;
@@ -674,9 +884,9 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
         groups.add(List<String>.of(group));
       }
       if (!changed) {
-        return settings;
+        return bar;
       }
-      return settings.copyWith(moduleGroups: groups);
+      return bar.copyWith(moduleGroups: groups);
     });
   }
 
@@ -707,13 +917,17 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
   ) async {
     final request = ++_probeGeneration;
     final document = _document;
+    final probeDocument = availabilityProbeSettings(
+      document,
+      _settings.outputs,
+    );
     final diskPath = document.disk.path;
     final networkInterface = document.network.interface;
     final loader = _availabilityLoader;
     if (loader == null) {
       final unavailable =
           _availabilityProbe?.call() ??
-          probeModuleAvailability(settings: document);
+          probeModuleAvailability(settings: probeDocument);
       if (isClosed || request != _probeGeneration) {
         return;
       }
@@ -726,7 +940,7 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
     _inFlightInterface = networkInterface;
     final List<ModuleAvailability> unavailable;
     try {
-      unavailable = await loader(document);
+      unavailable = await loader(probeDocument);
     } on Object {
       // A socket/loader failure is a failed refresh, not a bloc error: keep
       // the last good answer and let the next edit or explicit refresh retry.
@@ -757,9 +971,12 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
   }
 
   ModulesState _availabilityState(List<ModuleAvailability> unavailable) {
+    final bar = _selectedBar();
     return state.copyWith(
       unavailable: unavailable,
-      optionsModule: pruneOptions(state.optionsModule, _document, unavailable),
+      optionsModule: bar == null
+          ? null
+          : pruneOptionsForBar(state.optionsModule, bar, unavailable),
     );
   }
 
@@ -783,29 +1000,28 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
     ModulesMovedWithinZone event,
     Emitter<ModulesState> emit,
   ) {
-    _apply((settings) {
-      final zone = settings.zoneFor(event.module);
+    _applyToSelectedBar((bar) {
+      final zone = bar.zoneFor(event.module);
       final missing = <String>{
         for (final unavailable in state.unavailable) unavailable.module,
       };
       final segment = [
-        for (final candidate in BarSettings.renderableModules(settings.modules))
-          if (!missing.contains(candidate) &&
-              settings.zoneFor(candidate) == zone)
+        for (final candidate in BarSettings.renderableModules(bar.modules))
+          if (!missing.contains(candidate) && bar.zoneFor(candidate) == zone)
             candidate,
       ];
       final index = segment.indexOf(event.module);
       final target = index + event.delta;
       if (index < 0 || target < 0 || target >= segment.length) {
-        return settings;
+        return bar;
       }
-      final modules = List<String>.of(settings.modules);
+      final modules = List<String>.of(bar.modules);
       final other = segment[target];
       final a = modules.indexOf(event.module);
       final b = modules.indexOf(other);
       modules[a] = other;
       modules[b] = event.module;
-      return settings.copyWith(modules: modules);
+      return bar.copyWith(modules: modules);
     });
   }
 
@@ -816,14 +1032,14 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
     required ModuleZone zone,
     required int index,
   }) {
-    _apply((settings) {
-      final placement = Map<String, ModuleZone>.of(settings.modulePlacement);
+    _applyToSelectedBar((bar) {
+      final placement = Map<String, ModuleZone>.of(bar.modulePlacement);
       if (zone == defaultModuleZone(dragged)) {
         placement.remove(dragged);
       } else {
         placement[dragged] = zone;
       }
-      final modules = List<String>.of(settings.modules)..remove(dragged);
+      final modules = List<String>.of(bar.modules)..remove(dragged);
       // Only rows the page actually renders count here: platform-unavailable
       // modules stay in the document but are hidden, so they must not shift
       // the insertion index the preview promised.
@@ -843,12 +1059,16 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
           ? modules.indexOf(inZone[at])
           : modules.indexOf(inZone.last) + 1;
       modules.insert(insertAt, dragged);
-      return settings.copyWith(modulePlacement: placement, modules: modules);
+      return bar.copyWith(modulePlacement: placement, modules: modules);
     });
   }
 
   void _onMovedZoneBy(ModulesMovedZoneBy event, Emitter<ModulesState> emit) {
-    final current = _document.zoneFor(event.module);
+    final bar = _selectedBar();
+    if (bar == null) {
+      return;
+    }
+    final current = bar.zoneFor(event.module);
     final next = ModuleZone.values.indexOf(current) + event.delta;
     if (next < 0 || next >= ModuleZone.values.length) {
       return;
@@ -939,23 +1159,27 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
             : state.optionsModule,
       ),
     );
-    _apply((settings) {
-      final modules = List<String>.of(settings.modules)..remove(event.module);
-      return settings.copyWith(modules: modules);
+    _applyToSelectedBar((bar) {
+      final modules = List<String>.of(bar.modules)..remove(event.module);
+      return bar.copyWith(modules: modules);
     });
   }
 
   void _onReset(ModulesReset event, Emitter<ModulesState> emit) {
+    final bar = _selectedBar();
+    if (bar == null) {
+      return;
+    }
     _pruneOptionsFor(
-      _document.copyWith(
+      bar.copyWith(
         modules: BarSettings.knownModules,
         modulePlacement: const <String, ModuleZone>{},
         moduleGroups: const <List<String>>[],
       ),
       emit,
     );
-    _apply(
-      (settings) => settings.copyWith(
+    _applyToSelectedBar(
+      (bar) => bar.copyWith(
         modules: BarSettings.knownModules,
         modulePlacement: const <String, ModuleZone>{},
         moduleGroups: const <List<String>>[],

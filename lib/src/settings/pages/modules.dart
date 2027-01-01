@@ -42,7 +42,14 @@ String moduleLabel(AppLocalizations l10n, String module) {
 
 /// The configured group containing [module], or null when it is ungrouped.
 List<String>? moduleGroupContaining(BarSettings settings, String module) {
-  for (final group in settings.moduleGroups) {
+  return moduleGroupContainingIn(settings.moduleGroups, module);
+}
+
+List<String>? moduleGroupContainingIn(
+  List<List<String>> groups,
+  String module,
+) {
+  for (final group in groups) {
     if (group.contains(module)) {
       return group;
     }
@@ -320,11 +327,18 @@ class _ModulesPageState extends State<ModulesPage> {
         return;
       }
     }
-    final groups = moduleGroups(
-      context.read<SettingsAppBloc>().settings,
-      state.unavailable,
-      exclude: dragging,
+    final settingsBloc = context.read<SettingsAppBloc>();
+    final bar = selectedBar(
+      settingsBloc.settings,
+      settingsBloc.outputs,
+      state.selectedBarId,
     );
+    final groups = bar == null
+        ? <ModuleZone, List<String>>{
+            for (final candidate in ModuleZone.values)
+              candidate: const <String>[],
+          }
+        : moduleGroupsForBar(bar, state.unavailable, exclude: dragging);
     ModuleZone? zone = _zoneAt(position);
     if (zone == null && state.draggingFromDisabled) {
       // Scrolling moves the segment under a stationary pointer; keep the
@@ -496,25 +510,31 @@ class _ModulesPageState extends State<ModulesPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final settings = context.select(
-      (SettingsAppBloc bloc) => bloc.state.settings,
+    final (settings, outputs) = context.select(
+      (SettingsAppBloc bloc) => (bloc.state.settings, bloc.state.outputs),
     );
     final modules = context.watch<ModulesBloc>();
     final state = modules.state;
+    final bars = settings.effectiveBars(outputs);
+    final bar = selectedBar(settings, outputs, state.selectedBarId);
     // The dragged row stays in the tree (its Draggable collapses it to a
     // zero-height slot) so the drag survives the preview rebuilds.
-    final groups = moduleGroups(settings, state.unavailable);
+    final groups = bar == null
+        ? <ModuleZone, List<String>>{
+            for (final zone in ModuleZone.values) zone: const <String>[],
+          }
+        : moduleGroupsForBar(bar, state.unavailable);
     final unavailableReasons = <String, ModuleUnavailableReason>{
       for (final unavailable in state.unavailable)
         unavailable.module: unavailable.reason,
     };
     final disabled = <String>[
       for (final module in BarSettings.knownModules)
-        if (!settings.includes(module)) module,
+        if (!(bar?.includes(module) ?? false)) module,
     ];
     final enabledUnavailable = <ModuleAvailability>[
       for (final unavailable in state.unavailable)
-        if (settings.includes(unavailable.module)) unavailable,
+        if (bar?.includes(unavailable.module) ?? false) unavailable,
     ];
 
     Widget moduleRow(
@@ -531,7 +551,7 @@ class _ModulesPageState extends State<ModulesPage> {
         module: module,
         label: moduleLabel(l10n, module),
         note: note,
-        enabled: settings.includes(module),
+        enabled: bar?.includes(module) ?? false,
         reorderable: reorderable || draggableOut,
         optionsFocusNode: hasOptions ? _optionsFocusNode(module) : null,
         optionsExpanded: state.optionsModule == module,
@@ -618,10 +638,13 @@ class _ModulesPageState extends State<ModulesPage> {
     }
 
     bool canJoinGroup(String module, List<String> group) {
-      if (!settings.includes(module)) {
+      if (!(bar?.includes(module) ?? false)) {
         return false;
       }
-      final current = moduleGroupContaining(settings, module);
+      final current = moduleGroupContainingIn(
+        bar?.moduleGroups ?? const <List<String>>[],
+        module,
+      );
       return current == null || current.first != group.first;
     }
 
@@ -675,7 +698,7 @@ class _ModulesPageState extends State<ModulesPage> {
                                 ),
                                 module: module,
                                 label: moduleLabel(l10n, module),
-                                draggable: settings.includes(module),
+                                draggable: bar?.includes(module) ?? false,
                                 removeKey: ValueKey<String>(
                                   'module-group-remove-$module',
                                 ),
@@ -718,7 +741,8 @@ class _ModulesPageState extends State<ModulesPage> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         child: DragTarget<String>(
           key: const ValueKey<String>('module-group-new'),
-          onWillAcceptWithDetails: (details) => settings.includes(details.data),
+          onWillAcceptWithDetails: (details) =>
+              bar?.includes(details.data) ?? false,
           onAcceptWithDetails: (details) =>
               modules.add(ModulesGroupCreated(module: details.data)),
           builder: (context, candidates, rejected) {
@@ -814,168 +838,212 @@ class _ModulesPageState extends State<ModulesPage> {
                     caption: l10n.settingsModulesCaption,
                   ),
                 ),
-                SettingsResetButton(
-                  key: const ValueKey<String>('reset-modules'),
-                  label: l10n.settingsResetOption(l10n.settingsModulesTitle),
-                  enabled:
-                      !listEquals(settings.modules, BarSettings.knownModules) ||
-                      settings.modulePlacement.isNotEmpty ||
-                      settings.moduleGroups.isNotEmpty,
-                  onPressed: () => modules.add(const ModulesReset()),
-                ),
+                if (bar != null)
+                  SettingsResetButton(
+                    key: const ValueKey<String>('reset-modules'),
+                    label: l10n.settingsResetOption(l10n.settingsModulesTitle),
+                    enabled:
+                        !listEquals(bar.modules, BarSettings.knownModules) ||
+                        bar.modulePlacement.isNotEmpty ||
+                        bar.moduleGroups.isNotEmpty,
+                    onPressed: () => modules.add(const ModulesReset()),
+                  ),
               ],
             ),
-            const SizedBox(height: 20),
-            SettingsHeading(
-              key: const ValueKey<String>('module-groups-heading'),
-              title: l10n.settingsModulesGroups,
-            ),
-            const SizedBox(height: 10),
-            SettingsCard(
-              key: const ValueKey<String>('module-groups-card'),
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Column(
+            const SizedBox(height: 16),
+            if (bars.isEmpty)
+              SettingsCard(
+                key: const ValueKey<String>('module-bars-empty'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                child: Text(
+                  l10n.settingsModulesNoBars,
+                  style: ShellText.systemBarCaption.copyWith(
+                    color: ShellMediaColors.lightForegroundSecondary,
+                  ),
+                ),
+              )
+            else ...[
+              SettingsHeading(
+                key: const ValueKey<String>('module-bar-heading'),
+                title: l10n.settingsModulesBarLabel,
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                key: const ValueKey<String>('module-bar-selector'),
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  newGroupTarget(),
-                  for (
-                    var index = 0;
-                    index < settings.moduleGroups.length;
-                    index++
-                  )
-                    groupRow(index, settings.moduleGroups[index]),
+                  for (final candidate in bars)
+                    SettingsChoiceChip(
+                      key: ValueKey<String>('module-bar-${candidate.id}'),
+                      label: candidate.id,
+                      selected: candidate.id == bar?.id,
+                      onPressed: () =>
+                          modules.add(ModulesBarSelected(candidate.id)),
+                    ),
                 ],
               ),
-            ),
-            const SizedBox(height: 16),
-            for (final entry in groups.entries) ...[
-              KeyedSubtree(
-                key: _zoneHeadingKey(entry.key),
-                child: SettingsHeading(
-                  key: ValueKey<String>('module-zone-${entry.key.wire}'),
-                  title: _zoneLabel(l10n, entry.key),
+              const SizedBox(height: 20),
+              if (bar != null) ...[
+                SettingsHeading(
+                  key: const ValueKey<String>('module-groups-heading'),
+                  title: l10n.settingsModulesGroups,
                 ),
-              ),
-              const SizedBox(height: 10),
-              DecoratedBox(
-                key: _zoneKey(entry.key),
-                decoration: BoxDecoration(
-                  borderRadius: const BorderRadius.all(Radius.circular(18)),
-                  border:
-                      state.dragging != null && state.previewZone == entry.key
-                      ? Border.all(
-                          color: ShellBrandColors.defaultAccent,
-                          width: 1.5,
-                        )
-                      : null,
-                ),
-                child: SettingsCard(
+                const SizedBox(height: 10),
+                SettingsCard(
+                  key: const ValueKey<String>('module-groups-card'),
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Column(
                     children: [
-                      ...segmentChildren(
-                        entry.key,
-                        entry.value,
-                        constraints.maxWidth,
-                      ),
-                      // The dragged row stays in the tree (collapsed) so the
-                      // drag survives; an emptied zone keeps its hint for the
-                      // whole drag so the layout never toggles under the
-                      // pointer.
-                      if (_visibleModules(entry.value, state.dragging).isEmpty)
-                        _dropHere(
-                          label: l10n.settingsModulesEmptyZone,
-                          active: state.previewZone == entry.key,
-                        ),
+                      newGroupTarget(),
+                      for (
+                        var index = 0;
+                        index < bar.moduleGroups.length;
+                        index++
+                      )
+                        groupRow(index, bar.moduleGroups[index]),
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
-            ],
-            if (enabledUnavailable.isNotEmpty) ...[
-              SettingsHeading(
-                key: const ValueKey<String>('module-zone-unavailable'),
-                title: l10n.settingsModulesUnavailable,
-              ),
-              const SizedBox(height: 10),
-              SettingsCard(
-                key: const ValueKey<String>('module-zone-unavailable-card'),
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Column(
-                  children: [
-                    for (final unavailable in enabledUnavailable)
-                      _UnavailableRow(
-                        key: ValueKey<String>(
-                          'module-unavailable-${unavailable.module}',
-                        ),
-                        module: unavailable.module,
-                        label: moduleLabel(l10n, unavailable.module),
-                        reason: _reasonLabel(l10n, unavailable.reason),
-                        onToggle: (value) => modules.add(
-                          ModulesToggled(
-                            module: unavailable.module,
-                            enabled: value,
+                const SizedBox(height: 16),
+                for (final entry in groups.entries) ...[
+                  KeyedSubtree(
+                    key: _zoneHeadingKey(entry.key),
+                    child: SettingsHeading(
+                      key: ValueKey<String>('module-zone-${entry.key.wire}'),
+                      title: _zoneLabel(l10n, entry.key),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  DecoratedBox(
+                    key: _zoneKey(entry.key),
+                    decoration: BoxDecoration(
+                      borderRadius: const BorderRadius.all(Radius.circular(18)),
+                      border:
+                          state.dragging != null &&
+                              state.previewZone == entry.key
+                          ? Border.all(
+                              color: ShellBrandColors.defaultAccent,
+                              width: 1.5,
+                            )
+                          : null,
+                    ),
+                    child: SettingsCard(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Column(
+                        children: [
+                          ...segmentChildren(
+                            entry.key,
+                            entry.value,
+                            constraints.maxWidth,
                           ),
-                        ),
+                          // The dragged row stays in the tree (collapsed) so the
+                          // drag survives; an emptied zone keeps its hint for the
+                          // whole drag so the layout never toggles under the
+                          // pointer.
+                          if (_visibleModules(
+                            entry.value,
+                            state.dragging,
+                          ).isEmpty)
+                            _dropHere(
+                              label: l10n.settingsModulesEmptyZone,
+                              active: state.previewZone == entry.key,
+                            ),
+                        ],
                       ),
-                  ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                if (enabledUnavailable.isNotEmpty) ...[
+                  SettingsHeading(
+                    key: const ValueKey<String>('module-zone-unavailable'),
+                    title: l10n.settingsModulesUnavailable,
+                  ),
+                  const SizedBox(height: 10),
+                  SettingsCard(
+                    key: const ValueKey<String>('module-zone-unavailable-card'),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Column(
+                      children: [
+                        for (final unavailable in enabledUnavailable)
+                          _UnavailableRow(
+                            key: ValueKey<String>(
+                              'module-unavailable-${unavailable.module}',
+                            ),
+                            module: unavailable.module,
+                            label: moduleLabel(l10n, unavailable.module),
+                            reason: _reasonLabel(l10n, unavailable.reason),
+                            onToggle: (value) => modules.add(
+                              ModulesToggled(
+                                module: unavailable.module,
+                                enabled: value,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                SettingsHeading(
+                  key: const ValueKey<String>('module-zone-disabled'),
+                  title: l10n.settingsModulesDisabled,
                 ),
-              ),
-              const SizedBox(height: 16),
-            ],
-            SettingsHeading(
-              key: const ValueKey<String>('module-zone-disabled'),
-              title: l10n.settingsModulesDisabled,
-            ),
-            const SizedBox(height: 10),
-            DragTarget<String>(
-              key: const ValueKey<String>('module-zone-disabled-drop'),
-              onWillAcceptWithDetails: (_) => true,
-              onAcceptWithDetails: (details) =>
-                  modules.add(ModulesDroppedOnDisabled(details.data)),
-              builder: (context, candidates, rejected) => DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: const BorderRadius.all(Radius.circular(18)),
-                  border: candidates.isNotEmpty
-                      ? Border.all(
-                          color: ShellBrandColors.defaultAccent,
-                          width: 1.5,
-                        )
-                      : null,
-                ),
-                child: SettingsCard(
-                  key: _disabledKey,
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  // Rows stay in the tree (the dragged one collapses) so the
-                  // drag survives; an emptied section keeps its hint. The
-                  // hint never changes size, so hovering cannot toggle it.
-                  child: Column(
-                    children: [
-                      for (final module in disabled)
-                        moduleRow(
-                          module,
-                          zone: settings.zoneFor(module),
-                          reorderable: false,
-                          draggableOut: true,
-                          feedbackWidth: constraints.maxWidth,
-                          // An unavailable module that is off still belongs
-                          // here: the reason explains why it renders nothing,
-                          // and its toggle is the way back.
-                          note: switch (unavailableReasons[module]) {
-                            null => null,
-                            final reason => _reasonLabel(l10n, reason),
-                          },
-                        ),
-                      if (_visibleModules(disabled, state.dragging).isEmpty)
-                        _dropHere(
-                          label: l10n.settingsModulesEmptyZone,
-                          active: candidates.isNotEmpty,
-                        ),
-                    ],
+                const SizedBox(height: 10),
+                DragTarget<String>(
+                  key: const ValueKey<String>('module-zone-disabled-drop'),
+                  onWillAcceptWithDetails: (_) => true,
+                  onAcceptWithDetails: (details) =>
+                      modules.add(ModulesDroppedOnDisabled(details.data)),
+                  builder: (context, candidates, rejected) => DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: const BorderRadius.all(Radius.circular(18)),
+                      border: candidates.isNotEmpty
+                          ? Border.all(
+                              color: ShellBrandColors.defaultAccent,
+                              width: 1.5,
+                            )
+                          : null,
+                    ),
+                    child: SettingsCard(
+                      key: _disabledKey,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      // Rows stay in the tree (the dragged one collapses) so the
+                      // drag survives; an emptied section keeps its hint. The
+                      // hint never changes size, so hovering cannot toggle it.
+                      child: Column(
+                        children: [
+                          for (final module in disabled)
+                            moduleRow(
+                              module,
+                              zone: bar.zoneFor(module),
+                              reorderable: false,
+                              draggableOut: true,
+                              feedbackWidth: constraints.maxWidth,
+                              // An unavailable module that is off still belongs
+                              // here: the reason explains why it renders nothing,
+                              // and its toggle is the way back.
+                              note: switch (unavailableReasons[module]) {
+                                null => null,
+                                final reason => _reasonLabel(l10n, reason),
+                              },
+                            ),
+                          if (_visibleModules(disabled, state.dragging).isEmpty)
+                            _dropHere(
+                              label: l10n.settingsModulesEmptyZone,
+                              active: candidates.isNotEmpty,
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
+              ],
+            ],
           ],
         ),
       ),

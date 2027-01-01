@@ -508,6 +508,14 @@
   "@settingsModulesCaption": {
     "description": "Caption under the modules page title."
   },
+  "settingsModulesBarLabel": "状态栏",
+  "@settingsModulesBarLabel": {
+    "description": "Heading above the bar selector on the Modules page."
+  },
+  "settingsModulesNoBars": "尚未配置状态栏。请在“显示器”页面添加状态栏后再编辑其模块。",
+  "@settingsModulesNoBars": {
+    "description": "Shown on the Modules page when the document defines no bars."
+  },
   "settingsResetOption": "重置{option}",
   "@settingsResetOption": {
     "description": "Accessible label for a control that reverts one option.",
@@ -801,6 +809,50 @@
   "settingsOutputsSaveError": "无法保存显示设置；状态栏仍使用原有位置。",
   "@settingsOutputsSaveError": {
     "description": "Inline error banner when an outputs.conf write fails."
+  },
+  "settingsBarsTitle": "状态栏",
+  "@settingsBarsTitle": {
+    "description": "Heading above the list of independent bars on the Displays page."
+  },
+  "settingsBarsCaption": "每个状态栏都有独立的边缘、厚度、输出与模块布局。",
+  "@settingsBarsCaption": {
+    "description": "Caption describing independent bars."
+  },
+  "settingsBarsEmpty": "尚未配置状态栏。添加一个后才会显示。",
+  "@settingsBarsEmpty": {
+    "description": "Shown on the Displays page when the document defines no bars."
+  },
+  "settingsBarAdd": "添加状态栏",
+  "@settingsBarAdd": {
+    "description": "Button that appends a new bar definition."
+  },
+  "settingsBarRemove": "移除状态栏",
+  "@settingsBarRemove": {
+    "description": "Button that removes one bar definition."
+  },
+  "settingsBarUp": "上移",
+  "@settingsBarUp": {
+    "description": "Button that moves a bar earlier in the list."
+  },
+  "settingsBarDown": "下移",
+  "@settingsBarDown": {
+    "description": "Button that moves a bar later in the list."
+  },
+  "settingsBarRenameLabel": "名称",
+  "@settingsBarRenameLabel": {
+    "description": "Label above the editable bar id."
+  },
+  "settingsBarRename": "重命名",
+  "@settingsBarRename": {
+    "description": "Button that commits a bar rename."
+  },
+  "settingsBarRenameEmpty": "状态栏名称不能为空。",
+  "@settingsBarRenameEmpty": {
+    "description": "Inline validation error when a bar rename is empty."
+  },
+  "settingsBarRenameDuplicate": "已有其他状态栏使用该名称。",
+  "@settingsBarRenameDuplicate": {
+    "description": "Inline validation error when a bar rename duplicates another bar id."
   },
   "settingsHiddenNote": "隐藏后不显示状态栏；边缘、厚度与输出选择均被忽略。",
   "@settingsHiddenNote": {

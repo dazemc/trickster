@@ -304,6 +304,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsModulesCaption => '选择状态栏显示的组件及其顺序。';
 
   @override
+  String get settingsModulesBarLabel => '状态栏';
+
+  @override
+  String get settingsModulesNoBars => '尚未配置状态栏。请在“显示器”页面添加状态栏后再编辑其模块。';
+
+  @override
   String settingsResetOption(String option) {
     return '重置$option';
   }
@@ -521,6 +527,39 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsOutputsSaveError => '无法保存显示设置；状态栏仍使用原有位置。';
+
+  @override
+  String get settingsBarsTitle => '状态栏';
+
+  @override
+  String get settingsBarsCaption => '每个状态栏都有独立的边缘、厚度、输出与模块布局。';
+
+  @override
+  String get settingsBarsEmpty => '尚未配置状态栏。添加一个后才会显示。';
+
+  @override
+  String get settingsBarAdd => '添加状态栏';
+
+  @override
+  String get settingsBarRemove => '移除状态栏';
+
+  @override
+  String get settingsBarUp => '上移';
+
+  @override
+  String get settingsBarDown => '下移';
+
+  @override
+  String get settingsBarRenameLabel => '名称';
+
+  @override
+  String get settingsBarRename => '重命名';
+
+  @override
+  String get settingsBarRenameEmpty => '状态栏名称不能为空。';
+
+  @override
+  String get settingsBarRenameDuplicate => '已有其他状态栏使用该名称。';
 
   @override
   String get settingsHiddenNote => '隐藏后不显示状态栏；边缘、厚度与输出选择均被忽略。';

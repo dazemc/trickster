@@ -600,6 +600,18 @@ abstract class AppLocalizations {
   /// **'Choose which pills the bar shows and in what order.'**
   String get settingsModulesCaption;
 
+  /// Heading above the bar selector on the Modules page.
+  ///
+  /// In en, this message translates to:
+  /// **'Bar'**
+  String get settingsModulesBarLabel;
+
+  /// Shown on the Modules page when the document defines no bars.
+  ///
+  /// In en, this message translates to:
+  /// **'No bars are configured. Add a bar on the Displays page to edit its modules.'**
+  String get settingsModulesNoBars;
+
   /// Accessible label for a control that reverts one option.
   ///
   /// In en, this message translates to:
@@ -1025,6 +1037,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not save display settings; the bar keeps its previous placement.'**
   String get settingsOutputsSaveError;
+
+  /// Heading above the list of independent bars on the Displays page.
+  ///
+  /// In en, this message translates to:
+  /// **'Bars'**
+  String get settingsBarsTitle;
+
+  /// Caption describing independent bars.
+  ///
+  /// In en, this message translates to:
+  /// **'Each bar has its own edge, thickness, outputs, and module layout.'**
+  String get settingsBarsCaption;
+
+  /// Shown on the Displays page when the document defines no bars.
+  ///
+  /// In en, this message translates to:
+  /// **'No bars are configured. The bar renders nothing until you add one.'**
+  String get settingsBarsEmpty;
+
+  /// Button that appends a new bar definition.
+  ///
+  /// In en, this message translates to:
+  /// **'Add bar'**
+  String get settingsBarAdd;
+
+  /// Button that removes one bar definition.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove bar'**
+  String get settingsBarRemove;
+
+  /// Button that moves a bar earlier in the list.
+  ///
+  /// In en, this message translates to:
+  /// **'Move up'**
+  String get settingsBarUp;
+
+  /// Button that moves a bar later in the list.
+  ///
+  /// In en, this message translates to:
+  /// **'Move down'**
+  String get settingsBarDown;
+
+  /// Label above the editable bar id.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get settingsBarRenameLabel;
+
+  /// Button that commits a bar rename.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename'**
+  String get settingsBarRename;
+
+  /// Inline validation error when a bar rename is empty.
+  ///
+  /// In en, this message translates to:
+  /// **'A bar name is required.'**
+  String get settingsBarRenameEmpty;
+
+  /// Inline validation error when a bar rename duplicates another bar id.
+  ///
+  /// In en, this message translates to:
+  /// **'Another bar already uses this name.'**
+  String get settingsBarRenameDuplicate;
 
   /// Shown on the Displays page while the bar is hidden.
   ///

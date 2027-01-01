@@ -72,14 +72,17 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(bloc.state.outputs.connectors, const <String>['HDMI-A-1']);
+    expect(bloc.state.settings.bars.single.connectors, const <String>[
+      'HDMI-A-1',
+    ]);
 
     // The other row is now the last selected output and locks, but this row
     // keeps focus and turns back on with Space.
     expect(rowFocus.hasFocus, isTrue);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
-    expect(bloc.state.outputs.connectors, isEmpty);
+    expect(bloc.state.settings.bars.single.connectors, isEmpty);
+    expect(outputsFile.existsSync(), isFalse);
     expect(tester.takeException(), isNull);
   });
 
@@ -123,7 +126,7 @@ void main() {
     );
     await tester.tap(row);
     await tester.pumpAndSettle();
-    expect(bloc.state.outputs.connectors, isEmpty);
+    expect(bloc.state.settings.bars, isEmpty);
     expect(outputsFile.existsSync(), isFalse);
     expect(tester.takeException(), isNull);
   });
@@ -242,10 +245,19 @@ Future<void> _pumpDisplays(WidgetTester tester, SettingsAppBloc bloc) {
   return tester.pumpWidget(
     BlocProvider.value(
       value: bloc,
-      child: _keymap(
-        const SingleChildScrollView(
-          padding: EdgeInsets.all(24),
-          child: DisplaysPage(),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Overlay(
+          initialEntries: [
+            OverlayEntry(
+              builder: (_) => _keymap(
+                const SingleChildScrollView(
+                  padding: EdgeInsets.all(24),
+                  child: DisplaysPage(),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     ),

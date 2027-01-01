@@ -1848,18 +1848,22 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('side-bottom')));
     await tester.pumpAndSettle();
     final outputs = File('${directory.path}/outputs.conf');
-    expect(outputs.readAsStringSync(), contains('system_bar=bottom,32'));
+    expect(outputs.existsSync(), isFalse);
+    var decoded = BarSettings.decode(file.readAsStringSync());
+    expect(decoded.barsDefined, isTrue);
+    expect(decoded.bars.single.id, 'default');
+    expect(decoded.bars.single.side, SystemBarSide.bottom);
 
     await tester.tap(find.byKey(const ValueKey<String>('output-eDP-1')));
     await tester.pumpAndSettle();
-    expect(
-      outputs.readAsStringSync(),
-      contains('system_bar=bottom,32,HDMI-A-1'),
-    );
+    decoded = BarSettings.decode(file.readAsStringSync());
+    expect(decoded.bars.single.connectors, const <String>['HDMI-A-1']);
 
     await tester.tap(find.byKey(const ValueKey<String>('output-eDP-1')));
     await tester.pumpAndSettle();
-    expect(outputs.readAsStringSync(), contains('system_bar=bottom,32\n'));
+    decoded = BarSettings.decode(file.readAsStringSync());
+    expect(decoded.bars.single.connectors, isEmpty);
+    expect(outputs.existsSync(), isFalse);
   });
 
   testWidgets('an unplugged connector never collapses to all outputs', (
@@ -1882,10 +1886,16 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey<String>('output-eDP-1')));
     await tester.pumpAndSettle();
-    final parsed = OutputsConfig.parse(outputs.readAsStringSync());
-    expect(parsed.connectors, ['HDMI-A-1']);
-    expect(parsed.hosts('eDP-1'), isFalse);
-    expect(parsed.hosts('HDMI-A-1'), isTrue);
+    final decoded = BarSettings.decode(file.readAsStringSync());
+    final bar = decoded.bars.single;
+    expect(bar.connectors, ['HDMI-A-1']);
+    expect(bar.hosts('eDP-1'), isFalse);
+    expect(bar.hosts('HDMI-A-1'), isTrue);
+    // outputs.conf is legacy input only once bars exist.
+    expect(
+      outputs.readAsStringSync(),
+      contains('system_bar=top,32,eDP-1,HDMI-A-1'),
+    );
   });
 
   test(
@@ -2942,9 +2952,15 @@ void main() {
     await tester.pump();
 
     final outputs = File('${directory.path}/outputs.conf');
+    Future<BarDefinition> bar() async =>
+        BarSettings.decode(file.readAsStringSync()).bars.single;
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('side-bottom')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('side-bottom')));
     await tester.pumpAndSettle();
-    expect(outputs.readAsStringSync(), contains('system_bar=bottom,32'));
+    expect((await bar()).side, SystemBarSide.bottom);
 
     await tester.ensureVisible(
       find.byKey(const ValueKey<String>('reset-side')),
@@ -2952,7 +2968,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('reset-side')));
     await tester.pumpAndSettle();
-    expect(outputs.readAsStringSync(), contains('system_bar=top,32'));
+    expect((await bar()).side, SystemBarSide.top);
 
     final slider = find.byKey(const ValueKey<String>('thickness-slider'));
     await tester.ensureVisible(slider);
@@ -2960,7 +2976,7 @@ void main() {
     final rect = tester.getRect(slider);
     await tester.tapAt(Offset(rect.right - 2, rect.center.dy));
     await tester.pumpAndSettle();
-    expect(outputs.readAsStringSync(), isNot(contains('system_bar=top,32\n')));
+    expect((await bar()).thickness, isNot(32));
 
     await tester.ensureVisible(
       find.byKey(const ValueKey<String>('reset-thickness')),
@@ -2968,7 +2984,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('reset-thickness')));
     await tester.pumpAndSettle();
-    expect(outputs.readAsStringSync(), contains('system_bar=top,32\n'));
+    expect((await bar()).thickness, 32);
 
     await tester.ensureVisible(
       find.byKey(const ValueKey<String>('output-eDP-1')),
@@ -2976,7 +2992,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('output-eDP-1')));
     await tester.pumpAndSettle();
-    expect(outputs.readAsStringSync(), contains('HDMI-A-1'));
+    expect((await bar()).connectors, contains('HDMI-A-1'));
 
     await tester.ensureVisible(
       find.byKey(const ValueKey<String>('reset-outputs')),
@@ -2984,7 +3000,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('reset-outputs')));
     await tester.pumpAndSettle();
-    expect(outputs.readAsStringSync(), isNot(contains('HDMI-A-1')));
+    expect((await bar()).connectors, isEmpty);
+    expect(outputs.existsSync(), isFalse);
   });
 
   testWidgets('each orientation keeps its own thickness', (tester) async {
@@ -2994,10 +3011,13 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Displays'));
     await tester.pump();
 
-    final outputs = File('${directory.path}/outputs.conf');
+    await tester.ensureVisible(find.byKey(const ValueKey<String>('side-left')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('side-left')));
     await tester.pumpAndSettle();
-    expect(outputs.readAsStringSync(), contains('system_bar=left,72'));
+    var bar = BarSettings.decode(file.readAsStringSync()).bars.single;
+    expect(bar.side, SystemBarSide.left);
+    expect(bar.thickness, 72);
     expect(
       tester
           .widget<SettingsSlider>(
@@ -3007,9 +3027,15 @@ void main() {
       72,
     );
 
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('side-bottom')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('side-bottom')));
     await tester.pumpAndSettle();
-    expect(outputs.readAsStringSync(), contains('system_bar=bottom,32'));
+    bar = BarSettings.decode(file.readAsStringSync()).bars.single;
+    expect(bar.side, SystemBarSide.bottom);
+    expect(bar.thickness, 32);
   });
 
   testWidgets('module gears round-trip typed options', (tester) async {
