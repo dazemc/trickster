@@ -481,14 +481,17 @@ void main() {
     expect(session.thickness, 32);
   });
 
-  testWidgets('the panel goes translucent with hosted blur', (tester) async {
+  testWidgets('the panel is fully opaque at default popup opacity', (
+    tester,
+  ) async {
     final calendar = CalendarBloc(layerShell: _RecordingLayerShell());
     addTearDown(calendar.close);
     await _pumpSurface(tester, calendar);
 
     final decoration = _panelDecoration(tester);
-    expect(decoration.color, isNull);
-    expect(decoration.gradient, isNotNull);
+    expect(decoration.color, _accent.cardFill());
+    expect(decoration.color!.a, 1);
+    expect(decoration.gradient, isNull);
   });
 
   testWidgets('the panel keeps the accent fill when hosted blur is off', (
@@ -515,17 +518,16 @@ void main() {
     expect(decoration.gradient, isNull);
   });
 
-  testWidgets('the panel scales its fill alpha with popup opacity', (
+  testWidgets('the panel uses the configured popup opacity fill', (
     tester,
   ) async {
     final calendar = CalendarBloc(layerShell: _RecordingLayerShell());
     addTearDown(calendar.close);
     await _pumpSurface(tester, calendar, popupOpacity: 0.5);
 
-    final glass = _panelDecoration(tester);
-    final gradient = glass.gradient! as LinearGradient;
-    expect(gradient.colors[0].a, closeTo(0.15, 1e-3));
-    expect(gradient.colors[1].a, closeTo(0.13, 1e-3));
+    final half = _panelDecoration(tester);
+    expect(half.color, _accent.cardFill().withValues(alpha: 0.5));
+    expect(half.gradient, isNull);
 
     final noBlur = CalendarBloc(layerShell: _RecordingLayerShell());
     addTearDown(noBlur.close);
@@ -534,6 +536,23 @@ void main() {
     final filled = _panelDecoration(tester);
     expect(filled.color, _accent.cardFill().withValues(alpha: 0.5));
     expect(filled.gradient, isNull);
+
+    final transparent = CalendarBloc(layerShell: _RecordingLayerShell());
+    addTearDown(transparent.close);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pumpSurface(tester, transparent, popupOpacity: 0);
+    final hidden = _panelDecoration(tester);
+    expect(hidden.color!.a, 0);
+    expect(hidden.gradient, isNull);
+
+    final opaque = CalendarBloc(layerShell: _RecordingLayerShell());
+    addTearDown(opaque.close);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pumpSurface(tester, opaque, popupOpacity: 1);
+    final full = _panelDecoration(tester);
+    expect(full.color, _accent.cardFill());
+    expect(full.color!.a, 1);
+    expect(full.gradient, isNull);
   });
 
   testWidgets('tapping the clock opens the calendar', (tester) async {

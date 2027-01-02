@@ -784,33 +784,35 @@ void main() {
     expect(leftRect.top, 32);
   });
 
-  testWidgets('the panel follows hosted blur and accent fill', (tester) async {
+  testWidgets('the panel is fully opaque at default popup opacity', (
+    tester,
+  ) async {
     final forecast = WeatherForecastBloc(layerShell: _RecordingLayerShell());
     addTearDown(forecast.close);
     await _pumpSurface(tester, forecast);
-    final glass = _panelDecoration(tester);
-    expect(glass.color, isNull);
-    expect(glass.gradient, isNotNull);
+    final filled = _panelDecoration(tester);
+    expect(filled.color, _accent.cardFill());
+    expect(filled.color!.a, 1);
+    expect(filled.gradient, isNull);
 
     final noBlur = WeatherForecastBloc(layerShell: _RecordingLayerShell());
     addTearDown(noBlur.close);
     await tester.pumpWidget(const SizedBox.shrink());
     await _pumpSurface(tester, noBlur, hostedBlur: false);
-    final filled = _panelDecoration(tester);
-    expect(filled.color, _accent.cardFill());
-    expect(filled.gradient, isNull);
+    final unscaled = _panelDecoration(tester);
+    expect(unscaled.color, _accent.cardFill());
+    expect(unscaled.gradient, isNull);
   });
 
-  testWidgets('the panel scales its fill alpha with popup opacity', (
+  testWidgets('the panel uses the configured popup opacity fill', (
     tester,
   ) async {
     final forecast = WeatherForecastBloc(layerShell: _RecordingLayerShell());
     addTearDown(forecast.close);
     await _pumpSurface(tester, forecast, popupOpacity: 0.5);
-    final glass = _panelDecoration(tester);
-    final gradient = glass.gradient! as LinearGradient;
-    expect(gradient.colors[0].a, closeTo(0.15, 1e-3));
-    expect(gradient.colors[1].a, closeTo(0.13, 1e-3));
+    final half = _panelDecoration(tester);
+    expect(half.color, _accent.cardFill().withValues(alpha: 0.5));
+    expect(half.gradient, isNull);
 
     final noBlur = WeatherForecastBloc(layerShell: _RecordingLayerShell());
     addTearDown(noBlur.close);
@@ -819,6 +821,23 @@ void main() {
     final filled = _panelDecoration(tester);
     expect(filled.color, _accent.cardFill().withValues(alpha: 0.5));
     expect(filled.gradient, isNull);
+
+    final transparent = WeatherForecastBloc(layerShell: _RecordingLayerShell());
+    addTearDown(transparent.close);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pumpSurface(tester, transparent, popupOpacity: 0);
+    final hidden = _panelDecoration(tester);
+    expect(hidden.color!.a, 0);
+    expect(hidden.gradient, isNull);
+
+    final opaque = WeatherForecastBloc(layerShell: _RecordingLayerShell());
+    addTearDown(opaque.close);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pumpSurface(tester, opaque, popupOpacity: 1);
+    final full = _panelDecoration(tester);
+    expect(full.color, _accent.cardFill());
+    expect(full.color!.a, 1);
+    expect(full.gradient, isNull);
   });
 
   testWidgets('screen readers get summary and per-day labels', (tester) async {

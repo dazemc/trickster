@@ -69,27 +69,37 @@ class OverlayPanelLayoutDelegate extends SingleChildLayoutDelegate {
 }
 
 /// The panel fill every overlay shares: the pills' hosted-blur glass when
-/// the host advertises it, the opaque accent fill otherwise. [opacity] scales
-/// only the fill alpha; the border, radius, and shadow stay unchanged.
+/// the host advertises it, the opaque accent fill otherwise. When [opacity]
+/// is given, the fill is the accent card fill at that alpha instead (no
+/// gradient; `0` fully transparent, `1` fully opaque); the border, radius, and
+/// shadow stay unchanged either way.
 BoxDecoration overlayPanelDecoration(
   BuildContext context,
   WallpaperAccent accent, {
-  double opacity = 1,
+  double? opacity,
 }) {
+  final fill = accent.cardFill();
+  final explicitOpacity = opacity != null;
+  final factor = opacity == null
+      ? 1.0
+      : opacity.isFinite
+      ? opacity.clamp(0.0, 1.0).toDouble()
+      : 1.0;
   final glass =
+      !explicitOpacity &&
       context.select((CapabilitiesBloc bloc) => bloc.state.blur) &&
       context.select((SettingsBloc bloc) => bloc.state.appearance.blur);
-  final factor = opacity.isFinite ? opacity.clamp(0.0, 1.0).toDouble() : 1.0;
-  final fill = accent.cardFill();
   return BoxDecoration(
-    color: glass ? null : fill.withValues(alpha: fill.a * factor),
-    gradient: glass
+    color: explicitOpacity
+        ? fill.withValues(alpha: factor)
+        : (glass ? null : fill),
+    gradient: !explicitOpacity && glass
         ? LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              ShellMediaColors.darkness.withValues(alpha: 0.30 * factor),
-              ShellMediaColors.darkness.withValues(alpha: 0.26 * factor),
+              ShellMediaColors.darkness.withValues(alpha: 0.30),
+              ShellMediaColors.darkness.withValues(alpha: 0.26),
             ],
           )
         : null,

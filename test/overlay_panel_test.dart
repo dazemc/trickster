@@ -14,9 +14,11 @@ Future<BoxDecoration> _decoration(
   WidgetTester tester, {
   required bool hostBlur,
   required bool documentBlur,
-  required double opacity,
+  double? opacity,
 }) async {
   late BoxDecoration decoration;
+  // Dispose the previous providers so each call builds fresh bloc state.
+  await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpWidget(
     MultiBlocProvider(
       providers: [
@@ -32,11 +34,9 @@ Future<BoxDecoration> _decoration(
       ],
       child: Builder(
         builder: (context) {
-          decoration = overlayPanelDecoration(
-            context,
-            _accent,
-            opacity: opacity,
-          );
+          decoration = opacity == null
+              ? overlayPanelDecoration(context, _accent)
+              : overlayPanelDecoration(context, _accent, opacity: opacity);
           return const SizedBox.shrink();
         },
       ),
@@ -46,7 +46,7 @@ Future<BoxDecoration> _decoration(
 }
 
 void main() {
-  testWidgets('glass gradient alpha scales with opacity and clamps', (
+  testWidgets('explicit opacity scales the accent fill alpha and clamps', (
     tester,
   ) async {
     final full = await _decoration(
@@ -55,10 +55,9 @@ void main() {
       documentBlur: true,
       opacity: 1,
     );
-    expect(full.color, isNull);
-    final fullGradient = full.gradient! as LinearGradient;
-    expect(fullGradient.colors[0].a, closeTo(0.30, 1e-3));
-    expect(fullGradient.colors[1].a, closeTo(0.26, 1e-3));
+    expect(full.color, _accent.cardFill());
+    expect(full.color!.a, 1);
+    expect(full.gradient, isNull);
 
     final half = await _decoration(
       tester,
@@ -66,9 +65,9 @@ void main() {
       documentBlur: true,
       opacity: 0.5,
     );
-    final halfGradient = half.gradient! as LinearGradient;
-    expect(halfGradient.colors[0].a, closeTo(0.15, 1e-3));
-    expect(halfGradient.colors[1].a, closeTo(0.13, 1e-3));
+    expect(half.color, _accent.cardFill().withValues(alpha: 0.5));
+    expect(half.color!.a, closeTo(0.5, 1e-3));
+    expect(half.gradient, isNull);
     expect(half.border, full.border);
     expect(half.borderRadius, full.borderRadius);
     expect(half.boxShadow, full.boxShadow);
@@ -79,9 +78,8 @@ void main() {
       documentBlur: true,
       opacity: 0,
     );
-    final hiddenGradient = hidden.gradient! as LinearGradient;
-    expect(hiddenGradient.colors[0].a, 0);
-    expect(hiddenGradient.colors[1].a, 0);
+    expect(hidden.color!.a, 0);
+    expect(hidden.gradient, isNull);
 
     final over = await _decoration(
       tester,
@@ -89,7 +87,9 @@ void main() {
       documentBlur: true,
       opacity: 2,
     );
-    expect((over.gradient! as LinearGradient).colors[0].a, closeTo(0.30, 1e-3));
+    expect(over.color, _accent.cardFill());
+    expect(over.color!.a, 1);
+    expect(over.gradient, isNull);
 
     final under = await _decoration(
       tester,
@@ -97,47 +97,55 @@ void main() {
       documentBlur: true,
       opacity: -1,
     );
-    expect((under.gradient! as LinearGradient).colors[0].a, 0);
+    expect(under.color!.a, 0);
+    expect(under.gradient, isNull);
   });
 
-  testWidgets('opaque fallback alpha scales with opacity and clamps', (
-    tester,
-  ) async {
-    final full = await _decoration(
+  testWidgets('explicit opacity ignores blur state', (tester) async {
+    final noBlur = await _decoration(
       tester,
-      hostBlur: true,
-      documentBlur: false,
-      opacity: 1,
-    );
-    expect(full.color, _accent.cardFill());
-    expect(full.gradient, isNull);
-    expect(full.color!.a, 1);
-
-    final half = await _decoration(
-      tester,
-      hostBlur: true,
+      hostBlur: false,
       documentBlur: false,
       opacity: 0.5,
     );
-    expect(half.color, _accent.cardFill().withValues(alpha: 0.5));
-    expect(half.gradient, isNull);
+    expect(noBlur.color, _accent.cardFill().withValues(alpha: 0.5));
+    expect(noBlur.gradient, isNull);
+  });
 
-    final hidden = await _decoration(
+  testWidgets('null opacity keeps the glass gradient and opaque fallback', (
+    tester,
+  ) async {
+    final glass = await _decoration(tester, hostBlur: true, documentBlur: true);
+    expect(glass.color, isNull);
+    final gradient = glass.gradient! as LinearGradient;
+    expect(gradient.colors[0].a, closeTo(0.30, 1e-3));
+    expect(gradient.colors[1].a, closeTo(0.26, 1e-3));
+
+    final full = await _decoration(
+      tester,
+      hostBlur: true,
+      documentBlur: true,
+      opacity: 1,
+    );
+    expect(full.border, glass.border);
+    expect(full.borderRadius, glass.borderRadius);
+    expect(full.boxShadow, glass.boxShadow);
+
+    final noDocumentBlur = await _decoration(
+      tester,
+      hostBlur: true,
+      documentBlur: false,
+    );
+    expect(noDocumentBlur.color, _accent.cardFill());
+    expect(noDocumentBlur.gradient, isNull);
+
+    final noHostBlur = await _decoration(
       tester,
       hostBlur: false,
       documentBlur: true,
-      opacity: 0,
     );
-    expect(hidden.color!.a, 0);
-    expect(hidden.gradient, isNull);
-
-    final over = await _decoration(
-      tester,
-      hostBlur: false,
-      documentBlur: true,
-      opacity: 2,
-    );
-    expect(over.color, _accent.cardFill());
-    expect(over.border!.top.color, ShellMediaColors.glassSurface);
+    expect(noHostBlur.color, _accent.cardFill());
+    expect(noHostBlur.gradient, isNull);
+    expect(noHostBlur.border!.top.color, ShellMediaColors.glassSurface);
   });
 }
