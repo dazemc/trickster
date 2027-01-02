@@ -51,6 +51,7 @@ import 'package:trickster/src/state/keyboard_layout_bloc.dart';
 import 'package:trickster/src/state/media_bloc.dart';
 import 'package:trickster/src/state/network_bloc.dart';
 import 'package:trickster/src/state/opencode_bloc.dart';
+import 'package:trickster/src/state/outputs_bloc.dart';
 import 'package:trickster/src/state/ram_bloc.dart';
 import 'package:trickster/src/state/session_bloc.dart';
 import 'package:trickster/src/state/settings_bloc.dart';
@@ -129,9 +130,18 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
     final side = widget.side;
     final thickness = widget.thickness;
     final output = widget.output;
-    final definition = widget.definition;
     final onOpenPowerSettings = widget.onOpenPowerSettings;
     final settings = context.watch<SettingsBloc>().state;
+    // A provider-list change above the strip (a module bloc leaving
+    // ModuleScope) can leave this ViewCollection child holding the previous
+    // BarDefinition while SettingsBloc already carries the new one. Resolve
+    // the bar by id from the live document so turning a module off always
+    // removes its station, even when the widget prop lags behind.
+    final definition = _liveBarDefinition(
+      widget.definition,
+      settings,
+      context.read<OutputsBloc>().state,
+    );
     final stations = definition?.moduleStations ?? settings.moduleStations;
     bool includesModule(String module) =>
         definition?.includes(module) ?? settings.includes(module);
@@ -1048,6 +1058,25 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
       child: strip,
     );
   }
+}
+
+/// The configured bar matching [stale]'s id in the current document, or
+/// [stale] itself when the document no longer defines that bar (removal is
+/// reconciled by the surface tree, not by the departing strip).
+BarDefinition? _liveBarDefinition(
+  BarDefinition? stale,
+  BarSettings settings,
+  OutputsConfig outputs,
+) {
+  if (stale == null) {
+    return null;
+  }
+  for (final bar in settings.effectiveBars(outputs)) {
+    if (bar.id == stale.id) {
+      return bar;
+    }
+  }
+  return stale;
 }
 
 /// One placement zone: the modules assigned to [zone] in configured order,

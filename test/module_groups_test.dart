@@ -817,7 +817,7 @@ void main() {
 
       final gesture = await _dragHover(
         tester,
-        _key('module-drag-clock@default'),
+        _key('module-palette-chip-clock@default'),
         _key('module-group-row-cpu@default'),
       );
       expect(_modulesOf(tester).state.draggingFromPool, isTrue);

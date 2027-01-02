@@ -103,7 +103,7 @@ String _sideLabel(AppLocalizations l10n, SystemBarSide side) {
 }
 
 /// What a module drag carries: the module, where it came from (null bar for
-/// the available pool), and whether it was a group member chip.
+/// the Modules palette), and whether it was a group member chip.
 @immutable
 class ModuleDragData {
   const ModuleDragData({
@@ -112,6 +112,8 @@ class ModuleDragData {
     this.fromZone,
     this.fromPool = false,
     this.fromGroup = false,
+    this.fromGroupIndex,
+    this.fromGroupsPalette = false,
   });
 
   final String module;
@@ -119,12 +121,17 @@ class ModuleDragData {
   final ModuleZone? fromZone;
   final bool fromPool;
   final bool fromGroup;
+  final int? fromGroupIndex;
+  final bool fromGroupsPalette;
 }
 
-/// Modules page: one card per effective bar, each with Leading/Center/Trailing
-/// lanes, an Unavailable section, and an Available modules pool. Every bar is
-/// visible at once; dragging between lanes and cards moves modules, dropping a
-/// row on another row groups them, and dropping on a group card joins it.
+enum _ModulesTab { modules, groups }
+
+/// Modules page: a two-tab workspace (Modules | Groups) editing one effective
+/// bar at a time. The Modules tab has one shared palette above Leading,
+/// Center, and Trailing lanes; the Groups tab lists every configured group
+/// (availability/disabled are display metadata only) and the ungrouped
+/// enabled modules.
 class ModulesPage extends StatefulWidget {
   const ModulesPage({this.workspaceNames, this.appsCatalog, super.key});
 
@@ -141,15 +148,9 @@ class ModulesPage extends StatefulWidget {
 }
 
 class _ModulesPageState extends State<ModulesPage> {
-  /// Pointer distance from a viewport edge that starts auto-scroll.
   static const double _autoScrollEdge = 64;
-
-  /// How far outside a lane's box still counts as entering it.
   static const double _laneEntryReach = 8;
-
-  /// Maximum pixels per auto-scroll tick at the very edge.
   static const double _autoScrollStep = 22;
-
   static const Duration _autoScrollTick = Duration(milliseconds: 16);
 
   final Map<String, GlobalKey> _entryKeys = <String, GlobalKey>{};
@@ -164,6 +165,7 @@ class _ModulesPageState extends State<ModulesPage> {
   Offset? _autoScrollPointer;
   FocusNode? _optionsReturnFocus;
   String? _actionsKey;
+  _ModulesTab _tab = _ModulesTab.modules;
 
   GlobalKey _entryKey(String barId, ModuleZone zone, String anchor) =>
       _entryKeys.putIfAbsent('$barId|${zone.wire}|$anchor', GlobalKey.new);
@@ -179,6 +181,18 @@ class _ModulesPageState extends State<ModulesPage> {
         '$module@$barId',
         () => FocusNode(debugLabel: 'module-options-$module@$barId'),
       );
+
+  String _rowActionsKey(String module, String barId) =>
+      'row:$module@$barId';
+  String _paletteActionsKey(String module, String barId) =>
+      'palette:$module@$barId';
+  String _groupPaletteActionsKey(String module, String barId) =>
+      'group-palette:$module@$barId';
+  String _groupMemberActionsKey(
+    String barId,
+    String joined,
+    String member,
+  ) => 'group-member:$barId:$joined:$member';
 
   @override
   void dispose() {
@@ -204,9 +218,6 @@ class _ModulesPageState extends State<ModulesPage> {
     _autoScrollPointer = null;
   }
 
-  /// Keeps the lifted row moving toward the pointer when the pointer rests
-  /// near a viewport edge. A custom Draggable does not scroll a parent; this
-  /// timer is the edge-scroll that lets distant bars meet in small windows.
   void _autoScroll() {
     if (!mounted) {
       _stopAutoScroll();
@@ -256,7 +267,6 @@ class _ModulesPageState extends State<ModulesPage> {
       return;
     }
     position.jumpTo(next);
-    // The lanes moved under a stationary pointer; refresh the landing slot.
     _updateDrag(modules, pointer);
   }
 
@@ -267,8 +277,7 @@ class _ModulesPageState extends State<ModulesPage> {
     setState(() => _actionsKey = null);
   }
 
-  void _toggleActions(String module, String barId) {
-    final key = '$module@$barId';
+  void _toggleActions(String key) {
     setState(() => _actionsKey = _actionsKey == key ? null : key);
   }
 
@@ -282,8 +291,6 @@ class _ModulesPageState extends State<ModulesPage> {
     modules.add(ModulesOptionsToggled(module));
   }
 
-  /// Closes the inspector and, after the scrim and its focus exclusion leave
-  /// the tree, returns keyboard focus to the gear that opened it.
   void _closeOptions() {
     final modules = context.read<ModulesBloc>();
     if (modules.state.optionsModule == null) {
@@ -326,21 +333,43 @@ class _ModulesPageState extends State<ModulesPage> {
     );
   }
 
-  List<BarDefinition> _currentBars() {
-    final settingsBloc = context.read<SettingsAppBloc>();
-    return settingsBloc.settings.effectiveBars(settingsBloc.outputs);
+  (BarSettings, OutputsConfig) _documents() {
+    final bloc = context.read<SettingsAppBloc>();
+    return (bloc.settings, bloc.outputs);
   }
 
-  bool _moduleAvailable(String module, Set<String> hidden) =>
-      BarSettings.knownModules.contains(module) && !hidden.contains(module);
+  BarDefinition? _selectedBar() {
+    final (settings, outputs) = _documents();
+    return selectedBar(
+      settings,
+      outputs,
+      context.read<ModulesBloc>().state.selectedBarId,
+    );
+  }
 
-  BarDefinition? _barById(List<BarDefinition> bars, String id) {
-    for (final bar in bars) {
-      if (bar.id == id) {
-        return bar;
-      }
+  Map<String, ModuleUnavailableReason> _unavailableReasons(
+    ModulesState state,
+  ) {
+    return <String, ModuleUnavailableReason>{
+      for (final entry in state.unavailable) entry.module: entry.reason,
+    };
+  }
+
+  bool _canPlaceData(
+    ModuleDragData data,
+    BarDefinition bar,
+    Set<String> hidden,
+  ) {
+    if (!BarSettings.knownModules.contains(data.module)) {
+      return false;
     }
-    return null;
+    if (hidden.contains(data.module)) {
+      return false;
+    }
+    if (data.fromPool) {
+      return data.fromBarId == null;
+    }
+    return data.fromBarId == bar.id;
   }
 
   bool _canGroupWithData(
@@ -349,14 +378,15 @@ class _ModulesPageState extends State<ModulesPage> {
     String other,
     Set<String> hidden,
   ) {
-    if (data.module == other || data.fromBarId != bar.id) {
+    if (data.module == other ||
+        hidden.contains(data.module) ||
+        data.fromPool ||
+        data.fromBarId != bar.id) {
       return false;
     }
-    if (!_moduleAvailable(data.module, hidden) ||
-        !_moduleAvailable(other, hidden)) {
-      return false;
-    }
-    if (!bar.includes(data.module) || !bar.includes(other)) {
+    if (!BarSettings.knownModules.contains(data.module) ||
+        !bar.includes(data.module) ||
+        !bar.includes(other)) {
       return false;
     }
     final target = moduleGroupContainingIn(bar.moduleGroups, other);
@@ -372,72 +402,65 @@ class _ModulesPageState extends State<ModulesPage> {
     List<String> group,
     Set<String> hidden,
   ) {
-    if (data.fromBarId != bar.id) {
+    if (data.fromPool || data.fromBarId != bar.id) {
       return false;
     }
-    if (!_moduleAvailable(data.module, hidden)) {
+    if (hidden.contains(data.module) ||
+        !BarSettings.knownModules.contains(data.module)) {
       return false;
     }
-    if (!bar.includes(data.module) || group.contains(data.module)) {
+    if (!bar.includes(data.module) && !data.fromGroup) {
       return false;
     }
-    return true;
+    return !group.contains(data.module);
   }
 
   bool _overAnyGroupCard(Offset position) {
-    final state = context.read<ModulesBloc>().state;
-    for (final bar in _currentBars()) {
-      final entries = laneEntriesForBar(bar, state.unavailable);
-      for (final zone in ModuleZone.values) {
-        for (final entry in entries[zone]!) {
-          if (!entry.isGroup) {
-            continue;
-          }
-          final box =
-              _groupKey(bar.id, entry.joined).currentContext?.findRenderObject()
-                  as RenderBox?;
-          if (box == null) {
-            continue;
-          }
-          final rect = box.localToGlobal(Offset.zero) & box.size;
-          if (rect.contains(position)) {
-            return true;
-          }
+    final bar = _selectedBar();
+    if (bar == null || _tab != _ModulesTab.modules) {
+      return false;
+    }
+    final entries = laneEntriesForBar(
+      bar,
+      context.read<ModulesBloc>().state.unavailable,
+    );
+    for (final zone in ModuleZone.values) {
+      for (final entry in entries[zone]!) {
+        if (!entry.isGroup) {
+          continue;
+        }
+        final box =
+            _groupKey(bar.id, entry.joined).currentContext?.findRenderObject()
+                as RenderBox?;
+        if (box == null) {
+          continue;
+        }
+        final rect = box.localToGlobal(Offset.zero) & box.size;
+        if (rect.contains(position)) {
+          return true;
         }
       }
     }
     return false;
   }
 
-  /// The module before which a drop at [pointer] lands inside [barId]'s
-  /// [zone], or null to append after the zone's last visible entry.
-  String? _beforeModuleAt(
-    Offset? pointer,
+  String? _beforeModuleAtForBar(
+    Offset pointer,
     String barId,
     ModuleZone zone,
     ModuleDragData data,
+    BarDefinition bar,
+    List<BarLaneEntry> entries,
   ) {
-    if (pointer == null) {
-      return null;
-    }
-    final bars = _currentBars();
-    final bar = _barById(bars, barId);
-    if (bar == null) {
-      return null;
-    }
-    final unavailable = context.read<ModulesBloc>().state.unavailable;
-    final entries = laneEntriesForBar(bar, unavailable)[zone]!;
-    final skipSource = data.fromBarId == barId && data.fromZone == zone;
+    final skipSource =
+        data.fromBarId == barId && data.fromZone == zone && !data.fromGroup;
     for (final entry in entries) {
       if (skipSource && entry.modules.contains(data.module)) {
         continue;
       }
       final box =
-          _entryKey(
-                barId,
-                zone,
-                entry.anchorModule,
-              ).currentContext?.findRenderObject()
+          _entryKey(barId, zone, entry.anchorModule).currentContext
+                  ?.findRenderObject()
               as RenderBox?;
       if (box == null) {
         continue;
@@ -450,14 +473,44 @@ class _ModulesPageState extends State<ModulesPage> {
     return null;
   }
 
-  /// Tracks the pointer over the lane geometry so the insertion line follows
-  /// the drag before release. Hovering a group or row drop target that accepts
-  /// the drag clears the lane preview.
+  String? _beforeModuleAt(
+    Offset? pointer,
+    String barId,
+    ModuleZone zone,
+    ModuleDragData data,
+  ) {
+    if (pointer == null) {
+      return null;
+    }
+    final bar = _selectedBar();
+    if (bar == null || bar.id != barId) {
+      return null;
+    }
+    final unavailable = context.read<ModulesBloc>().state.unavailable;
+    final entries = laneEntriesForBar(bar, unavailable)[zone]!;
+    return _beforeModuleAtForBar(pointer, barId, zone, data, bar, entries);
+  }
+
   void _updateDrag(ModulesBloc modules, Offset position) {
     _autoScrollPointer = position;
     final state = modules.state;
     final module = state.dragging;
     if (module == null) {
+      return;
+    }
+    if (_tab != _ModulesTab.modules) {
+      modules.add(
+        ModulesDragPreviewed(
+          barId: null,
+          zone: null,
+          before: null,
+          position: position,
+        ),
+      );
+      return;
+    }
+    final bar = _selectedBar();
+    if (bar == null) {
       return;
     }
     final hidden = <String>{
@@ -470,45 +523,13 @@ class _ModulesPageState extends State<ModulesPage> {
       fromPool: state.draggingFromPool,
       fromGroup: state.draggingFromGroup,
     );
-    final bars = _currentBars();
-    for (final bar in bars) {
-      final entriesByZone = laneEntriesForBar(bar, state.unavailable);
-      for (final zone in ModuleZone.values) {
-        for (final entry in entriesByZone[zone]!) {
-          if (entry.isGroup) {
-            final box =
-                _groupKey(
-                      bar.id,
-                      entry.joined,
-                    ).currentContext?.findRenderObject()
-                    as RenderBox?;
-            if (box == null) {
-              continue;
-            }
-            final rect = box.localToGlobal(Offset.zero) & box.size;
-            if (rect.contains(position)) {
-              modules.add(
-                ModulesDragPreviewed(
-                  barId: null,
-                  zone: null,
-                  before: null,
-                  position: position,
-                ),
-              );
-              return;
-            }
-            continue;
-          }
-          final targetModule = entry.modules.first;
-          if (!_canGroupWithData(data, bar, targetModule, hidden)) {
-            continue;
-          }
+    final entriesByZone = laneEntriesForBar(bar, state.unavailable);
+    for (final zone in ModuleZone.values) {
+      for (final entry in entriesByZone[zone]!) {
+        if (entry.isGroup) {
           final box =
-              _entryKey(
-                    bar.id,
-                    zone,
-                    entry.anchorModule,
-                  ).currentContext?.findRenderObject()
+              _groupKey(bar.id, entry.joined).currentContext
+                      ?.findRenderObject()
                   as RenderBox?;
           if (box == null) {
             continue;
@@ -525,40 +546,61 @@ class _ModulesPageState extends State<ModulesPage> {
             );
             return;
           }
+          continue;
         }
-      }
-    }
-    for (final bar in bars) {
-      final entriesByZone = laneEntriesForBar(bar, state.unavailable);
-      for (final zone in ModuleZone.values) {
+        final targetModule = entry.modules.first;
+        if (!_canGroupWithData(data, bar, targetModule, hidden)) {
+          continue;
+        }
         final box =
-            _laneKey(bar.id, zone).currentContext?.findRenderObject()
+            _entryKey(bar.id, zone, entry.anchorModule).currentContext
+                    ?.findRenderObject()
                 as RenderBox?;
         if (box == null) {
           continue;
         }
         final rect = box.localToGlobal(Offset.zero) & box.size;
-        if (!rect.inflate(_laneEntryReach).contains(position)) {
-          continue;
+        if (rect.contains(position)) {
+          modules.add(
+            ModulesDragPreviewed(
+              barId: null,
+              zone: null,
+              before: null,
+              position: position,
+            ),
+          );
+          return;
         }
-        final before = _beforeModuleAtForBar(
-          position,
-          bar.id,
-          zone,
-          data,
-          bar,
-          entriesByZone[zone]!,
-        );
-        modules.add(
-          ModulesDragPreviewed(
-            barId: bar.id,
-            zone: zone,
-            before: before,
-            position: position,
-          ),
-        );
-        return;
       }
+    }
+    for (final zone in ModuleZone.values) {
+      final box =
+          _laneKey(bar.id, zone).currentContext?.findRenderObject()
+              as RenderBox?;
+      if (box == null) {
+        continue;
+      }
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      if (!rect.inflate(_laneEntryReach).contains(position)) {
+        continue;
+      }
+      final before = _beforeModuleAtForBar(
+        position,
+        bar.id,
+        zone,
+        data,
+        bar,
+        entriesByZone[zone]!,
+      );
+      modules.add(
+        ModulesDragPreviewed(
+          barId: bar.id,
+          zone: zone,
+          before: before,
+          position: position,
+        ),
+      );
+      return;
     }
     modules.add(
       ModulesDragPreviewed(
@@ -568,37 +610,6 @@ class _ModulesPageState extends State<ModulesPage> {
         position: position,
       ),
     );
-  }
-
-  String? _beforeModuleAtForBar(
-    Offset pointer,
-    String barId,
-    ModuleZone zone,
-    ModuleDragData data,
-    BarDefinition bar,
-    List<BarLaneEntry> entries,
-  ) {
-    final skipSource = data.fromBarId == barId && data.fromZone == zone;
-    for (final entry in entries) {
-      if (skipSource && entry.modules.contains(data.module)) {
-        continue;
-      }
-      final box =
-          _entryKey(
-                barId,
-                zone,
-                entry.anchorModule,
-              ).currentContext?.findRenderObject()
-              as RenderBox?;
-      if (box == null) {
-        continue;
-      }
-      final rect = box.localToGlobal(Offset.zero) & box.size;
-      if (pointer.dy < rect.center.dy) {
-        return entry.anchorModule;
-      }
-    }
-    return null;
   }
 
   void _onDragStart(
@@ -668,146 +679,220 @@ class _ModulesPageState extends State<ModulesPage> {
     );
   }
 
-  Widget _buildModuleRow({
+  Widget _buildPalette({
     required AppLocalizations l10n,
     required ModulesBloc modules,
     required ModulesState state,
     required BarDefinition bar,
-    required String module,
-    required ModuleZone zone,
-    required bool inPool,
-    required bool draggable,
     required double feedbackWidth,
     required Set<String> hidden,
-    String? note,
+    required Map<String, ModuleUnavailableReason> reasons,
+  }) {
+    final openModule = _actionsKey != null &&
+            _actionsKey!.startsWith('palette:') &&
+            _actionsKey!.endsWith('@${bar.id}')
+        ? _actionsKey!.substring(
+            'palette:'.length,
+            _actionsKey!.length - bar.id.length - 1,
+          )
+        : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          l10n.settingsModulesPalette,
+          style: ShellText.systemBarValue.copyWith(fontSize: 13),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          l10n.settingsModulesPaletteHint,
+          style: ShellText.systemBarCaption.copyWith(
+            color: ShellMediaColors.lightForegroundSecondary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        DragTarget<ModuleDragData>(
+          key: ValueKey('module-palette@${bar.id}'),
+          onWillAcceptWithDetails: (details) =>
+              details.data.fromBarId == bar.id &&
+              !details.data.fromPool &&
+              BarSettings.knownModules.contains(details.data.module),
+          onAcceptWithDetails: (details) => modules.add(
+            ModulesToggled(
+              module: details.data.module,
+              enabled: false,
+              barId: bar.id,
+            ),
+          ),
+          builder: (context, candidates, rejected) {
+            final active = candidates.isNotEmpty;
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                color: active
+                    ? ShellBrandColors.defaultAccent.withValues(alpha: 0.06)
+                    : null,
+                borderRadius: const BorderRadius.all(Radius.circular(14)),
+                border: Border.all(
+                  color: active
+                      ? ShellBrandColors.defaultAccent
+                      : SettingsColors.outline,
+                  width: 1.5,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final module in BarSettings.knownModules)
+                          _buildPaletteChip(
+                            l10n: l10n,
+                            modules: modules,
+                            bar: bar,
+                            module: module,
+                            onBar: bar.includes(module),
+                            unavailable: hidden.contains(module),
+                            reason: switch (reasons[module]) {
+                              null => null,
+                              final r => _reasonLabel(l10n, r),
+                            },
+                            feedbackWidth: feedbackWidth,
+                            actionsOpen: openModule == module,
+                          ),
+                      ],
+                    ),
+                    if (active)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          l10n.settingsModulesPaletteRemoveHint(bar.id),
+                          style: ShellText.systemBarCaption.copyWith(
+                            color: ShellMediaColors.lightForegroundSecondary,
+                          ),
+                        ),
+                      ),
+                    if (openModule != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final zone in ModuleZone.values)
+                              _actionButton(
+                                key: ValueKey(
+                                  'module-action-add-${zone.wire}-$openModule@${bar.id}',
+                                ),
+                                label: l10n.settingsModuleAddToZone(
+                                  _zoneLabel(l10n, zone),
+                                ),
+                                onPressed: () => modules.add(
+                                  ModulesPlaced(
+                                    module: openModule,
+                                    fromBarId: null,
+                                    toBarId: bar.id,
+                                    zone: zone,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPaletteChip({
+    required AppLocalizations l10n,
+    required ModulesBloc modules,
+    required BarDefinition bar,
+    required String module,
+    required bool onBar,
+    required bool unavailable,
+    required String? reason,
+    required double feedbackWidth,
+    required bool actionsOpen,
   }) {
     final label = moduleLabel(l10n, module);
-    final hasOptions = moduleHasOptions(module);
-    final checked = !inPool;
-    final rowKey = ValueKey<String>('module-row-$module@${bar.id}');
-    final optionsNode = hasOptions ? _optionsFocusNode(module, bar.id) : null;
-    final actionsKey = '$module@${bar.id}';
-    final availableForGroup = !inPool
-        ? <String>[
-            for (final candidate in BarSettings.renderableModules(bar.modules))
-              if (candidate != module && !hidden.contains(candidate)) candidate,
-          ]
-        : const <String>[];
-    final actions = <Widget>[];
-    if (!inPool) {
-      actions.add(
-        _actionButton(
-          key: ValueKey('module-action-up-$module@${bar.id}'),
-          label: l10n.settingsModuleMoveUp,
-          onPressed: () => modules.add(
-            ModulesMovedWithinZone(module: module, delta: -1, barId: bar.id),
-          ),
-        ),
-      );
-      actions.add(
-        _actionButton(
-          key: ValueKey('module-action-down-$module@${bar.id}'),
-          label: l10n.settingsModuleMoveDown,
-          onPressed: () => modules.add(
-            ModulesMovedWithinZone(module: module, delta: 1, barId: bar.id),
-          ),
-        ),
-      );
-    }
-    final currentZone = bar.zoneFor(module);
-    for (final option in ModuleZone.values) {
-      if (!inPool && option == currentZone) {
-        continue;
-      }
-      final zoneName = _zoneLabel(l10n, option);
-      final labelText = inPool
-          ? l10n.settingsModuleAddToZone(zoneName)
-          : l10n.settingsModuleMoveToZone(zoneName);
-      actions.add(
-        _actionButton(
-          key: ValueKey(
-            'module-action-${inPool ? 'add' : 'move'}-${option.wire}-$module@${bar.id}',
-          ),
-          label: labelText,
-          onPressed: () => modules.add(
-            ModulesPlaced(
-              module: module,
-              fromBarId: inPool ? null : bar.id,
-              toBarId: bar.id,
-              zone: option,
-            ),
-          ),
-        ),
-      );
-    }
-    if (!inPool) {
-      for (final other in availableForGroup) {
-        actions.add(
-          _actionButton(
-            key: ValueKey('module-action-group-$module-with-$other@${bar.id}'),
-            label: l10n.settingsModuleGroupWith(moduleLabel(l10n, other)),
-            onPressed: () => modules.add(
-              ModulesGroupedWith(module: module, other: other, barId: bar.id),
-            ),
-          ),
-        );
-      }
-    }
-    final zoneForDrag = zone;
-    final dragData = ModuleDragData(
+    final canAdd = !onBar;
+    final draggable = canAdd && !unavailable;
+    final chip = _PaletteChipSurface(
+      key: ValueKey('module-palette-chip-$module@${bar.id}'),
       module: module,
-      fromBarId: inPool ? null : bar.id,
-      fromZone: inPool ? null : zoneForDrag,
-      fromPool: inPool,
-    );
-    return _ModuleRow(
-      key: rowKey,
-      module: module,
-      barId: bar.id,
       label: label,
       icon: moduleIcon(module),
-      note: note,
-      checked: checked,
-      draggable: draggable,
-      dragData: dragData,
-      feedbackWidth: feedbackWidth,
-      onDragStart: () {
-        _onDragStart(modules, dragData, zoneForDrag);
-      },
-      onDragUpdate: (position) => _updateDrag(modules, position),
+      onBar: onBar,
+      unavailable: unavailable,
+      reason: reason,
+      onPressed: canAdd
+          ? () => modules.add(
+              ModulesPlaced(
+                module: module,
+                fromBarId: null,
+                toBarId: bar.id,
+                zone: bar.zoneFor(module),
+              ),
+            )
+          : null,
+      semanticsLabel: onBar
+          ? '$label, ${l10n.settingsModulePaletteOnBar}'
+          : unavailable
+          ? l10n.settingsModulePaletteUnavailable(label, reason ?? '')
+          : l10n.settingsModuleAddToBar(label, bar.id),
+    );
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        chip,
+        if (canAdd)
+          _ModuleIconButton(
+            key: ValueKey('module-actions-$module@${bar.id}'),
+            icon: LucideIcons.ellipsisVertical,
+            label: l10n.settingsModuleActionsLabel(label),
+            expanded: actionsOpen,
+            onPressed: () =>
+                _toggleActions(_paletteActionsKey(module, bar.id)),
+          ),
+      ],
+    );
+    if (!draggable) {
+      return row;
+    }
+    final data = ModuleDragData(
+      module: module,
+      fromBarId: null,
+      fromPool: true,
+    );
+    return Draggable<ModuleDragData>(
+      data: data,
+      maxSimultaneousDrags: 1,
+      feedback: SizedBox(
+        key: const ValueKey<String>('module-drag-feedback'),
+        width: feedbackWidth,
+        child: _DragFeedback(
+          module: module,
+          label: label,
+          icon: moduleIcon(module),
+        ),
+      ),
+      childWhenDragging: Opacity(opacity: 0.35, child: row),
+      onDragStarted: () => _onDragStart(modules, data, null),
+      onDragUpdate: (details) => _updateDrag(modules, details.globalPosition),
       onDragEnd: (_) {
         _stopAutoScroll();
         modules.add(const ModulesDragEnded());
       },
-      onToggle: (value) => modules.add(
-        ModulesToggled(module: module, enabled: value, barId: bar.id),
-      ),
-      dragKey: ValueKey('module-drag-$module@${bar.id}'),
-      toggleKey: ValueKey('module-toggle-$module@${bar.id}'),
-      actionsKey: ValueKey('module-actions-$module@${bar.id}'),
-      optionsKey: ValueKey('module-options-$module@${bar.id}'),
-      optionsFocusNode: optionsNode,
-      optionsExpanded:
-          state.optionsModule == module &&
-          identical(_optionsReturnFocus, optionsNode),
-      onToggleOptions: hasOptions
-          ? () => _toggleOptions(modules, module, bar.id)
-          : null,
-      actionsOpen: _actionsKey == actionsKey,
-      onToggleActions: actions.isNotEmpty
-          ? () => _toggleActions(module, bar.id)
-          : null,
-      actionButtons: actions,
-      reorderable: !inPool && draggable,
-      onKeyboardMove: (delta) => modules.add(
-        ModulesMovedWithinZone(module: module, delta: delta, barId: bar.id),
-      ),
-      onKeyboardZone: (delta) => modules.add(
-        ModulesMovedZoneBy(module: module, delta: delta, barId: bar.id),
-      ),
-      dragHint: inPool
-          ? l10n.settingsModuleDragZoneHint
-          : l10n.settingsModuleDragHint,
+      child: row,
     );
   }
 
@@ -820,6 +905,7 @@ class _ModulesPageState extends State<ModulesPage> {
     required List<BarLaneEntry> entries,
     required double feedbackWidth,
     required Set<String> hidden,
+    required Map<String, ModuleUnavailableReason> reasons,
   }) {
     final activePreview =
         state.previewBarId == bar.id && state.previewZone == zone;
@@ -836,7 +922,7 @@ class _ModulesPageState extends State<ModulesPage> {
         child: DragTarget<ModuleDragData>(
           key: ValueKey('module-lane-${zone.wire}@${bar.id}'),
           onWillAcceptWithDetails: (details) =>
-              _moduleAvailable(details.data.module, hidden),
+              _canPlaceData(details.data, bar, hidden),
           onAcceptWithDetails: (details) {
             final pointer = modules.lastPointer;
             if (pointer != null && _overAnyGroupCard(pointer)) {
@@ -908,13 +994,14 @@ class _ModulesPageState extends State<ModulesPage> {
                               entries[index].modules.contains(before),
                           lineBelow: appendLine && index == entries.length - 1,
                           child: entries[index].isGroup
-                              ? _buildGroupCard(
+                              ? _buildLaneGroupCard(
                                   l10n: l10n,
                                   modules: modules,
                                   bar: bar,
                                   zone: zone,
                                   entry: entries[index],
                                   hidden: hidden,
+                                  reasons: reasons,
                                 )
                               : _buildRowEntry(
                                   l10n: l10n,
@@ -925,6 +1012,7 @@ class _ModulesPageState extends State<ModulesPage> {
                                   module: entries[index].modules.first,
                                   feedbackWidth: feedbackWidth,
                                   hidden: hidden,
+                                  reasons: reasons,
                                 ),
                         ),
                       ],
@@ -948,6 +1036,7 @@ class _ModulesPageState extends State<ModulesPage> {
     required String module,
     required double feedbackWidth,
     required Set<String> hidden,
+    required Map<String, ModuleUnavailableReason> reasons,
   }) {
     final row = _buildModuleRow(
       l10n: l10n,
@@ -957,9 +1046,9 @@ class _ModulesPageState extends State<ModulesPage> {
       module: module,
       zone: zone,
       inPool: false,
-      draggable: true,
       feedbackWidth: feedbackWidth,
       hidden: hidden,
+      reasons: reasons,
     );
     return DragTarget<ModuleDragData>(
       onWillAcceptWithDetails: (details) =>
@@ -989,13 +1078,193 @@ class _ModulesPageState extends State<ModulesPage> {
     );
   }
 
-  Widget _buildGroupCard({
+  List<String> _groupCandidates(BarDefinition bar, String module) {
+    final ownGroup = moduleGroupContainingIn(bar.moduleGroups, module);
+    final candidates = <String>[];
+    for (final candidate in BarSettings.renderableModules(bar.modules)) {
+      if (candidate == module) {
+        continue;
+      }
+      if (ownGroup != null && ownGroup.contains(candidate)) {
+        continue;
+      }
+      candidates.add(candidate);
+    }
+    return candidates;
+  }
+
+  Widget _buildModuleRow({
+    required AppLocalizations l10n,
+    required ModulesBloc modules,
+    required ModulesState state,
+    required BarDefinition bar,
+    required String module,
+    required ModuleZone zone,
+    required bool inPool,
+    required double feedbackWidth,
+    required Set<String> hidden,
+    required Map<String, ModuleUnavailableReason> reasons,
+  }) {
+    final label = moduleLabel(l10n, module);
+    final hasOptions = moduleHasOptions(module);
+    final rowKey = ValueKey<String>('module-row-$module@${bar.id}');
+    final optionsNode = hasOptions ? _optionsFocusNode(module, bar.id) : null;
+    final actionsKey = _rowActionsKey(module, bar.id);
+    final unavailable = hidden.contains(module);
+    final reason = switch (reasons[module]) {
+      null => null,
+      final r => _reasonLabel(l10n, r),
+    };
+    final draggable = !inPool && !unavailable;
+    final dragData = ModuleDragData(
+      module: module,
+      fromBarId: inPool ? null : bar.id,
+      fromZone: inPool ? null : zone,
+      fromPool: inPool,
+    );
+    final actions = <Widget>[];
+    if (!inPool) {
+      actions.add(
+        _actionButton(
+          key: ValueKey('module-action-up-$module@${bar.id}'),
+          label: l10n.settingsModuleMoveUp,
+          onPressed: () => modules.add(
+            ModulesMovedWithinZone(module: module, delta: -1, barId: bar.id),
+          ),
+        ),
+      );
+      actions.add(
+        _actionButton(
+          key: ValueKey('module-action-down-$module@${bar.id}'),
+          label: l10n.settingsModuleMoveDown,
+          onPressed: () => modules.add(
+            ModulesMovedWithinZone(module: module, delta: 1, barId: bar.id),
+          ),
+        ),
+      );
+      final currentZone = bar.zoneFor(module);
+      for (final option in ModuleZone.values) {
+        if (option == currentZone) {
+          continue;
+        }
+        actions.add(
+          _actionButton(
+            key: ValueKey(
+              'module-action-move-${option.wire}-$module@${bar.id}',
+            ),
+            label: l10n.settingsModuleMoveToZone(_zoneLabel(l10n, option)),
+            onPressed: () => modules.add(
+              ModulesPlaced(
+                module: module,
+                fromBarId: bar.id,
+                toBarId: bar.id,
+                zone: option,
+              ),
+            ),
+          ),
+        );
+      }
+      for (final other in _groupCandidates(bar, module)) {
+        actions.add(
+          _actionButton(
+            key: ValueKey(
+              'module-action-group-$module-with-$other@${bar.id}',
+            ),
+            label: l10n.settingsModuleGroupWith(moduleLabel(l10n, other)),
+            onPressed: () => modules.add(
+              ModulesGroupedWith(
+                module: module,
+                other: other,
+                barId: bar.id,
+              ),
+            ),
+          ),
+        );
+      }
+      actions.add(
+        _actionButton(
+          key: ValueKey('module-action-remove-$module@${bar.id}'),
+          label: l10n.settingsModuleRemove,
+          onPressed: () => modules.add(
+            ModulesToggled(module: module, enabled: false, barId: bar.id),
+          ),
+        ),
+      );
+    } else {
+      for (final option in ModuleZone.values) {
+        actions.add(
+          _actionButton(
+            key: ValueKey('module-action-add-${option.wire}-$module@${bar.id}'),
+            label: l10n.settingsModuleAddToZone(_zoneLabel(l10n, option)),
+            onPressed: () => modules.add(
+              ModulesPlaced(
+                module: module,
+                fromBarId: null,
+                toBarId: bar.id,
+                zone: option,
+              ),
+            ),
+          ),
+        );
+      }
+    }
+    return _ModuleRow(
+      key: rowKey,
+      module: module,
+      barId: bar.id,
+      label: label,
+      icon: moduleIcon(module),
+      note: reason,
+      unavailable: unavailable,
+      checked: !inPool,
+      draggable: draggable,
+      dragData: dragData,
+      feedbackWidth: feedbackWidth,
+      onDragStart: () => _onDragStart(modules, dragData, zone),
+      onDragUpdate: (position) => _updateDrag(modules, position),
+      onDragEnd: (_) {
+        _stopAutoScroll();
+        modules.add(const ModulesDragEnded());
+      },
+      onRemove: () => modules.add(
+        ModulesToggled(module: module, enabled: false, barId: bar.id),
+      ),
+      removeKey: ValueKey('module-remove-$module@${bar.id}'),
+      removeLabel: l10n.settingsModuleRemoveFromBar(label, bar.id),
+      dragKey: ValueKey('module-drag-$module@${bar.id}'),
+      actionsKey: ValueKey('module-actions-$module@${bar.id}'),
+      optionsKey: ValueKey('module-options-$module@${bar.id}'),
+      optionsFocusNode: optionsNode,
+      optionsExpanded:
+          state.optionsModule == module &&
+          identical(_optionsReturnFocus, optionsNode),
+      onToggleOptions: hasOptions
+          ? () => _toggleOptions(modules, module, bar.id)
+          : null,
+      actionsOpen: _actionsKey == actionsKey,
+      onToggleActions: actions.isNotEmpty
+          ? () => _toggleActions(actionsKey)
+          : null,
+      actionButtons: actions,
+      reorderable: draggable,
+      onKeyboardMove: (delta) => modules.add(
+        ModulesMovedWithinZone(module: module, delta: delta, barId: bar.id),
+      ),
+      onKeyboardZone: (delta) => modules.add(
+        ModulesMovedZoneBy(module: module, delta: delta, barId: bar.id),
+      ),
+      dragHint: l10n.settingsModuleDragHint,
+    );
+  }
+
+  Widget _buildLaneGroupCard({
     required AppLocalizations l10n,
     required ModulesBloc modules,
     required BarDefinition bar,
     required ModuleZone zone,
     required BarLaneEntry entry,
     required Set<String> hidden,
+    required Map<String, ModuleUnavailableReason> reasons,
   }) {
     final joined = entry.joined;
     final group = entry.modules;
@@ -1050,6 +1319,12 @@ class _ModulesPageState extends State<ModulesPage> {
                               module: member,
                               label: moduleLabel(l10n, member),
                               icon: moduleIcon(member),
+                              unavailable: hidden.contains(member),
+                              reason: switch (reasons[member]) {
+                                null => null,
+                                final r => _reasonLabel(l10n, r),
+                              },
+                              draggable: !hidden.contains(member),
                               dragData: ModuleDragData(
                                 module: member,
                                 fromBarId: bar.id,
@@ -1062,16 +1337,8 @@ class _ModulesPageState extends State<ModulesPage> {
                               removeLabel: l10n.settingsModuleGroupRemove(
                                 moduleLabel(l10n, member),
                               ),
-                              onDragStart: () => _onDragStart(
-                                modules,
-                                ModuleDragData(
-                                  module: member,
-                                  fromBarId: bar.id,
-                                  fromZone: zone,
-                                  fromGroup: true,
-                                ),
-                                zone,
-                              ),
+                              onDragStart: (data) =>
+                                  _onDragStart(modules, data, zone),
                               onDragUpdate: (position) =>
                                   _updateDrag(modules, position),
                               onDragEnd: () {
@@ -1090,7 +1357,9 @@ class _ModulesPageState extends State<ModulesPage> {
                     ),
                     const SizedBox(width: 8),
                     _GroupControlButton(
-                      key: ValueKey('module-group-ungroup-$joined@${bar.id}'),
+                      key: ValueKey(
+                        'module-group-ungroup-$joined@${bar.id}',
+                      ),
                       label: l10n.settingsModuleGroupUngroup,
                       semanticLabel: l10n.settingsModuleGroupUngroupLabel(
                         group
@@ -1114,85 +1383,64 @@ class _ModulesPageState extends State<ModulesPage> {
     );
   }
 
-  Widget _buildUnavailableSection({
-    required AppLocalizations l10n,
-    required ModulesBloc modules,
-    required BarDefinition bar,
-    required List<ModuleAvailability> enabledUnavailable,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          l10n.settingsModulesUnavailable,
-          key: ValueKey('module-zone-unavailable@${bar.id}'),
-          style: ShellText.systemBarValue.copyWith(fontSize: 13),
-        ),
-        const SizedBox(height: 6),
-        DecoratedBox(
-          key: ValueKey('module-zone-unavailable-card@${bar.id}'),
-          decoration: BoxDecoration(
-            borderRadius: const BorderRadius.all(Radius.circular(14)),
-            border: Border.all(color: SettingsColors.outline),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(
-              children: [
-                for (final unavailable in enabledUnavailable)
-                  _UnavailableRow(
-                    key: ValueKey(
-                      'module-unavailable-${unavailable.module}@${bar.id}',
-                    ),
-                    module: unavailable.module,
-                    barId: bar.id,
-                    label: moduleLabel(l10n, unavailable.module),
-                    icon: moduleIcon(unavailable.module),
-                    reason: _reasonLabel(l10n, unavailable.reason),
-                    onToggle: (value) => modules.add(
-                      ModulesToggled(
-                        module: unavailable.module,
-                        enabled: value,
-                        barId: bar.id,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildAvailableSection({
+  Widget _buildGroupsTab({
     required AppLocalizations l10n,
     required ModulesBloc modules,
     required ModulesState state,
     required BarDefinition bar,
-    required List<String> availableModules,
     required double feedbackWidth,
     required Set<String> hidden,
-    required Map<String, ModuleUnavailableReason> unavailableReasons,
+    required Map<String, ModuleUnavailableReason> reasons,
   }) {
+    final grouped = <String>{
+      for (final group in bar.moduleGroups) ...group,
+    };
+    final ungrouped = <String>[
+      for (final module in BarSettings.renderableModules(bar.modules))
+        if (!grouped.contains(module)) module,
+    ];
+    final firstUngrouped = ungrouped.isEmpty ? null : ungrouped.first;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _buildNewGroupTarget(
+          l10n: l10n,
+          modules: modules,
+          bar: bar,
+          hidden: hidden,
+          feedbackWidth: feedbackWidth,
+          firstUngrouped: firstUngrouped,
+        ),
+        const SizedBox(height: 12),
+        for (var index = 0; index < bar.moduleGroups.length; index++) ...[
+          _buildGroupsCard(
+            l10n: l10n,
+            modules: modules,
+            state: state,
+            bar: bar,
+            index: index,
+            group: bar.moduleGroups[index],
+            feedbackWidth: feedbackWidth,
+            hidden: hidden,
+            reasons: reasons,
+          ),
+          const SizedBox(height: 10),
+        ],
+        const SizedBox(height: 4),
         Text(
-          l10n.settingsModulesAvailable,
-          key: ValueKey('module-zone-available-heading@${bar.id}'),
+          l10n.settingsModuleGroupPalette,
           style: ShellText.systemBarValue.copyWith(fontSize: 13),
         ),
         const SizedBox(height: 6),
         DragTarget<ModuleDragData>(
-          key: ValueKey('module-available@${bar.id}'),
+          key: ValueKey('module-group-palette@${bar.id}'),
           onWillAcceptWithDetails: (details) =>
               details.data.fromBarId == bar.id &&
-              _moduleAvailable(details.data.module, hidden),
+              details.data.fromGroup &&
+              !details.data.fromPool,
           onAcceptWithDetails: (details) => modules.add(
-            ModulesToggled(
-              module: details.data.module,
-              enabled: false,
+            ModulesGroupMemberRemoved(
+              member: details.data.module,
               barId: bar.id,
             ),
           ),
@@ -1212,32 +1460,47 @@ class _ModulesPageState extends State<ModulesPage> {
                 ),
               ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
+                padding: const EdgeInsets.all(10),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final module in availableModules)
-                      _buildModuleRow(
-                        l10n: l10n,
-                        modules: modules,
-                        state: state,
-                        bar: bar,
-                        module: module,
-                        zone: bar.zoneFor(module),
-                        inPool: true,
-                        draggable: !hidden.contains(module),
-                        feedbackWidth: feedbackWidth,
-                        hidden: hidden,
-                        note: switch (unavailableReasons[module]) {
-                          null => null,
-                          final reason => _reasonLabel(l10n, reason),
-                        },
-                      ),
-                    if (availableModules.isEmpty)
+                    if (ungrouped.isEmpty)
                       _dropHere(
-                        label: l10n.settingsModulesEmptyZone,
+                        label: l10n.settingsModuleGroupPaletteEmpty,
                         active: active,
+                      )
+                    else
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final module in ungrouped)
+                            _buildGroupPaletteChip(
+                              l10n: l10n,
+                              modules: modules,
+                              bar: bar,
+                              module: module,
+                              unavailable: hidden.contains(module),
+                              reason: switch (reasons[module]) {
+                                null => null,
+                                final r => _reasonLabel(l10n, r),
+                              },
+                              feedbackWidth: feedbackWidth,
+                              actionsOpen:
+                                  _actionsKey ==
+                                  _groupPaletteActionsKey(module, bar.id),
+                            ),
+                        ],
                       ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        l10n.settingsModuleGroupPaletteHint,
+                        style: ShellText.systemBarCaption.copyWith(
+                          color: ShellMediaColors.lightForegroundSecondary,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1248,107 +1511,508 @@ class _ModulesPageState extends State<ModulesPage> {
     );
   }
 
-  Widget _buildBarCard({
+  Widget _buildNewGroupTarget({
+    required AppLocalizations l10n,
+    required ModulesBloc modules,
+    required BarDefinition bar,
+    required Set<String> hidden,
+    required double feedbackWidth,
+    required String? firstUngrouped,
+  }) {
+    return DragTarget<ModuleDragData>(
+      key: ValueKey('module-group-new@${bar.id}'),
+      onWillAcceptWithDetails: (details) =>
+          details.data.fromBarId == bar.id &&
+          !details.data.fromPool &&
+          BarSettings.knownModules.contains(details.data.module) &&
+          !hidden.contains(details.data.module) &&
+          (bar.includes(details.data.module) || details.data.fromGroup),
+      onAcceptWithDetails: (details) => modules.add(
+        ModulesGroupCreated(module: details.data.module, barId: bar.id),
+      ),
+      builder: (context, candidates, rejected) {
+        final active = candidates.isNotEmpty;
+        return DecoratedBox(
+          key: ValueKey('module-group-new-surface@${bar.id}'),
+          decoration: BoxDecoration(
+            color: active
+                ? ShellBrandColors.defaultAccent.withValues(alpha: 0.10)
+                : SettingsColors.surfaceHigh.withValues(alpha: 0.45),
+            borderRadius: const BorderRadius.all(Radius.circular(14)),
+            border: Border.all(
+              color: active
+                  ? ShellBrandColors.defaultAccent
+                  : SettingsColors.outline,
+              width: active ? 1.5 : 1,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Icon(
+                  LucideIcons.plus,
+                  size: 16,
+                  color: active
+                      ? ShellBrandColors.defaultAccent
+                      : ShellMediaColors.lightForegroundSecondary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.settingsModuleGroupNew,
+                        style: ShellText.systemBarValue.copyWith(
+                          color: active
+                              ? ShellBrandColors.defaultAccent
+                              : ShellMediaColors.lightForeground,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        l10n.settingsModuleGroupNewHint,
+                        style: ShellText.systemBarCaption.copyWith(
+                          color: ShellMediaColors.lightForegroundSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _GroupControlButton(
+                  key: ValueKey('module-group-new-button@${bar.id}'),
+                  label: l10n.settingsModuleGroupNew,
+                  semanticLabel: l10n.settingsModuleGroupNew,
+                  onPressed: () {
+                    if (firstUngrouped == null) {
+                      return;
+                    }
+                    modules.add(
+                      ModulesGroupCreated(
+                        module: firstUngrouped,
+                        barId: bar.id,
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildGroupsCard({
     required AppLocalizations l10n,
     required ModulesBloc modules,
     required ModulesState state,
     required BarDefinition bar,
+    required int index,
+    required List<String> group,
+    required double feedbackWidth,
     required Set<String> hidden,
-    required Map<String, ModuleUnavailableReason> unavailableReasons,
-    required double pageWidth,
+    required Map<String, ModuleUnavailableReason> reasons,
   }) {
-    final innerWidth = math.max(0.0, pageWidth - 32);
-    final entries = laneEntriesForBar(bar, state.unavailable);
-    final enabledUnavailable = <ModuleAvailability>[
-      for (final entry in state.unavailable)
-        if (bar.includes(entry.module)) entry,
-    ];
-    final availableModules = <String>[
-      for (final module in BarSettings.knownModules)
-        if (!bar.includes(module)) module,
-    ];
-    final resetEnabled =
-        !listEquals(bar.modules, BarSettings.knownModules) ||
-        bar.modulePlacement.isNotEmpty ||
-        bar.moduleGroups.isNotEmpty;
-    final summary = l10n.settingsModulesBarSummary(
-      _sideLabel(l10n, bar.side),
-      bar.thickness.isFinite ? bar.thickness.round() : 32,
-      bar.connectors.isEmpty
-          ? l10n.settingsOutputAll
-          : bar.connectors.join(', '),
-    );
-    return SettingsCard(
-      key: ValueKey('module-bar-card@${bar.id}'),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      bar.id,
-                      style: ShellText.systemBarValue.copyWith(fontSize: 15),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      summary,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: ShellText.systemBarCaption.copyWith(
-                        color: ShellMediaColors.lightForegroundSecondary,
+    final joined = group.join('+');
+    final memberLabel = group
+        .map((module) => moduleLabel(l10n, module))
+        .join(', ');
+    final openMember = _actionsKey != null &&
+            _actionsKey!.startsWith('group-member:${bar.id}:$joined:')
+        ? _actionsKey!.split(':').last
+        : null;
+    return DragTarget<ModuleDragData>(
+      key: ValueKey('module-group-row-$joined@${bar.id}'),
+      onWillAcceptWithDetails: (details) =>
+          _canJoinGroupData(details.data, bar, group, hidden),
+      onAcceptWithDetails: (details) => modules.add(
+        ModulesGroupedWith(
+          module: details.data.module,
+          other: group.first,
+          barId: bar.id,
+        ),
+      ),
+      builder: (context, candidates, rejected) {
+        final active = candidates.isNotEmpty;
+        return Semantics(
+          container: true,
+          label: memberLabel,
+          hint: l10n.settingsModuleGroupJoinHint,
+          child: DecoratedBox(
+            key: ValueKey('module-group-row-surface-$joined@${bar.id}'),
+            decoration: BoxDecoration(
+              color: active
+                  ? ShellBrandColors.defaultAccent.withValues(alpha: 0.10)
+                  : SettingsColors.surfaceHigh.withValues(alpha: 0.55),
+              borderRadius: const BorderRadius.all(Radius.circular(14)),
+              border: Border.all(
+                color: active
+                    ? ShellBrandColors.defaultAccent
+                    : SettingsColors.outline,
+                width: active ? 1.5 : 1,
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            for (var memberIndex = 0;
+                                memberIndex < group.length;
+                                memberIndex++)
+                              _buildGroupTabMember(
+                                l10n: l10n,
+                                modules: modules,
+                                bar: bar,
+                                group: group,
+                                groupIndex: index,
+                                member: group[memberIndex],
+                                memberIndex: memberIndex,
+                                unavailable:
+                                    hidden.contains(group[memberIndex]),
+                                reason: switch (reasons[group[memberIndex]]) {
+                                  null => null,
+                                  final r => _reasonLabel(l10n, r),
+                                },
+                                actionsOpen: openMember == group[memberIndex],
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _GroupControlButton(
+                        key: ValueKey(
+                          'module-group-ungroup-$joined@${bar.id}',
+                        ),
+                        label: l10n.settingsModuleGroupUngroup,
+                        semanticLabel: l10n.settingsModuleGroupUngroupLabel(
+                          memberLabel,
+                        ),
+                        onPressed: () => modules.add(
+                          ModulesGroupUngrouped(
+                            module: group.first,
+                            barId: bar.id,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (openMember != null && group.contains(openMember))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: _memberActionButtons(
+                          l10n: l10n,
+                          modules: modules,
+                          bar: bar,
+                          group: group,
+                          groupIndex: index,
+                          member: openMember,
+                          memberIndex: group.indexOf(openMember),
+                        ),
                       ),
                     ),
-                  ],
-                ),
+                ],
               ),
-              const SizedBox(width: 8),
-              SettingsResetButton(
-                key: ValueKey('reset-modules@${bar.id}'),
-                label: l10n.settingsModulesResetBar(bar.id),
-                enabled: resetEnabled,
-                onPressed: () => modules.add(ModulesReset(barId: bar.id)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          for (final zone in ModuleZone.values)
-            _buildLane(
-              l10n: l10n,
-              modules: modules,
-              state: state,
-              bar: bar,
-              zone: zone,
-              entries: entries[zone]!,
-              feedbackWidth: innerWidth,
-              hidden: hidden,
             ),
-          if (enabledUnavailable.isNotEmpty) ...[
-            _buildUnavailableSection(
-              l10n: l10n,
-              modules: modules,
-              bar: bar,
-              enabledUnavailable: enabledUnavailable,
-            ),
-            const SizedBox(height: 12),
-          ],
-          _buildAvailableSection(
-            l10n: l10n,
-            modules: modules,
-            state: state,
-            bar: bar,
-            availableModules: availableModules,
-            feedbackWidth: innerWidth,
-            hidden: hidden,
-            unavailableReasons: unavailableReasons,
           ),
-        ],
+        );
+      },
+    );
+  }
+
+  List<Widget> _memberActionButtons({
+    required AppLocalizations l10n,
+    required ModulesBloc modules,
+    required BarDefinition bar,
+    required List<String> group,
+    required int groupIndex,
+    required String member,
+    required int memberIndex,
+  }) {
+    final actions = <Widget>[];
+    if (memberIndex > 0) {
+      actions.add(
+        _actionButton(
+          key: ValueKey('module-group-action-up-$member@${bar.id}'),
+          label: l10n.settingsModuleGroupMoveEarlier,
+          onPressed: () => modules.add(
+            ModulesGroupMemberReordered(
+              module: member,
+              before: group[memberIndex - 1],
+              barId: bar.id,
+            ),
+          ),
+        ),
+      );
+    }
+    if (memberIndex < group.length - 1) {
+      final before = memberIndex + 2 < group.length
+          ? group[memberIndex + 2]
+          : null;
+      actions.add(
+        _actionButton(
+          key: ValueKey('module-group-action-down-$member@${bar.id}'),
+          label: l10n.settingsModuleGroupMoveLater,
+          onPressed: () => modules.add(
+            ModulesGroupMemberReordered(
+              module: member,
+              before: before,
+              barId: bar.id,
+            ),
+          ),
+        ),
+      );
+    }
+    for (var i = 0; i < bar.moduleGroups.length; i += 1) {
+      if (i == groupIndex) {
+        continue;
+      }
+      final target = bar.moduleGroups[i];
+      final targetLabel = target
+          .map((module) => moduleLabel(l10n, module))
+          .join(', ');
+      actions.add(
+        _actionButton(
+          key: ValueKey(
+            'module-group-action-move-${target.join('+')}-$member@${bar.id}',
+          ),
+          label: l10n.settingsModuleGroupMoveTo(targetLabel),
+          onPressed: () => modules.add(
+            ModulesGroupedWith(
+              module: member,
+              other: target.first,
+              barId: bar.id,
+            ),
+          ),
+        ),
+      );
+    }
+    actions.add(
+      _actionButton(
+        key: ValueKey('module-group-action-remove-$member@${bar.id}'),
+        label: l10n.settingsModuleGroupRemove(moduleLabel(l10n, member)),
+        onPressed: () => modules.add(
+          ModulesGroupMemberRemoved(member: member, barId: bar.id),
+        ),
       ),
+    );
+    return actions;
+  }
+
+  Widget _buildGroupTabMember({
+    required AppLocalizations l10n,
+    required ModulesBloc modules,
+    required BarDefinition bar,
+    required List<String> group,
+    required int groupIndex,
+    required String member,
+    required int memberIndex,
+    required bool unavailable,
+    required String? reason,
+    required bool actionsOpen,
+  }) {
+    final joined = group.join('+');
+    final label = moduleLabel(l10n, member);
+    final enabledOnBar = bar.includes(member);
+    final draggable = !unavailable;
+    final chip = _GroupTabChipSurface(
+      module: member,
+      label: label,
+      icon: moduleIcon(member),
+      unavailable: unavailable,
+      reason: reason,
+      disabled: !enabledOnBar,
+      unavailableBadgeKey: ValueKey(
+        'module-group-unavailable-$member@${bar.id}',
+      ),
+      disabledBadgeKey: ValueKey('module-group-disabled-$member@${bar.id}'),
+      removeKey: ValueKey('module-group-remove-$member@${bar.id}'),
+      removeLabel: l10n.settingsModuleGroupRemove(label),
+      actionsKey: ValueKey('module-group-actions-$member@${bar.id}'),
+      actionsLabel: l10n.settingsModuleGroupActionsLabel(label),
+      onRemove: () => modules.add(
+        ModulesGroupMemberRemoved(member: member, barId: bar.id),
+      ),
+      onToggleActions: () => _toggleActions(
+        _groupMemberActionsKey(bar.id, joined, member),
+      ),
+      actionsOpen: actionsOpen,
+    );
+    Widget result = DragTarget<ModuleDragData>(
+      onWillAcceptWithDetails: (details) =>
+          details.data.fromBarId == bar.id &&
+          details.data.fromGroup &&
+          details.data.fromGroupIndex == groupIndex &&
+          details.data.module != member &&
+          !details.data.fromPool,
+      onAcceptWithDetails: (details) => modules.add(
+        ModulesGroupMemberReordered(
+          module: details.data.module,
+          before: member,
+          barId: bar.id,
+        ),
+      ),
+      builder: (context, candidates, rejected) {
+        final active = candidates.isNotEmpty;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: const BorderRadius.all(Radius.circular(999)),
+            border: Border.all(
+              color: active
+                  ? ShellBrandColors.defaultAccent
+                  : const Color(0x00000000),
+              width: 1.5,
+            ),
+          ),
+          child: chip,
+        );
+      },
+    );
+    if (draggable) {
+      final data = ModuleDragData(
+        module: member,
+        fromBarId: bar.id,
+        fromGroup: true,
+        fromGroupIndex: groupIndex,
+      );
+      result = Draggable<ModuleDragData>(
+        data: data,
+        maxSimultaneousDrags: 1,
+        feedback: _GroupMemberChipVisual(
+          label: label,
+          icon: moduleIcon(member),
+          showRemove: false,
+        ),
+        childWhenDragging: Opacity(opacity: 0.35, child: result),
+        onDragStarted: () => _onDragStart(modules, data, null),
+        onDragUpdate: (details) =>
+            _updateDrag(modules, details.globalPosition),
+        onDragEnd: (_) {
+          _stopAutoScroll();
+          modules.add(const ModulesDragEnded());
+        },
+        child: result,
+      );
+    }
+    return KeyedSubtree(
+      key: ValueKey('module-group-chip-$member@${bar.id}'),
+      child: result,
+    );
+  }
+
+  Widget _buildGroupPaletteChip({
+    required AppLocalizations l10n,
+    required ModulesBloc modules,
+    required BarDefinition bar,
+    required String module,
+    required bool unavailable,
+    required String? reason,
+    required double feedbackWidth,
+    required bool actionsOpen,
+  }) {
+    final label = moduleLabel(l10n, module);
+    final chip = _PaletteChipSurface(
+      module: module,
+      label: label,
+      icon: moduleIcon(module),
+      onBar: false,
+      unavailable: unavailable,
+      reason: reason,
+      onPressed: null,
+      semanticsLabel: unavailable
+          ? l10n.settingsModulePaletteUnavailable(label, reason ?? '')
+          : label,
+      trailing: _ModuleIconButton(
+        key: ValueKey('module-group-palette-actions-$module@${bar.id}'),
+        icon: LucideIcons.ellipsisVertical,
+        label: l10n.settingsModuleActionsLabel(label),
+        expanded: actionsOpen,
+        onPressed: () =>
+            _toggleActions(_groupPaletteActionsKey(module, bar.id)),
+      ),
+    );
+    Widget result = KeyedSubtree(
+      key: ValueKey('module-group-palette-chip-$module@${bar.id}'),
+      child: chip,
+    );
+    final actions = <Widget>[
+      _actionButton(
+        key: ValueKey('module-group-palette-action-new-$module@${bar.id}'),
+        label: l10n.settingsModuleGroupNewWith(label),
+        onPressed: () => modules.add(
+          ModulesGroupCreated(module: module, barId: bar.id),
+        ),
+      ),
+      for (final group in bar.moduleGroups)
+        _actionButton(
+          key: ValueKey(
+            'module-group-palette-action-add-${group.join('+')}-$module@${bar.id}',
+          ),
+          label: l10n.settingsModuleGroupAddChip(
+            label,
+            group.map((m) => moduleLabel(l10n, m)).join(', '),
+          ),
+          onPressed: () => modules.add(
+            ModulesGroupedWith(
+              module: module,
+              other: group.first,
+              barId: bar.id,
+            ),
+          ),
+        ),
+    ];
+    if (!unavailable) {
+      final data = ModuleDragData(
+        module: module,
+        fromBarId: bar.id,
+        fromGroupsPalette: true,
+      );
+      result = Draggable<ModuleDragData>(
+        data: data,
+        maxSimultaneousDrags: 1,
+        feedback: SizedBox(
+          width: feedbackWidth,
+          child: _DragFeedback(
+            module: module,
+            label: label,
+            icon: moduleIcon(module),
+          ),
+        ),
+        childWhenDragging: Opacity(opacity: 0.35, child: result),
+        onDragStarted: () => _onDragStart(modules, data, null),
+        onDragUpdate: (details) =>
+            _updateDrag(modules, details.globalPosition),
+        onDragEnd: (_) {
+          _stopAutoScroll();
+          modules.add(const ModulesDragEnded());
+        },
+        child: result,
+      );
+    }
+    if (!actionsOpen) {
+      return result;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [result, const SizedBox(height: 6), Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: actions,
+      )],
     );
   }
 
@@ -1361,49 +2025,159 @@ class _ModulesPageState extends State<ModulesPage> {
     final modules = context.watch<ModulesBloc>();
     final state = modules.state;
     final bars = settings.effectiveBars(outputs);
+    final bar = selectedBar(settings, outputs, state.selectedBarId);
     final hidden = <String>{
       for (final entry in state.unavailable) entry.module,
     };
-    final unavailableReasons = <String, ModuleUnavailableReason>{
-      for (final unavailable in state.unavailable)
-        unavailable.module: unavailable.reason,
-    };
+    final reasons = _unavailableReasons(state);
 
     final content = LayoutBuilder(
-      builder: (context, constraints) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SettingsHeading(
-            title: l10n.settingsModulesTitle,
-            caption: l10n.settingsModulesCaption,
-          ),
-          const SizedBox(height: 16),
-          if (bars.isEmpty)
-            SettingsCard(
-              key: const ValueKey<String>('module-bars-empty'),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              child: Text(
-                l10n.settingsModulesNoBars,
-                style: ShellText.systemBarCaption.copyWith(
-                  color: ShellMediaColors.lightForegroundSecondary,
+      builder: (context, constraints) {
+        final innerWidth = math.max(0.0, constraints.maxWidth - 32);
+        final resetEnabled = bar != null &&
+            (!listEquals(bar.modules, BarSettings.knownModules) ||
+                bar.modulePlacement.isNotEmpty ||
+                bar.moduleGroups.isNotEmpty);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SettingsHeading(
+              title: l10n.settingsModulesTitle,
+              caption: l10n.settingsModulesCaption,
+            ),
+            const SizedBox(height: 16),
+            if (bars.isEmpty)
+              SettingsCard(
+                key: const ValueKey<String>('module-bars-empty'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
                 ),
-              ),
-            )
-          else
-            for (final bar in bars) ...[
-              _buildBarCard(
-                l10n: l10n,
-                modules: modules,
-                state: state,
-                bar: bar,
-                hidden: hidden,
-                unavailableReasons: unavailableReasons,
-                pageWidth: constraints.maxWidth,
+                child: Text(
+                  l10n.settingsModulesNoBars,
+                  style: ShellText.systemBarCaption.copyWith(
+                    color: ShellMediaColors.lightForegroundSecondary,
+                  ),
+                ),
+              )
+            else ...[
+              Wrap(
+                key: const ValueKey<String>('module-tabs'),
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  SettingsChoiceChip(
+                    key: const ValueKey<String>('module-tab-modules'),
+                    label: l10n.settingsModulesTabModules,
+                    selected: _tab == _ModulesTab.modules,
+                    onPressed: () {
+                      _closeActions();
+                      setState(() => _tab = _ModulesTab.modules);
+                    },
+                  ),
+                  SettingsChoiceChip(
+                    key: const ValueKey<String>('module-tab-groups'),
+                    label: l10n.settingsModulesTabGroups,
+                    selected: _tab == _ModulesTab.groups,
+                    onPressed: () {
+                      _closeActions();
+                      setState(() => _tab = _ModulesTab.groups);
+                    },
+                  ),
+                ],
               ),
               const SizedBox(height: 16),
+              Text(
+                l10n.settingsModulesBarLabel,
+                style: ShellText.systemBarValue.copyWith(fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                key: const ValueKey<String>('module-bar-selector'),
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final candidate in bars)
+                    SettingsChoiceChip(
+                      key: ValueKey<String>('module-bar-${candidate.id}'),
+                      label: candidate.id,
+                      selected: candidate.id == bar?.id,
+                      onPressed: () => modules.add(
+                        ModulesBarSelected(candidate.id),
+                      ),
+                    ),
+                ],
+              ),
+              if (bar != null) ...[
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        l10n.settingsModulesBarSummary(
+                          _sideLabel(l10n, bar.side),
+                          bar.thickness.isFinite
+                              ? bar.thickness.round()
+                              : 32,
+                          bar.connectors.isEmpty
+                              ? l10n.settingsOutputAll
+                              : bar.connectors.join(', '),
+                        ),
+                        style: ShellText.systemBarCaption.copyWith(
+                          color: ShellMediaColors.lightForegroundSecondary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SettingsResetButton(
+                      key: ValueKey('reset-modules@${bar.id}'),
+                      label: l10n.settingsModulesResetBar(bar.id),
+                      enabled: resetEnabled,
+                      onPressed: () =>
+                          modules.add(ModulesReset(barId: bar.id)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (_tab == _ModulesTab.modules) ...[
+                  _buildPalette(
+                    l10n: l10n,
+                    modules: modules,
+                    state: state,
+                    bar: bar,
+                    feedbackWidth: innerWidth,
+                    hidden: hidden,
+                    reasons: reasons,
+                  ),
+                  const SizedBox(height: 14),
+                  for (final zone in ModuleZone.values)
+                    _buildLane(
+                      l10n: l10n,
+                      modules: modules,
+                      state: state,
+                      bar: bar,
+                      zone: zone,
+                      entries: laneEntriesForBar(bar, state.unavailable)[zone]!,
+                      feedbackWidth: innerWidth,
+                      hidden: hidden,
+                      reasons: reasons,
+                    ),
+                ] else
+                  _buildGroupsTab(
+                    l10n: l10n,
+                    modules: modules,
+                    state: state,
+                    bar: bar,
+                    feedbackWidth: innerWidth,
+                    hidden: hidden,
+                    reasons: reasons,
+                  ),
+              ],
             ],
-        ],
-      ),
+          ],
+        );
+      },
     );
 
     return BlocListener<ModulesBloc, ModulesState>(
@@ -1441,8 +2215,6 @@ class _RowSlot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Always a Stack: the child must never be reparented mid-drag, or its
-    // gesture state is disposed and the drag cancels.
     return Stack(
       children: [
         child,
@@ -1465,70 +2237,149 @@ class _RowSlot extends StatelessWidget {
   }
 }
 
-/// A module this machine cannot run, with the reason why.
-class _UnavailableRow extends StatelessWidget {
-  const _UnavailableRow({
+class _PaletteChipSurface extends StatefulWidget {
+  const _PaletteChipSurface({
     required this.module,
-    required this.barId,
     required this.label,
     required this.icon,
+    required this.onBar,
+    required this.unavailable,
     required this.reason,
-    required this.onToggle,
+    required this.onPressed,
+    required this.semanticsLabel,
+    this.trailing,
     super.key,
   });
 
   final String module;
-  final String barId;
   final String label;
   final IconData icon;
-  final String reason;
-  final ValueChanged<bool> onToggle;
+  final bool onBar;
+  final bool unavailable;
+  final String? reason;
+  final VoidCallback? onPressed;
+  final String semanticsLabel;
+  final Widget? trailing;
+
+  @override
+  State<_PaletteChipSurface> createState() => _PaletteChipSurfaceState();
+}
+
+class _PaletteChipSurfaceState extends State<_PaletteChipSurface> {
+  final FocusNode _focus = FocusNode(debugLabel: 'module-palette-chip');
+  var _focused = false;
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _activate() {
+    widget.onPressed?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      child: Row(
-        children: [
-          Icon(
-            icon,
-            size: 15,
-            color: ShellMediaColors.lightForegroundSecondary,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            flex: 3,
-            child: Text(
-              label,
-              style: ShellText.systemBarValue.copyWith(
-                color: ShellMediaColors.lightForegroundSecondary,
-              ),
+    final dim = widget.onBar || widget.unavailable;
+    final chip = Semantics(
+      button: widget.onPressed != null,
+      enabled: widget.onPressed != null,
+      label: widget.semanticsLabel,
+      onTap: widget.onPressed,
+      child: ExcludeSemantics(
+        child: FocusableActionDetector(
+          enabled: widget.onPressed != null,
+          focusNode: _focus,
+          onShowFocusHighlight: (value) => setState(() => _focused = value),
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                _activate();
+                return null;
+              },
             ),
-          ),
-          const SizedBox(width: 12),
-          Flexible(
-            flex: 2,
-            child: Text(
-              reason,
-              textAlign: TextAlign.right,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: ShellText.systemBarCaption.copyWith(
-                color: ShellMediaColors.lightForegroundSecondary.withValues(
-                  alpha: 0.7,
+          },
+          child: MouseRegion(
+            cursor: widget.onPressed != null
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.basic,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onPressed,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: widget.onBar
+                      ? SettingsColors.surface.withValues(alpha: 0.55)
+                      : SettingsColors.surfaceHigh,
+                  borderRadius: const BorderRadius.all(Radius.circular(999)),
+                  border: Border.all(
+                    color: _focused
+                        ? ShellBrandColors.defaultAccent
+                        : SettingsColors.outline,
+                    width: _focused ? 1.5 : 1,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        widget.icon,
+                        size: 14,
+                        color: dim
+                            ? ShellMediaColors.lightForegroundSecondary
+                                  .withValues(alpha: 0.65)
+                            : ShellMediaColors.lightForeground,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        widget.label,
+                        style: ShellText.systemBarValue.copyWith(
+                          fontSize: 12,
+                          color: dim
+                              ? ShellMediaColors.lightForegroundSecondary
+                              : ShellMediaColors.lightForeground,
+                        ),
+                      ),
+                      if (widget.onBar)
+                        const Padding(
+                          padding: EdgeInsets.only(left: 5),
+                          child: Icon(
+                            LucideIcons.check,
+                            size: 12,
+                            color: ShellMediaColors.lightForegroundSecondary,
+                          ),
+                        ),
+                      if (widget.unavailable)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 5),
+                          child: Icon(
+                            LucideIcons.triangleAlert,
+                            size: 12,
+                            color: ShellTelemetryColors.warning,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 10),
-          SettingsToggle(
-            key: ValueKey<String>('module-toggle-$module@$barId'),
-            label: label,
-            enabled: true,
-            onChanged: onToggle,
-          ),
-        ],
+        ),
       ),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [chip, if (widget.trailing != null) widget.trailing!],
     );
   }
 }
@@ -1540,6 +2391,7 @@ class _ModuleRow extends StatelessWidget {
     required this.label,
     required this.icon,
     this.note,
+    required this.unavailable,
     required this.checked,
     required this.draggable,
     required this.dragData,
@@ -1547,9 +2399,10 @@ class _ModuleRow extends StatelessWidget {
     required this.onDragStart,
     required this.onDragUpdate,
     required this.onDragEnd,
-    required this.onToggle,
+    required this.onRemove,
+    required this.removeKey,
+    required this.removeLabel,
     required this.dragKey,
-    required this.toggleKey,
     required this.actionsKey,
     required this.optionsKey,
     required this.optionsFocusNode,
@@ -1570,6 +2423,7 @@ class _ModuleRow extends StatelessWidget {
   final String label;
   final IconData icon;
   final String? note;
+  final bool unavailable;
   final bool checked;
   final bool draggable;
   final ModuleDragData dragData;
@@ -1577,9 +2431,10 @@ class _ModuleRow extends StatelessWidget {
   final VoidCallback onDragStart;
   final ValueChanged<Offset> onDragUpdate;
   final ValueChanged<bool> onDragEnd;
-  final ValueChanged<bool> onToggle;
+  final VoidCallback onRemove;
+  final Key removeKey;
+  final String removeLabel;
   final Key dragKey;
-  final Key toggleKey;
   final Key actionsKey;
   final Key optionsKey;
   final FocusNode? optionsFocusNode;
@@ -1613,23 +2468,38 @@ class _ModuleRow extends StatelessWidget {
           Icon(
             icon,
             size: 15,
-            color: checked
-                ? ShellMediaColors.lightForegroundSecondary
-                : ShellMediaColors.lightForegroundSecondary.withValues(
+            color: unavailable || !checked
+                ? ShellMediaColors.lightForegroundSecondary.withValues(
                     alpha: 0.75,
-                  ),
+                  )
+                : ShellMediaColors.lightForegroundSecondary,
           ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               label,
               style: ShellText.systemBarValue.copyWith(
-                color: checked
-                    ? ShellMediaColors.lightForeground
-                    : ShellMediaColors.lightForegroundSecondary,
+                color: unavailable || !checked
+                    ? ShellMediaColors.lightForegroundSecondary
+                    : ShellMediaColors.lightForeground,
               ),
             ),
           ),
+          if (unavailable)
+            Semantics(
+              key: ValueKey('module-availability-$module@$barId'),
+              label: l10n.settingsModuleUnavailableBadge(note ?? ''),
+              child: ExcludeSemantics(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 4, right: 4),
+                  child: Icon(
+                    LucideIcons.triangleAlert,
+                    size: 13,
+                    color: ShellTelemetryColors.warning,
+                  ),
+                ),
+              ),
+            ),
           if (onToggleActions != null)
             _ModuleIconButton(
               key: actionsKey,
@@ -1638,7 +2508,7 @@ class _ModuleRow extends StatelessWidget {
               expanded: actionsOpen,
               onPressed: onToggleActions!,
             ),
-          if (onToggleActions != null) const SizedBox(width: 6),
+          if (onToggleActions != null) const SizedBox(width: 4),
           if (onToggleOptions != null)
             _ModuleOptionsButton(
               key: optionsKey,
@@ -1647,22 +2517,23 @@ class _ModuleRow extends StatelessWidget {
               expanded: optionsExpanded,
               onPressed: onToggleOptions!,
             ),
-          if (onToggleOptions != null) const SizedBox(width: 8),
-          SettingsToggle(
-            key: toggleKey,
-            label: label,
-            enabled: checked,
-            onChanged: onToggle,
+          if (onToggleOptions != null) const SizedBox(width: 4),
+          _ModuleIconButton(
+            key: removeKey,
+            icon: LucideIcons.x,
+            label: removeLabel,
+            onPressed: onRemove,
           ),
         ],
       ),
     );
-    final Widget content = Column(
+    final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         header,
         if (note case final note?)
           Padding(
+            key: ValueKey('module-availability-note-$module@$barId'),
             padding: const EdgeInsets.only(left: 56, right: 12, top: 2),
             child: Text(
               note,
@@ -1670,7 +2541,7 @@ class _ModuleRow extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: ShellText.systemBarCaption.copyWith(
                 color: ShellMediaColors.lightForegroundSecondary.withValues(
-                  alpha: 0.7,
+                  alpha: 0.85,
                 ),
               ),
             ),
@@ -1795,12 +2666,15 @@ class _GroupControlButtonState extends State<_GroupControlButton> {
 }
 
 /// One member of a module group with a remove action; the whole chip is
-/// draggable to a lane (leave the group) or to another group card (move).
+/// draggable to a lane (leave the group).
 class _GroupMemberChip extends StatelessWidget {
   const _GroupMemberChip({
     required this.module,
     required this.label,
     required this.icon,
+    required this.unavailable,
+    required this.reason,
+    required this.draggable,
     required this.dragData,
     required this.removeKey,
     required this.removeLabel,
@@ -1814,15 +2688,72 @@ class _GroupMemberChip extends StatelessWidget {
   final String module;
   final String label;
   final IconData icon;
+  final bool unavailable;
+  final String? reason;
+  final bool draggable;
   final ModuleDragData dragData;
   final Key removeKey;
   final String removeLabel;
-  final VoidCallback onDragStart;
+  final ValueChanged<ModuleDragData> onDragStart;
   final ValueChanged<Offset> onDragUpdate;
   final VoidCallback onDragEnd;
   final VoidCallback onRemove;
 
-  Widget _chip({required bool withRemove}) {
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final chip = _GroupMemberChipVisual(
+      label: label,
+      icon: icon,
+      showRemove: true,
+      unavailable: unavailable,
+      reason: reason,
+      removeKey: removeKey,
+      removeLabel: removeLabel,
+      onRemove: onRemove,
+      semanticsLabel: l10n.settingsModuleUnavailableBadge(reason ?? ''),
+    );
+    if (!draggable) {
+      return chip;
+    }
+    return Draggable<ModuleDragData>(
+      data: dragData,
+      maxSimultaneousDrags: 1,
+      feedback: _GroupMemberChipVisual(label: label, icon: icon),
+      childWhenDragging: Opacity(opacity: 0.35, child: chip),
+      onDragStarted: () => onDragStart(dragData),
+      onDragUpdate: (details) => onDragUpdate(details.globalPosition),
+      onDragEnd: (_) => onDragEnd(),
+      child: chip,
+    );
+  }
+}
+
+class _GroupMemberChipVisual extends StatelessWidget {
+  const _GroupMemberChipVisual({
+    required this.label,
+    required this.icon,
+    this.showRemove = false,
+    this.unavailable = false,
+    this.reason,
+    this.removeKey,
+    this.removeLabel,
+    this.onRemove,
+    this.semanticsLabel,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool showRemove;
+  final bool unavailable;
+  final String? reason;
+  final Key? removeKey;
+  final String? removeLabel;
+  final VoidCallback? onRemove;
+  final String? semanticsLabel;
+
+  @override
+  Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: SettingsColors.surfaceHigh,
@@ -1830,7 +2761,7 @@ class _GroupMemberChip extends StatelessWidget {
         border: Border.all(color: SettingsColors.outline),
       ),
       child: Padding(
-        padding: withRemove
+        padding: showRemove
             ? const EdgeInsets.only(left: 9, right: 3, top: 3, bottom: 3)
             : const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
         child: Row(
@@ -1843,13 +2774,27 @@ class _GroupMemberChip extends StatelessWidget {
             ),
             const SizedBox(width: 5),
             Text(label, style: ShellText.systemBarValue.copyWith(fontSize: 12)),
-            if (withRemove) ...[
+            if (unavailable)
+              Semantics(
+                label: semanticsLabel,
+                child: ExcludeSemantics(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: Icon(
+                      LucideIcons.triangleAlert,
+                      size: 11,
+                      color: ShellTelemetryColors.warning,
+                    ),
+                  ),
+                ),
+              ),
+            if (showRemove) ...[
               const SizedBox(width: 4),
               _GroupControlButton(
                 key: removeKey,
                 label: '×',
-                semanticLabel: removeLabel,
-                onPressed: onRemove,
+                semanticLabel: removeLabel ?? '',
+                onPressed: onRemove ?? () {},
               ),
             ],
           ],
@@ -1857,21 +2802,119 @@ class _GroupMemberChip extends StatelessWidget {
       ),
     );
   }
+}
+
+class _GroupTabChipSurface extends StatelessWidget {
+  const _GroupTabChipSurface({
+    required this.module,
+    required this.label,
+    required this.icon,
+    required this.unavailable,
+    required this.reason,
+    required this.disabled,
+    required this.unavailableBadgeKey,
+    required this.disabledBadgeKey,
+    required this.removeKey,
+    required this.removeLabel,
+    required this.actionsKey,
+    required this.actionsLabel,
+    required this.onRemove,
+    required this.onToggleActions,
+    required this.actionsOpen,
+  });
+
+  final String module;
+  final String label;
+  final IconData icon;
+  final bool unavailable;
+  final String? reason;
+  final bool disabled;
+  final Key unavailableBadgeKey;
+  final Key disabledBadgeKey;
+  final Key removeKey;
+  final String removeLabel;
+  final Key actionsKey;
+  final String actionsLabel;
+  final VoidCallback onRemove;
+  final VoidCallback onToggleActions;
+  final bool actionsOpen;
 
   @override
   Widget build(BuildContext context) {
-    return Draggable<ModuleDragData>(
-      data: dragData,
-      maxSimultaneousDrags: 1,
-      feedback: _chip(withRemove: false),
-      childWhenDragging: Opacity(
-        opacity: 0.35,
-        child: _chip(withRemove: false),
+    final l10n = context.l10n;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: SettingsColors.surfaceHigh,
+        borderRadius: const BorderRadius.all(Radius.circular(999)),
+        border: Border.all(color: SettingsColors.outline),
       ),
-      onDragStarted: onDragStart,
-      onDragUpdate: (details) => onDragUpdate(details.globalPosition),
-      onDragEnd: (_) => onDragEnd(),
-      child: _chip(withRemove: true),
+      child: Padding(
+        padding: const EdgeInsets.only(left: 9, right: 2, top: 2, bottom: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 12,
+              color: ShellMediaColors.lightForegroundSecondary,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: ShellText.systemBarValue.copyWith(
+                fontSize: 12,
+                color: disabled
+                    ? ShellMediaColors.lightForegroundSecondary
+                    : ShellMediaColors.lightForeground,
+              ),
+            ),
+            if (unavailable)
+              Semantics(
+                key: unavailableBadgeKey,
+                label: l10n.settingsModuleUnavailableBadge(reason ?? ''),
+                child: ExcludeSemantics(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: Icon(
+                      LucideIcons.triangleAlert,
+                      size: 11,
+                      color: ShellTelemetryColors.warning,
+                    ),
+                  ),
+                ),
+              ),
+            if (disabled)
+              Semantics(
+                key: disabledBadgeKey,
+                label: l10n.settingsModuleDisabledBadge,
+                child: ExcludeSemantics(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: Icon(
+                      LucideIcons.powerOff,
+                      size: 11,
+                      color: ShellMediaColors.lightForegroundSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(width: 2),
+            _ModuleIconButton(
+              key: actionsKey,
+              icon: LucideIcons.ellipsisVertical,
+              label: actionsLabel,
+              expanded: actionsOpen,
+              onPressed: onToggleActions,
+            ),
+            _ModuleIconButton(
+              key: removeKey,
+              icon: LucideIcons.x,
+              label: removeLabel,
+              onPressed: onRemove,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1886,7 +2929,6 @@ class _ModuleOptionsButton extends StatefulWidget {
     super.key,
   });
 
-  /// Owned by the page so closing the inspector can restore focus here.
   final FocusNode focusNode;
   final String label;
   final bool expanded;
@@ -1971,7 +3013,7 @@ class _ModuleIconButton extends StatefulWidget {
   const _ModuleIconButton({
     required this.icon,
     required this.label,
-    required this.expanded,
+    this.expanded = false,
     required this.onPressed,
     super.key,
   });
@@ -2357,8 +3399,6 @@ class _ModuleDragHandle extends StatefulWidget {
   final String label;
   final String hint;
   final bool enabled;
-
-  /// Whether Ctrl/Alt+Arrow shortcuts are meaningful on this row.
   final bool keyboardActive;
   final ValueChanged<int> onKeyboardMove;
   final ValueChanged<int> onKeyboardZone;
@@ -2456,8 +3496,7 @@ class _ModuleDragHandleState extends State<_ModuleDragHandle> {
   }
 }
 
-/// The lifted row under the pointer: the row's own layout at the segment's
-/// width, so the proxy reads as the row moving rather than a floating label.
+/// The lifted row under the pointer.
 class _DragFeedback extends StatelessWidget {
   const _DragFeedback({
     required this.module,
@@ -2499,7 +3538,6 @@ class _DragFeedback extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Expanded(child: Text(label, style: ShellText.systemBarValue)),
-            SettingsToggle(label: label, enabled: true, onChanged: (_) {}),
           ],
         ),
       ),

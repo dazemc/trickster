@@ -320,9 +320,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get settingsModulesUnavailable => 'Unavailable';
-
-  @override
   String get settingsUnavailableNoBattery => 'No battery detected';
 
   @override
@@ -411,13 +408,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsModulesEmptyZone => 'Drop a module here';
 
   @override
-  String get settingsModulesDisabled => 'Disabled';
-
-  @override
   String get settingsResetHint => 'Revert to the default value';
-
-  @override
-  String get settingsModulePlacement => 'Position';
 
   @override
   String get settingsPlacementLeading => 'Leading';
@@ -434,10 +425,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsModuleDragHint =>
       'Drag to reorder, or press Control and the arrow keys. Add Shift to move between zones.';
-
-  @override
-  String get settingsModuleDragZoneHint =>
-      'Drag to move, or press Control and Shift with the arrow keys to choose a zone.';
 
   @override
   String get settingsToggleHint => 'Toggles this setting';
@@ -939,9 +926,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get settingsModulesGroups => 'Module groups';
-
-  @override
   String get settingsModuleGroupNew => 'New group';
 
   @override
@@ -966,9 +950,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get settingsModulesAvailable => 'Available modules';
-
-  @override
   String settingsModulesBarSummary(String side, int thickness, String outputs) {
     return '$side · $thickness px · $outputs';
   }
@@ -977,9 +958,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String settingsModulesResetBar(String bar) {
     return 'Reset $bar modules';
   }
-
-  @override
-  String get settingsModuleActions => 'Module actions';
 
   @override
   String settingsModuleActionsLabel(String module) {
@@ -1004,5 +982,88 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String settingsModuleLaneHint(String zone) {
     return 'Drop modules in the $zone zone';
+  }
+
+  @override
+  String get settingsModulesTabModules => 'Modules';
+
+  @override
+  String get settingsModulesTabGroups => 'Groups';
+
+  @override
+  String get settingsModulesPalette => 'Module palette';
+
+  @override
+  String get settingsModulesPaletteHint => 'Drag a module into a zone';
+
+  @override
+  String settingsModulesPaletteRemoveHint(String bar) {
+    return 'Drop here to remove from $bar';
+  }
+
+  @override
+  String settingsModuleRemoveFromBar(String module, String bar) {
+    return 'Remove $module from $bar';
+  }
+
+  @override
+  String get settingsModuleRemove => 'Remove from bar';
+
+  @override
+  String settingsModuleUnavailableBadge(String reason) {
+    return 'Unavailable: $reason';
+  }
+
+  @override
+  String get settingsModuleDisabledBadge => 'Off on this bar';
+
+  @override
+  String get settingsModulePaletteOnBar => 'On this bar';
+
+  @override
+  String settingsModuleAddToBar(String module, String bar) {
+    return 'Add $module to $bar';
+  }
+
+  @override
+  String settingsModulePaletteUnavailable(String module, String reason) {
+    return '$module: $reason';
+  }
+
+  @override
+  String get settingsModuleGroupPalette => 'Not in a group';
+
+  @override
+  String get settingsModuleGroupPaletteHint =>
+      'Drag a member here to remove it from its group';
+
+  @override
+  String get settingsModuleGroupPaletteEmpty =>
+      'Every enabled module is in a group';
+
+  @override
+  String settingsModuleGroupNewWith(String module) {
+    return 'New group with $module';
+  }
+
+  @override
+  String settingsModuleGroupAddChip(String module, String group) {
+    return 'Add $module to $group';
+  }
+
+  @override
+  String get settingsModuleGroupMoveEarlier => 'Move earlier in group';
+
+  @override
+  String get settingsModuleGroupMoveLater => 'Move later in group';
+
+  @override
+  String settingsModuleGroupMoveTo(String group) {
+    return 'Move to $group';
+  }
+
+  @override
+  String settingsModuleGroupActionsLabel(String member) {
+    return '$member group actions';
   }
 }

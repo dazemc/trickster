@@ -525,10 +525,6 @@
       }
     }
   },
-  "settingsModulesUnavailable": "Unavailable",
-  "@settingsModulesUnavailable": {
-    "description": "Heading for modules this machine cannot run."
-  },
   "settingsUnavailableNoBattery": "No battery detected",
   "@settingsUnavailableNoBattery": {
     "description": "Reason shown when no battery is detected."
@@ -646,17 +642,9 @@
   "@settingsModulesEmptyZone": {
     "description": "Hint shown inside an empty placement segment."
   },
-  "settingsModulesDisabled": "Disabled",
-  "@settingsModulesDisabled": {
-    "description": "Heading for modules that are turned off."
-  },
   "settingsResetHint": "Revert to the default value",
   "@settingsResetHint": {
     "description": "Hint for a control that reverts one option to its default."
-  },
-  "settingsModulePlacement": "Position",
-  "@settingsModulePlacement": {
-    "description": "Caption above the per-module placement chips."
   },
   "settingsPlacementLeading": "Leading",
   "@settingsPlacementLeading": {
@@ -677,10 +665,6 @@
   "settingsModuleDragHint": "Drag to reorder, or press Control and the arrow keys. Add Shift to move between zones.",
   "@settingsModuleDragHint": {
     "description": "Keyboard hint for an enabled module's drag handle."
-  },
-  "settingsModuleDragZoneHint": "Drag to move, or press Control and Shift with the arrow keys to choose a zone.",
-  "@settingsModuleDragZoneHint": {
-    "description": "Keyboard hint for a disabled module's drag handle."
   },
   "settingsToggleHint": "Toggles this setting",
   "@settingsToggleHint": {
@@ -1398,10 +1382,6 @@
       }
     }
   },
-  "settingsModulesGroups": "Module groups",
-  "@settingsModulesGroups": {
-    "description": "Heading above the configured module groups."
-  },
   "settingsModuleGroupNew": "New group",
   "@settingsModuleGroupNew": {
     "description": "Title of the always-visible drop target that starts a new module group."
@@ -1438,10 +1418,6 @@
       }
     }
   },
-  "settingsModulesAvailable": "Available modules",
-  "@settingsModulesAvailable": {
-    "description": "Heading for modules not enabled on one bar, available to drag in."
-  },
   "settingsModulesBarSummary": "{side} · {thickness} px · {outputs}",
   "@settingsModulesBarSummary": {
     "description": "Read-only summary under a bar name on the Modules page.",
@@ -1469,10 +1445,6 @@
         "example": "secondary"
       }
     }
-  },
-  "settingsModuleActions": "Module actions",
-  "@settingsModuleActions": {
-    "description": "Accessible label for a row's overflow actions button."
   },
   "settingsModuleActionsLabel": "{module} actions",
   "@settingsModuleActionsLabel": {
@@ -1521,6 +1493,160 @@
       "zone": {
         "type": "String",
         "example": "Leading"
+      }
+    }
+  },
+  "settingsModulesTabModules": "Modules",
+  "@settingsModulesTabModules": {
+    "description": "Tab label for the Modules drag workspace."
+  },
+  "settingsModulesTabGroups": "Groups",
+  "@settingsModulesTabGroups": {
+    "description": "Tab label for the Groups workspace."
+  },
+  "settingsModulesPalette": "Module palette",
+  "@settingsModulesPalette": {
+    "description": "Heading above the shared module palette."
+  },
+  "settingsModulesPaletteHint": "Drag a module into a zone",
+  "@settingsModulesPaletteHint": {
+    "description": "Hint for the shared module palette."
+  },
+  "settingsModulesPaletteRemoveHint": "Drop here to remove from {bar}",
+  "@settingsModulesPaletteRemoveHint": {
+    "description": "Hint on the palette when dragging an enabled module to remove it from a bar.",
+    "placeholders": {
+      "bar": {
+        "type": "String",
+        "example": "secondary"
+      }
+    }
+  },
+  "settingsModuleRemoveFromBar": "Remove {module} from {bar}",
+  "@settingsModuleRemoveFromBar": {
+    "description": "Accessible label for a row's remove control.",
+    "placeholders": {
+      "module": {
+        "type": "String",
+        "example": "Clock"
+      },
+      "bar": {
+        "type": "String",
+        "example": "secondary"
+      }
+    }
+  },
+  "settingsModuleRemove": "Remove from bar",
+  "@settingsModuleRemove": {
+    "description": "Overflow action that removes a module from the selected bar."
+  },
+  "settingsModuleUnavailableBadge": "Unavailable: {reason}",
+  "@settingsModuleUnavailableBadge": {
+    "description": "Accessible availability badge on a module or group member.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "No battery detected"
+      }
+    }
+  },
+  "settingsModuleDisabledBadge": "Off on this bar",
+  "@settingsModuleDisabledBadge": {
+    "description": "Badge on a configured group member that is disabled on the bar."
+  },
+  "settingsModulePaletteOnBar": "On this bar",
+  "@settingsModulePaletteOnBar": {
+    "description": "Accessible state of a palette chip already enabled on the selected bar."
+  },
+  "settingsModuleAddToBar": "Add {module} to {bar}",
+  "@settingsModuleAddToBar": {
+    "description": "Accessible label for adding a palette module to the selected bar.",
+    "placeholders": {
+      "module": {
+        "type": "String",
+        "example": "Clock"
+      },
+      "bar": {
+        "type": "String",
+        "example": "secondary"
+      }
+    }
+  },
+  "settingsModulePaletteUnavailable": "{module}: {reason}",
+  "@settingsModulePaletteUnavailable": {
+    "description": "Accessible label for an unavailable palette chip.",
+    "placeholders": {
+      "module": {
+        "type": "String",
+        "example": "Battery"
+      },
+      "reason": {
+        "type": "String",
+        "example": "No battery detected"
+      }
+    }
+  },
+  "settingsModuleGroupPalette": "Not in a group",
+  "@settingsModuleGroupPalette": {
+    "description": "Heading for the enabled modules not in a group on the Groups tab."
+  },
+  "settingsModuleGroupPaletteHint": "Drag a member here to remove it from its group",
+  "@settingsModuleGroupPaletteHint": {
+    "description": "Hint on the ungrouped module drop area."
+  },
+  "settingsModuleGroupPaletteEmpty": "Every enabled module is in a group",
+  "@settingsModuleGroupPaletteEmpty": {
+    "description": "Shown when the ungrouped module palette is empty."
+  },
+  "settingsModuleGroupNewWith": "New group with {module}",
+  "@settingsModuleGroupNewWith": {
+    "description": "Group action starting a new group with one module.",
+    "placeholders": {
+      "module": {
+        "type": "String",
+        "example": "Clock"
+      }
+    }
+  },
+  "settingsModuleGroupAddChip": "Add {module} to {group}",
+  "@settingsModuleGroupAddChip": {
+    "description": "Group action adding a module to an existing group.",
+    "placeholders": {
+      "module": {
+        "type": "String",
+        "example": "Clock"
+      },
+      "group": {
+        "type": "String",
+        "example": "CPU, RAM"
+      }
+    }
+  },
+  "settingsModuleGroupMoveEarlier": "Move earlier in group",
+  "@settingsModuleGroupMoveEarlier": {
+    "description": "Group action moving a member earlier inside its group."
+  },
+  "settingsModuleGroupMoveLater": "Move later in group",
+  "@settingsModuleGroupMoveLater": {
+    "description": "Group action moving a member later inside its group."
+  },
+  "settingsModuleGroupMoveTo": "Move to {group}",
+  "@settingsModuleGroupMoveTo": {
+    "description": "Group action moving a member to another group.",
+    "placeholders": {
+      "group": {
+        "type": "String",
+        "example": "CPU, RAM"
+      }
+    }
+  },
+  "settingsModuleGroupActionsLabel": "{member} group actions",
+  "@settingsModuleGroupActionsLabel": {
+    "description": "Accessible label for a group member's overflow actions.",
+    "placeholders": {
+      "member": {
+        "type": "String",
+        "example": "Clock"
       }
     }
   }

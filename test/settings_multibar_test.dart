@@ -102,19 +102,34 @@ BarSettings _stored(File file) => BarSettings.decode(file.readAsStringSync());
 Finder _key(String key) => find.byKey(ValueKey<String>(key));
 
 Future<void> _openModules(WidgetTester tester) async {
-  await tester.tap(find.bySemanticsLabel('Modules'));
+  await tester.tap(
+    find.descendant(
+      of: find.byType(SettingsNav),
+      matching: find.text('Modules'),
+    ),
+  );
   await tester.pumpAndSettle();
 }
 
-/// Opens the overflow actions panel from the keyboard, then activates one
-/// action from the keyboard.
+Future<void> _openGroupsTab(WidgetTester tester) async {
+  await tester.tap(_key('module-tab-groups'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _selectBar(WidgetTester tester, String barId) async {
+  final chip = _key('module-bar-$barId');
+  await tester.ensureVisible(chip);
+  await tester.pumpAndSettle();
+  await tester.tap(chip);
+  await tester.pumpAndSettle();
+}
+
 Future<void> _keyboardAction(
   WidgetTester tester,
-  String module,
-  String barId,
+  String triggerKey,
   String actionKey,
 ) async {
-  final trigger = _key('module-actions-$module@$barId');
+  final trigger = _key(triggerKey);
   await tester.ensureVisible(trigger);
   await tester.pumpAndSettle();
   final triggerAction = tester.widget<FocusableActionDetector>(
@@ -155,8 +170,6 @@ Future<void> _keyboardPress(WidgetTester tester, String key) async {
   await _settleEdits(tester);
 }
 
-/// Starts a drag from [source], auto-scrolls until [target] is visible, then
-/// hovers at [alignment] within the target. The caller releases the gesture.
 Future<TestGesture> _dragHover(
   WidgetTester tester,
   Finder source,
@@ -192,7 +205,6 @@ Future<TestGesture> _dragHover(
   );
   await gesture.moveTo(clamped);
   await tester.pump(const Duration(milliseconds: 80));
-  // Auto-scroll can still move the page under the pointer; aim once more.
   final settledRect = tester.getRect(target);
   final settledViewport = tester.getRect(
     find.byType(SingleChildScrollView).first,
@@ -264,7 +276,6 @@ void main() {
       expect(added.thickness, 32);
       expect(added.connectors, isEmpty);
 
-      // Empty rename keeps the document unchanged and shows an inline error.
       final renameField = find.byKey(
         const ValueKey<String>('bar-rename-field-bar-2'),
       );
@@ -277,7 +288,6 @@ void main() {
       expect(find.text(l10n.settingsBarRenameEmpty), findsOneWidget);
       expect(_stored(file).bars.map((bar) => bar.id), ['default', 'bar-2']);
 
-      // Duplicate rename is rejected as well.
       await tester.enterText(renameField, 'default');
       await tester.tap(
         find.byKey(const ValueKey<String>('bar-rename-apply-bar-2')),
@@ -288,7 +298,6 @@ void main() {
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pump();
 
-      // A unique name is committed and persisted.
       await tester.enterText(renameField, 'secondary');
       await tester.tap(
         find.byKey(const ValueKey<String>('bar-rename-apply-bar-2')),
@@ -300,7 +309,6 @@ void main() {
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pump();
 
-      // Reorder up swaps the two bars.
       await tester.ensureVisible(
         find.byKey(const ValueKey<String>('bar-up-secondary')),
       );
@@ -309,7 +317,6 @@ void main() {
       stored = _stored(file);
       expect(stored.bars.map((bar) => bar.id), ['secondary', 'default']);
 
-      // Removing down to zero bars is expressible as bars: [].
       await tester.ensureVisible(
         find.byKey(const ValueKey<String>('bar-remove-default')),
       );
@@ -334,7 +341,6 @@ void main() {
       expect(find.byKey(const ValueKey<String>('bars-empty')), findsOneWidget);
       expect(find.text(l10n.settingsBarsEmpty), findsOneWidget);
 
-      // A new bar still gets a generated unique id.
       await tester.tap(find.byKey(const ValueKey<String>('bar-add')));
       await tester.pumpAndSettle();
       stored = _stored(file);
@@ -395,7 +401,7 @@ void main() {
   });
 
   testWidgets(
-    'shows every bar at once and keeps layouts independent across reload',
+    'bar selector edits one bar at a time and keeps layouts independent across reload',
     (tester) async {
       file.writeAsStringSync(
         BarSettings(
@@ -411,182 +417,144 @@ void main() {
       await _pump(tester, bloc);
       await _openModules(tester);
 
-      expect(_key('module-bar-card@default'), findsOneWidget);
-      expect(_key('module-bar-card@bar-2'), findsOneWidget);
-      expect(_key('module-bar-selector'), findsNothing);
-      expect(_key('module-bar-default'), findsNothing);
+      expect(_key('module-tabs'), findsOneWidget);
+      expect(_key('module-tab-modules'), findsOneWidget);
+      expect(_key('module-tab-groups'), findsOneWidget);
+      expect(_key('module-bar-selector'), findsOneWidget);
+      expect(_key('module-bar-default'), findsOneWidget);
+      expect(_key('module-bar-bar-2'), findsOneWidget);
+      expect(_key('module-lane-leading@default'), findsOneWidget);
+      expect(_key('module-lane-leading@bar-2'), findsNothing);
+      expect(_key('module-palette@default'), findsOneWidget);
+      expect(_key('module-palette@bar-2'), findsNothing);
       expect(_key('module-options-inspector'), findsNothing);
 
-      // Disable GPU on the default bar only.
-      final gpuToggle = _key('module-toggle-gpu@default');
-      await tester.ensureVisible(gpuToggle);
-      await tester.tap(gpuToggle);
-      await _settleEdits(tester);
-      var bars = bloc.settings.effectiveBars(bloc.outputs);
-      expect(bars[0].modules, isNot(contains('gpu')));
-      expect(bars[0].modules, contains('cpu'));
-      expect(bars[1].modules, contains('gpu'));
-      expect(bars[1].modules, contains('cpu'));
+      await _keyboardPress(tester, 'module-remove-gpu@default');
+      expect(bloc.settings.effectiveBars(bloc.outputs)[0].includes('gpu'), isFalse);
+      expect(bloc.settings.effectiveBars(bloc.outputs)[1].includes('gpu'), isTrue);
       expect(bloc.settings.modules, isNot(contains('gpu')));
 
-      // Disable CPU on bar-2 only; default keeps it and the mirror follows
-      // only the default bar.
-      final cpuToggle = _key('module-toggle-cpu@bar-2');
-      await tester.ensureVisible(cpuToggle);
-      await tester.tap(cpuToggle);
-      await _settleEdits(tester);
-      bars = bloc.settings.effectiveBars(bloc.outputs);
-      expect(bars[0].modules, isNot(contains('gpu')));
-      expect(bars[0].modules, contains('cpu'));
-      expect(bars[1].modules, contains('gpu'));
-      expect(bars[1].modules, isNot(contains('cpu')));
+      await _selectBar(tester, 'bar-2');
+      expect(_key('module-lane-leading@bar-2'), findsOneWidget);
+      expect(_key('module-lane-leading@default'), findsNothing);
+      expect(_key('module-palette@bar-2'), findsOneWidget);
+
+      await _keyboardPress(tester, 'module-remove-cpu@bar-2');
+      final bars = bloc.settings.effectiveBars(bloc.outputs);
+      expect(bars[0].includes('cpu'), isTrue);
+      expect(bars[1].includes('cpu'), isFalse);
+      expect(bars[1].includes('gpu'), isTrue);
       expect(bloc.settings.modules, contains('cpu'));
       expect(bloc.settings.modules, isNot(contains('gpu')));
 
-      // Module options stay global on the document, not per bar.
-      final gear = _key('module-options-clock@default');
-      await tester.ensureVisible(gear);
-      await tester.tap(gear);
-      await tester.pumpAndSettle();
-      await tester.tap(_key('clock-format-24h'));
-      await _settleEdits(tester);
-      expect(bloc.settings.clock.format, ClockFormat.hour24);
-      expect(_key('module-options-inspector-close'), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      await _settleEdits(tester);
-
       final stored = _stored(file);
-      expect(stored.clock.format, ClockFormat.hour24);
       expect(stored.bars, hasLength(2));
-      expect(stored.bars[0].modules, isNot(contains('gpu')));
-      expect(stored.bars[0].modules, contains('cpu'));
-      expect(stored.bars[1].modules, contains('gpu'));
-      expect(stored.bars[1].modules, isNot(contains('cpu')));
+      expect(stored.bars[0].includes('gpu'), isFalse);
+      expect(stored.bars[0].includes('cpu'), isTrue);
+      expect(stored.bars[1].includes('cpu'), isFalse);
+      expect(stored.modules, isNot(contains('gpu')));
+      expect(stored.modules, contains('cpu'));
 
       final reloaded = await _loadBloc(file);
       addTearDown(reloaded.close);
       final reloadedBars = reloaded.settings.effectiveBars(reloaded.outputs);
-      expect(reloadedBars, hasLength(2));
-      expect(reloadedBars[0].id, 'default');
-      expect(reloadedBars[0].modules, isNot(contains('gpu')));
-      expect(reloadedBars[0].modules, contains('cpu'));
-      expect(reloadedBars[1].id, 'bar-2');
-      expect(reloadedBars[1].modules, contains('gpu'));
-      expect(reloadedBars[1].modules, isNot(contains('cpu')));
-      expect(reloaded.settings.clock.format, ClockFormat.hour24);
+      expect(reloadedBars[0].includes('gpu'), isFalse);
+      expect(reloadedBars[1].includes('cpu'), isFalse);
+      await _settleEdits(tester);
     },
   );
 
   testWidgets(
-    'drag from available enables in a lane and drag across zones reorders',
+    'palette drag enables only selected bar; row drags reorder and drag to palette removes',
     (tester) async {
-      file.writeAsStringSync(const BarSettings(revision: 2).encode());
+      file.writeAsStringSync(
+        BarSettings(
+          revision: 3,
+          modules: const ['clock'],
+          bars: [
+            BarDefinition(id: 'default', modules: const ['clock']),
+            BarDefinition(id: 'bar-2', modules: const ['clock']),
+          ],
+          barsDefined: true,
+        ).encode(),
+      );
       final bloc = await _loadBloc(file);
       addTearDown(bloc.close);
       await _pump(tester, bloc);
       await _openModules(tester);
+      await _selectBar(tester, 'bar-2');
 
-      // The synthesized legacy bar renders as a card and its first edit
-      // writes canonical bars and mirrors the default bar top-level keys.
-      expect(_key('module-bar-card@default'), findsOneWidget);
-      expect(bloc.settings.barsDefined, isFalse);
-      final networkToggle = _key('module-toggle-network@default');
-      await tester.ensureVisible(networkToggle);
-      await tester.tap(networkToggle);
+      final cpuChip = _key('module-palette-chip-cpu@bar-2');
+      expect(cpuChip, findsOneWidget);
+      await _dragAndDrop(
+        tester,
+        cpuChip,
+        _key('module-lane-leading@bar-2'),
+        alignment: Alignment.topCenter,
+      );
+      var bars = bloc.settings.effectiveBars(bloc.outputs);
+      expect(bars[1].includes('cpu'), isTrue);
+      expect(bars[1].zoneFor('cpu'), ModuleZone.leading);
+      expect(bars[0].modules, ['clock']);
+
+      // Move clock from trailing into leading; then reorder cpu after clock.
+      await _dragAndDrop(
+        tester,
+        _key('module-drag-clock@bar-2'),
+        _key('module-lane-leading@bar-2'),
+        alignment: const Alignment(0, 0.99),
+      );
+      bars = bloc.settings.effectiveBars(bloc.outputs);
+      expect(bars[1].zoneFor('clock'), ModuleZone.leading);
+      expect(
+        bars[1].modules.indexOf('clock'),
+        greaterThan(bars[1].modules.indexOf('cpu')),
+      );
+      await _dragAndDrop(
+        tester,
+        _key('module-drag-cpu@bar-2'),
+        _key('module-lane-leading@bar-2'),
+        alignment: const Alignment(0, 0.99),
+      );
+      bars = bloc.settings.effectiveBars(bloc.outputs);
+      expect(
+        bars[1].modules.indexOf('cpu'),
+        greaterThan(bars[1].modules.indexOf('clock')),
+      );
+
+      // Drag the cpu row back onto the shared palette to remove it.
+      await _dragAndDrop(
+        tester,
+        _key('module-drag-cpu@bar-2'),
+        _key('module-palette@bar-2'),
+      );
+      bars = bloc.settings.effectiveBars(bloc.outputs);
+      expect(bars[1].includes('cpu'), isFalse);
+      expect(bars[0].modules, ['clock']);
+      expect(_key('module-palette-chip-cpu@bar-2'), findsOneWidget);
       await _settleEdits(tester);
-      expect(bloc.settings.includes('network'), isFalse);
-
-      await _dragAndDrop(
-        tester,
-        _key('module-drag-network@default'),
-        _key('module-lane-center@default'),
-        alignment: Alignment.topCenter,
-      );
-      expect(bloc.settings.includes('network'), isTrue);
-      expect(bloc.settings.zoneFor('network'), ModuleZone.center);
-      var stored = _stored(file);
-      expect(stored.barsDefined, isTrue);
-      expect(stored.bars.single.id, 'default');
-      expect(stored.bars.single.includes('network'), isTrue);
-      expect(stored.bars.single.zoneFor('network'), ModuleZone.center);
-      expect(stored.modules, contains('network'));
-      expect(stored.zoneFor('network'), ModuleZone.center);
-
-      await _dragAndDrop(
-        tester,
-        _key('module-drag-clock@default'),
-        _key('module-lane-leading@default'),
-        alignment: Alignment.topCenter,
-      );
-      expect(bloc.settings.zoneFor('clock'), ModuleZone.leading);
-      expect(
-        bloc.settings.modules.indexOf('clock'),
-        lessThan(bloc.settings.modules.indexOf('apps')),
-      );
-      stored = _stored(file);
-      expect(stored.zoneFor('clock'), ModuleZone.leading);
-      expect(
-        stored.modules.indexOf('clock'),
-        lessThan(stored.modules.indexOf('apps')),
-      );
+      final stored = _stored(file);
+      expect(stored.bars[1].includes('cpu'), isFalse);
+      expect(stored.modules, ['clock']);
     },
   );
 
-  testWidgets('drag a module from bar A lane to bar B lane moves it', (
+  testWidgets('unavailable palette chip is marked and not draggable; group stays visible', (
     tester,
   ) async {
     file.writeAsStringSync(
       BarSettings(
         revision: 3,
         bars: [
-          BarDefinition(id: 'default'),
-          BarDefinition(id: 'bar-2'),
+          BarDefinition(
+            id: 'default',
+            modules: const ['clock', 'cpu'],
+            moduleGroups: const [
+              ['clock', 'cpu'],
+            ],
+          ),
         ],
-      ).encode(),
-    );
-    final bloc = await _loadBloc(file);
-    addTearDown(bloc.close);
-    await _pump(tester, bloc);
-    await _openModules(tester);
-
-    // bar-2 starts without GPU.
-    final gpuToggle = _key('module-toggle-gpu@bar-2');
-    await tester.ensureVisible(gpuToggle);
-    await tester.tap(gpuToggle);
-    await _settleEdits(tester);
-    expect(
-      bloc.settings.effectiveBars(bloc.outputs)[1].includes('gpu'),
-      isFalse,
-    );
-
-    await _dragAndDrop(
-      tester,
-      _key('module-drag-gpu@default'),
-      _key('module-lane-leading@bar-2'),
-      alignment: Alignment.topCenter,
-    );
-    final bars = bloc.settings.effectiveBars(bloc.outputs);
-    expect(bars[0].includes('gpu'), isFalse);
-    expect(bars[1].includes('gpu'), isTrue);
-    expect(bars[1].zoneFor('gpu'), ModuleZone.leading);
-    // Default changed, so the top-level mirror lost GPU too.
-    final stored = _stored(file);
-    expect(stored.modules, isNot(contains('gpu')));
-    expect(stored.bars[1].includes('gpu'), isTrue);
-    expect(stored.bars[1].zoneFor('gpu'), ModuleZone.leading);
-  });
-
-  testWidgets('an unavailable module in the pool is not draggable', (
-    tester,
-  ) async {
-    file.writeAsStringSync(
-      BarSettings(
-        revision: 3,
-        bars: [
-          BarDefinition(id: 'default'),
-          BarDefinition(id: 'bar-2'),
-        ],
+        barsDefined: true,
       ).encode(),
     );
     final bloc = await _loadBloc(file);
@@ -596,6 +564,10 @@ void main() {
       bloc,
       availabilityProbe: () => const [
         ModuleAvailability(
+          module: 'cpu',
+          reason: ModuleUnavailableReason.noGpu,
+        ),
+        ModuleAvailability(
           module: 'gpu',
           reason: ModuleUnavailableReason.noGpu,
         ),
@@ -603,38 +575,298 @@ void main() {
     );
     await _openModules(tester);
 
-    final gpuToggle = _key('module-toggle-gpu@default');
-    await tester.ensureVisible(gpuToggle);
-    await tester.tap(gpuToggle);
-    await _settleEdits(tester);
-    expect(bloc.settings.includes('gpu'), isFalse);
-
-    final handle = _key('module-drag-gpu@default');
-    await tester.ensureVisible(handle);
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: _key('module-available@default'),
-        matching: find.text('No GPU usage source detected'),
-      ),
-      findsOneWidget,
-    );
+    // Group card still renders both enabled members, including the
+    // unavailable one (availability is display metadata, never a filter).
+    expect(_key('module-group-row-clock+cpu@default'), findsOneWidget);
+    expect(_key('module-group-chip-cpu@default'), findsOneWidget);
+    // The unavailable chip is non-draggable but keeps its keyboard actions.
+    final gpuChip = _key('module-palette-chip-gpu@default');
+    expect(gpuChip, findsOneWidget);
     expect(
       find.ancestor(
-        of: handle,
+        of: gpuChip,
         matching: find.byWidgetPredicate((widget) => widget is Draggable),
       ),
       findsNothing,
     );
+    expect(_key('module-actions-gpu@default'), findsOneWidget);
+
+    // Both modules are explicitly enabled, so switching to Groups shows the
+    // configured group even though cpu is unavailable.
+    await _openGroupsTab(tester);
+    expect(_key('module-group-row-clock+cpu@default'), findsOneWidget);
+    expect(_key('module-group-chip-cpu@default'), findsOneWidget);
+    expect(_key('module-group-unavailable-cpu@default'), findsOneWidget);
+    await _settleEdits(tester);
   });
 
-  testWidgets('keyboard actions add, move, group, and ungroup modules', (
+  testWidgets(
+    'group is always visible in Groups tab when all members are disabled or unavailable',
+    (tester) async {
+      file.writeAsStringSync(
+        BarSettings(
+          revision: 3,
+          bars: [
+            BarDefinition(
+              id: 'default',
+              modules: const ['clock'],
+              moduleGroups: const [
+                ['battery', 'network'],
+              ],
+            ),
+          ],
+          barsDefined: true,
+        ).encode(),
+      );
+      final bloc = await _loadBloc(file);
+      addTearDown(bloc.close);
+      await _pump(
+        tester,
+        bloc,
+        availabilityProbe: () => const [
+          ModuleAvailability(
+            module: 'battery',
+            reason: ModuleUnavailableReason.noBattery,
+          ),
+        ],
+      );
+      await _openModules(tester);
+      // Not in the lanes when no member is enabled...
+      expect(_key('module-group-row-battery+network@default'), findsNothing);
+      await _openGroupsTab(tester);
+      // ...but always listed and editable in Groups.
+      expect(_key('module-group-row-battery+network@default'), findsOneWidget);
+      expect(_key('module-group-chip-battery@default'), findsOneWidget);
+      expect(_key('module-group-chip-network@default'), findsOneWidget);
+      expect(
+        _key('module-group-unavailable-battery@default'),
+        findsOneWidget,
+      );
+      expect(_key('module-group-disabled-battery@default'), findsOneWidget);
+      expect(_key('module-group-disabled-network@default'), findsOneWidget);
+      await _keyboardPress(tester, 'module-group-ungroup-battery+network@default');
+      expect(bloc.settings.moduleGroups, isEmpty);
+      await _settleEdits(tester);
+    },
+  );
+
+  testWidgets('Groups tab drags add, move between groups, remove, and ungroup', (
+    tester,
+  ) async {
+    file.writeAsStringSync(
+      BarSettings(
+        revision: 3,
+        bars: [
+          BarDefinition(
+            id: 'default',
+            modules: const ['clock', 'cpu', 'ram', 'network'],
+            moduleGroups: const [
+              ['clock', 'cpu'],
+              ['ram', 'network'],
+            ],
+          ),
+        ],
+        barsDefined: true,
+      ).encode(),
+    );
+    final bloc = await _loadBloc(file);
+    addTearDown(bloc.close);
+    await _pump(tester, bloc);
+    await _openModules(tester);
+    await _openGroupsTab(tester);
+
+    expect(_key('module-group-row-clock+cpu@default'), findsOneWidget);
+    expect(_key('module-group-row-ram+network@default'), findsOneWidget);
+    expect(_key('module-group-palette-chip-clock@default'), findsNothing);
+
+    // Drag a member from one group card onto the other: moves to the end.
+    await _dragAndDrop(
+      tester,
+      _key('module-group-chip-clock@default'),
+      _key('module-group-row-ram+network@default'),
+    );
+    expect(bloc.settings.moduleGroups, [
+      ['cpu'],
+      ['ram', 'network', 'clock'],
+    ]);
+
+    // Drag a member chip out to the ungrouped palette: stays enabled,
+    // leaves the group.
+    await _dragAndDrop(
+      tester,
+      _key('module-group-chip-clock@default'),
+      _key('module-group-palette@default'),
+    );
+    expect(bloc.settings.moduleGroups, [
+      ['cpu'],
+      ['ram', 'network'],
+    ]);
+    expect(bloc.settings.modules, contains('clock'));
+    expect(
+      _key('module-group-palette-chip-clock@default'),
+      findsOneWidget,
+    );
+
+    // Drag ungrouped clock onto a group card: joins it.
+    await _dragAndDrop(
+      tester,
+      _key('module-group-chip-cpu@default'),
+      _key('module-group-row-ram+network@default'),
+    );
+    expect(bloc.settings.moduleGroups, [
+      ['ram', 'network', 'cpu'],
+    ]);
+    await _dragAndDrop(
+      tester,
+      _key('module-group-palette-chip-clock@default'),
+      _key('module-group-row-ram+network+cpu@default'),
+    );
+    expect(bloc.settings.moduleGroups, [
+      ['ram', 'network', 'cpu', 'clock'],
+    ]);
+
+    // Drag a member chip onto another member chip to reorder within a group.
+    await _dragAndDrop(
+      tester,
+      _key('module-group-chip-clock@default'),
+      _key('module-group-chip-ram@default'),
+    );
+    expect(bloc.settings.moduleGroups, [
+      ['clock', 'ram', 'network', 'cpu'],
+    ]);
+
+    // New group target: drag an ungrouped module onto it.
+    await _keyboardPress(
+      tester,
+      'module-group-ungroup-clock+ram+network+cpu@default',
+    );
+    expect(bloc.settings.moduleGroups, isEmpty);
+    // Palette has all four enabled modules; create a new group with the
+    // button (first ungrouped) and add another by drag.
+    await _keyboardPress(tester, 'module-group-new-button@default');
+    expect(bloc.settings.moduleGroups, [
+      ['clock'],
+    ]);
+    await _dragAndDrop(
+      tester,
+      _key('module-group-palette-chip-cpu@default'),
+      _key('module-group-new@default'),
+    );
+    expect(bloc.settings.moduleGroups, [
+      ['clock'],
+      ['cpu'],
+    ]);
+    await _dragAndDrop(
+      tester,
+      _key('module-group-palette-chip-ram@default'),
+      _key('module-group-row-clock@default'),
+    );
+    expect(bloc.settings.moduleGroups, [
+      ['clock', 'ram'],
+      ['cpu'],
+    ]);
+    await _keyboardPress(tester, 'module-group-ungroup-clock+ram@default');
+    expect(bloc.settings.moduleGroups, [
+      ['cpu'],
+    ]);
+    await _settleEdits(tester);
+    expect(BarSettings.decode(file.readAsStringSync()).moduleGroups, [
+      ['cpu'],
+    ]);
+  });
+
+  testWidgets('Groups tab keyboard-only reorder, move, add, and remove', (
+    tester,
+  ) async {
+    file.writeAsStringSync(
+      BarSettings(
+        revision: 3,
+        bars: [
+          BarDefinition(
+            id: 'default',
+            modules: const ['clock', 'cpu', 'ram'],
+            moduleGroups: const [
+              ['clock', 'cpu'],
+            ],
+          ),
+        ],
+        barsDefined: true,
+      ).encode(),
+    );
+    final bloc = await _loadBloc(file);
+    addTearDown(bloc.close);
+    await _pump(tester, bloc);
+    await _openModules(tester);
+    await _openGroupsTab(tester);
+
+    // Ungrouped ram -> start a new group from its actions menu, then add it
+    // to the existing clock+cpu group.
+    await _keyboardAction(
+      tester,
+      'module-group-palette-actions-ram@default',
+      'module-group-palette-action-new-ram@default',
+    );
+    expect(bloc.settings.moduleGroups, [
+      ['clock', 'cpu'],
+      ['ram'],
+    ]);
+
+    await _keyboardAction(
+      tester,
+      'module-group-actions-ram@default',
+      'module-group-action-move-clock+cpu-ram@default',
+    );
+    expect(bloc.settings.moduleGroups, [
+      ['clock', 'cpu', 'ram'],
+    ]);
+
+    // Reorder ram before cpu, then before clock.
+    await _keyboardAction(
+      tester,
+      'module-group-actions-ram@default',
+      'module-group-action-up-ram@default',
+    );
+    expect(bloc.settings.moduleGroups, [
+      ['clock', 'ram', 'cpu'],
+    ]);
+    await _keyboardAction(
+      tester,
+      'module-group-actions-ram@default',
+      'module-group-action-up-ram@default',
+    );
+    expect(bloc.settings.moduleGroups, [
+      ['ram', 'clock', 'cpu'],
+    ]);
+    // Move ram later.
+    await _keyboardAction(
+      tester,
+      'module-group-actions-ram@default',
+      'module-group-action-down-ram@default',
+    );
+    expect(bloc.settings.moduleGroups, [
+      ['clock', 'ram', 'cpu'],
+    ]);
+
+    // Remove cpu from the group via its actions menu.
+    await _keyboardAction(
+      tester,
+      'module-group-actions-cpu@default',
+      'module-group-action-remove-cpu@default',
+    );
+    expect(bloc.settings.moduleGroups, [
+      ['clock', 'ram'],
+    ]);
+    expect(_key('module-group-palette-chip-cpu@default'), findsOneWidget);
+    await _settleEdits(tester);
+  });
+
+  testWidgets('keyboard-only row actions add, move, group, and remove modules', (
     tester,
   ) async {
     file.writeAsStringSync(
       const BarSettings(
         revision: 2,
-        modules: ['clock', 'cpu', 'ram', 'network'],
+        modules: ['clock', 'cpu', 'ram'],
       ).encode(),
     );
     final bloc = await _loadBloc(file);
@@ -642,25 +874,20 @@ void main() {
     await _pump(tester, bloc);
     await _openModules(tester);
 
-    // Disable network from the keyboard, then add it to leading from its
-    // overflow actions menu using only focus and Enter/Space.
-    await _keyboardPress(tester, 'module-toggle-network@default');
-    expect(bloc.settings.includes('network'), isFalse);
+    // Palette action adds network to leading from the keyboard.
     await _keyboardAction(
       tester,
-      'network',
-      'default',
+      'module-actions-network@default',
       'module-action-add-leading-network@default',
     );
     expect(bloc.settings.includes('network'), isTrue);
     expect(bloc.settings.zoneFor('network'), ModuleZone.leading);
 
-    // Move CPU earlier from the actions menu.
+    // Row actions reorder CPU earlier.
     final cpuBefore = bloc.settings.modules.indexOf('cpu');
     await _keyboardAction(
       tester,
-      'cpu',
-      'default',
+      'module-actions-cpu@default',
       'module-action-up-cpu@default',
     );
     expect(bloc.settings.modules.indexOf('cpu'), lessThan(cpuBefore));
@@ -669,18 +896,77 @@ void main() {
     // group card's keyboard-activatable control.
     await _keyboardAction(
       tester,
-      'ram',
-      'default',
+      'module-actions-ram@default',
       'module-action-group-ram-with-cpu@default',
     );
     expect(bloc.settings.moduleGroups, [
       ['cpu', 'ram'],
     ]);
     expect(_key('module-group-row-cpu+ram@default'), findsOneWidget);
-
     await _keyboardPress(tester, 'module-group-ungroup-cpu+ram@default');
     expect(bloc.settings.moduleGroups, isEmpty);
-    expect(_key('module-group-row-cpu+ram@default'), findsNothing);
+
+    // Row action removes network from the bar.
+    await _keyboardAction(
+      tester,
+      'module-actions-network@default',
+      'module-action-remove-network@default',
+    );
+    expect(bloc.settings.includes('network'), isFalse);
+    expect(_key('module-palette-chip-network@default'), findsOneWidget);
+    // Keyboard activation of the palette chip itself adds it back.
+    await _keyboardPress(tester, 'module-palette-chip-network@default');
+    expect(bloc.settings.includes('network'), isTrue);
+    await _settleEdits(tester);
+  });
+
+  testWidgets('options inspector opens, edits global options, closes and restores focus', (
+    tester,
+  ) async {
+    file.writeAsStringSync(
+      BarSettings(
+        revision: 3,
+        bars: [
+          BarDefinition(id: 'default', modules: const ['clock']),
+          BarDefinition(id: 'bar-2', modules: const ['clock']),
+        ],
+        barsDefined: true,
+      ).encode(),
+    );
+    final bloc = await _loadBloc(file);
+    addTearDown(bloc.close);
+    await _pump(tester, bloc);
+    await _openModules(tester);
+    await _selectBar(tester, 'bar-2');
+
+    final gear = _key('module-options-clock@bar-2');
+    await tester.ensureVisible(gear);
+    await tester.pumpAndSettle();
+    final detector = tester.widget<FocusableActionDetector>(
+      find.descendant(of: gear, matching: find.byType(FocusableActionDetector)),
+    );
+    final node = detector.focusNode!;
+    node.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(_key('module-options-inspector'), findsOneWidget);
+
+    await tester.tap(_key('clock-format-24h'));
+    await _settleEdits(tester);
+    expect(bloc.settings.clock.format, ClockFormat.hour24);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(_key('module-options-inspector'), findsNothing);
+    expect(node.hasFocus, isTrue);
+
+    final stored = _stored(file);
+    expect(stored.clock.format, ClockFormat.hour24);
+    expect(stored.bars[0].modules, ['clock']);
+    expect(stored.bars[1].modules, ['clock']);
+    expect(stored.modules, containsAll(<String>['clock']));
+    await _settleEdits(tester);
   });
 
   testWidgets('Modules shows an empty state when bars is empty', (
@@ -699,7 +985,6 @@ void main() {
     expect(_key('module-bars-empty'), findsOneWidget);
     expect(_key('reset-modules@default'), findsNothing);
     expect(_key('module-lane-leading@default'), findsNothing);
-    expect(_key('module-bar-card@default'), findsNothing);
     expect(_key('module-bar-selector'), findsNothing);
   });
 
@@ -734,7 +1019,6 @@ void main() {
     );
     expect(probeDocument.modules, containsAll(<String>['clock', 'cpu']));
     expect(probeDocument.modules, everyElement(isIn(<String>['clock', 'cpu'])));
-    // The union is only for probing; the stored top-level list is untouched.
     expect(settings.settings.modules, BarSettings.knownModules);
     expect(
       configuredModulesAcrossBars(settings.settings, settings.outputs),

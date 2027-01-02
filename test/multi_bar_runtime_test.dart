@@ -6,8 +6,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trickster/src/app.dart';
+import 'package:trickster/src/bar/brightness.dart';
 import 'package:trickster/src/bar/clock.dart';
 import 'package:trickster/src/bar/cpu.dart';
+import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bootstrap.dart';
 import 'package:trickster/src/config/outputs_store.dart';
 import 'package:trickster/src/config/paths.dart';
@@ -261,6 +263,42 @@ void main() {
       expect(find.byType(ClockPill), findsNothing);
       expect(find.byType(CpuPill), findsOneWidget);
     });
+
+    testWidgets(
+      'root cause regression: stale bar definition from ModuleScope provider shrink does not keep a removed module on a non-default bar',
+      (tester) async {
+        // ModuleScope/ViewCollection can keep the old bar widget after a
+        // module provider leaves or enters; the strip resolves the live bar
+        // by id from SettingsBloc so disabled modules leave the strip.
+        final settings = BarSettings(
+          revision: 2,
+          bars: <BarDefinition>[
+            BarDefinition(id: 'default', modules: const ['brightness']),
+            BarDefinition(
+              id: 'bar-2',
+              side: SystemBarSide.bottom,
+              modules: const <String>[],
+            ),
+          ],
+          barsDefined: true,
+        );
+        final stale = BarDefinition(
+          id: 'bar-2',
+          side: SystemBarSide.bottom,
+          modules: const ['brightness'],
+        );
+        await pumpBarHarness(
+          tester,
+          settings: settings,
+          definition: stale,
+          side: SystemBarSide.bottom,
+          settle: const Duration(milliseconds: 500),
+        );
+        expect(find.byType(BrightnessPill), findsNothing);
+        expect(find.byType(SystemBarEntrance), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('ModuleScope union gating', () {

@@ -618,12 +618,6 @@ abstract class AppLocalizations {
   /// **'Reset {option}'**
   String settingsResetOption(String option);
 
-  /// Heading for modules this machine cannot run.
-  ///
-  /// In en, this message translates to:
-  /// **'Unavailable'**
-  String get settingsModulesUnavailable;
-
   /// Reason shown when no battery is detected.
   ///
   /// In en, this message translates to:
@@ -792,23 +786,11 @@ abstract class AppLocalizations {
   /// **'Drop a module here'**
   String get settingsModulesEmptyZone;
 
-  /// Heading for modules that are turned off.
-  ///
-  /// In en, this message translates to:
-  /// **'Disabled'**
-  String get settingsModulesDisabled;
-
   /// Hint for a control that reverts one option to its default.
   ///
   /// In en, this message translates to:
   /// **'Revert to the default value'**
   String get settingsResetHint;
-
-  /// Caption above the per-module placement chips.
-  ///
-  /// In en, this message translates to:
-  /// **'Position'**
-  String get settingsModulePlacement;
 
   /// Placement chip for the strip's leading edge.
   ///
@@ -839,12 +821,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Drag to reorder, or press Control and the arrow keys. Add Shift to move between zones.'**
   String get settingsModuleDragHint;
-
-  /// Keyboard hint for a disabled module's drag handle.
-  ///
-  /// In en, this message translates to:
-  /// **'Drag to move, or press Control and Shift with the arrow keys to choose a zone.'**
-  String get settingsModuleDragZoneHint;
 
   /// Accessible hint for a settings toggle.
   ///
@@ -1758,12 +1734,6 @@ abstract class AppLocalizations {
   /// **'Remove {name} from the bar'**
   String settingsAppsRemove(String name);
 
-  /// Heading above the configured module groups.
-  ///
-  /// In en, this message translates to:
-  /// **'Module groups'**
-  String get settingsModulesGroups;
-
   /// Title of the always-visible drop target that starts a new module group.
   ///
   /// In en, this message translates to:
@@ -1800,12 +1770,6 @@ abstract class AppLocalizations {
   /// **'Remove {name} from its group'**
   String settingsModuleGroupRemove(String name);
 
-  /// Heading for modules not enabled on one bar, available to drag in.
-  ///
-  /// In en, this message translates to:
-  /// **'Available modules'**
-  String get settingsModulesAvailable;
-
   /// Read-only summary under a bar name on the Modules page.
   ///
   /// In en, this message translates to:
@@ -1817,12 +1781,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Reset {bar} modules'**
   String settingsModulesResetBar(String bar);
-
-  /// Accessible label for a row's overflow actions button.
-  ///
-  /// In en, this message translates to:
-  /// **'Module actions'**
-  String get settingsModuleActions;
 
   /// Accessible label for one module row's actions button.
   ///
@@ -1853,6 +1811,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Drop modules in the {zone} zone'**
   String settingsModuleLaneHint(String zone);
+
+  /// Tab label for the Modules drag workspace.
+  ///
+  /// In en, this message translates to:
+  /// **'Modules'**
+  String get settingsModulesTabModules;
+
+  /// Tab label for the Groups workspace.
+  ///
+  /// In en, this message translates to:
+  /// **'Groups'**
+  String get settingsModulesTabGroups;
+
+  /// Heading above the shared module palette.
+  ///
+  /// In en, this message translates to:
+  /// **'Module palette'**
+  String get settingsModulesPalette;
+
+  /// Hint for the shared module palette.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag a module into a zone'**
+  String get settingsModulesPaletteHint;
+
+  /// Hint on the palette when dragging an enabled module to remove it from a bar.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop here to remove from {bar}'**
+  String settingsModulesPaletteRemoveHint(String bar);
+
+  /// Accessible label for a row's remove control.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {module} from {bar}'**
+  String settingsModuleRemoveFromBar(String module, String bar);
+
+  /// Overflow action that removes a module from the selected bar.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from bar'**
+  String get settingsModuleRemove;
+
+  /// Accessible availability badge on a module or group member.
+  ///
+  /// In en, this message translates to:
+  /// **'Unavailable: {reason}'**
+  String settingsModuleUnavailableBadge(String reason);
+
+  /// Badge on a configured group member that is disabled on the bar.
+  ///
+  /// In en, this message translates to:
+  /// **'Off on this bar'**
+  String get settingsModuleDisabledBadge;
+
+  /// Accessible state of a palette chip already enabled on the selected bar.
+  ///
+  /// In en, this message translates to:
+  /// **'On this bar'**
+  String get settingsModulePaletteOnBar;
+
+  /// Accessible label for adding a palette module to the selected bar.
+  ///
+  /// In en, this message translates to:
+  /// **'Add {module} to {bar}'**
+  String settingsModuleAddToBar(String module, String bar);
+
+  /// Accessible label for an unavailable palette chip.
+  ///
+  /// In en, this message translates to:
+  /// **'{module}: {reason}'**
+  String settingsModulePaletteUnavailable(String module, String reason);
+
+  /// Heading for the enabled modules not in a group on the Groups tab.
+  ///
+  /// In en, this message translates to:
+  /// **'Not in a group'**
+  String get settingsModuleGroupPalette;
+
+  /// Hint on the ungrouped module drop area.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag a member here to remove it from its group'**
+  String get settingsModuleGroupPaletteHint;
+
+  /// Shown when the ungrouped module palette is empty.
+  ///
+  /// In en, this message translates to:
+  /// **'Every enabled module is in a group'**
+  String get settingsModuleGroupPaletteEmpty;
+
+  /// Group action starting a new group with one module.
+  ///
+  /// In en, this message translates to:
+  /// **'New group with {module}'**
+  String settingsModuleGroupNewWith(String module);
+
+  /// Group action adding a module to an existing group.
+  ///
+  /// In en, this message translates to:
+  /// **'Add {module} to {group}'**
+  String settingsModuleGroupAddChip(String module, String group);
+
+  /// Group action moving a member earlier inside its group.
+  ///
+  /// In en, this message translates to:
+  /// **'Move earlier in group'**
+  String get settingsModuleGroupMoveEarlier;
+
+  /// Group action moving a member later inside its group.
+  ///
+  /// In en, this message translates to:
+  /// **'Move later in group'**
+  String get settingsModuleGroupMoveLater;
+
+  /// Group action moving a member to another group.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to {group}'**
+  String settingsModuleGroupMoveTo(String group);
+
+  /// Accessible label for a group member's overflow actions.
+  ///
+  /// In en, this message translates to:
+  /// **'{member} group actions'**
+  String settingsModuleGroupActionsLabel(String member);
 }
 
 class _AppLocalizationsDelegate

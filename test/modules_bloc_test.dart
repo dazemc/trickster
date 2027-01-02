@@ -56,7 +56,7 @@ void main() {
     );
   });
 
-  test('pruneOptions closes only enabled unavailable modules', () {
+  test('pruneOptions keeps every known module inspector open', () {
     const settings = BarSettings(modules: ['clock', 'network']);
     const unavailable = [
       ModuleAvailability(
@@ -68,9 +68,11 @@ void main() {
         reason: ModuleUnavailableReason.noNetwork,
       ),
     ];
+    // Availability is display metadata now: unavailable modules keep their
+    // row and gear, so the inspector stays open for known modules.
     expect(pruneOptions('clock', settings, unavailable), 'clock');
     expect(pruneOptions('ram', settings, unavailable), 'ram');
-    expect(pruneOptions('network', settings, unavailable), isNull);
+    expect(pruneOptions('network', settings, unavailable), 'network');
 
     const disabled = BarSettings(modules: ['clock']);
     expect(pruneOptions('network', disabled, unavailable), 'network');
@@ -104,7 +106,7 @@ void main() {
     await modules.stream.firstWhere((state) => state.optionsModule == null);
   });
 
-  test('availability and drags clear the options selection', () async {
+  test('availability keeps the options selection; drags clear it', () async {
     final settings = SettingsAppBloc();
     addTearDown(settings.close);
     final modules = ModulesBloc(
@@ -124,12 +126,9 @@ void main() {
         ),
       ]),
     );
-    await modules.stream.firstWhere(
-      (state) => state.optionsModule == null && state.unavailable.isNotEmpty,
-    );
+    await modules.stream.firstWhere((state) => state.unavailable.isNotEmpty);
+    expect(modules.state.optionsModule, 'clock');
 
-    modules.add(const ModulesOptionsToggled('cpu'));
-    await modules.stream.firstWhere((state) => state.optionsModule == 'cpu');
     modules.add(
       const ModulesDragStarted(
         module: 'clock',
@@ -304,10 +303,11 @@ void main() {
       refreshed.unavailable.single.reason,
       ModuleUnavailableReason.noNetwork,
     );
-    // Enabled and now unrunnable: the inspector has no gear to return to.
-    expect(refreshed.optionsModule, isNull);
+    // Enabled and unavailable still renders a row with its gear, so the
+    // inspector stays open.
+    expect(refreshed.optionsModule, 'network');
 
-    // A disabled module keeps its inspector when it becomes runnable again.
+    // The inspector stays open for the disabled unavailable module too.
     settings.add(
       SettingsAppPreviewed(
         settings.settings.copyWith(
@@ -321,10 +321,8 @@ void main() {
     await settings.stream.firstWhere(
       (state) => !state.settings.includes('network'),
     );
-    modules.add(const ModulesOptionsToggled('network'));
-    await modules.stream.firstWhere(
-      (state) => state.optionsModule == 'network',
-    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(modules.state.optionsModule, 'network');
 
     settings.add(
       SettingsAppPreviewed(
@@ -476,7 +474,7 @@ void main() {
     expect(settled.unavailable.single.module, 'network');
   });
 
-  test('reset closes an inspector that would lose its gear', () async {
+  test('reset keeps an inspector whose module still has a gear', () async {
     final settings = SettingsAppBloc();
     addTearDown(settings.close);
     settings.add(
@@ -508,10 +506,8 @@ void main() {
       (state) => state.optionsModule == 'network',
     );
     modules.add(const ModulesReset(barId: 'default'));
-    final closed = await modules.stream.firstWhere(
-      (state) => state.optionsModule == null,
-    );
-    expect(closed.optionsModule, isNull);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(modules.state.optionsModule, 'network');
 
     // An available module keeps its inspector across the same reset.
     modules.add(const ModulesOptionsToggled('clock'));
@@ -521,7 +517,7 @@ void main() {
     expect(modules.state.optionsModule, 'clock');
   });
 
-  test('enabling an unavailable module closes its inspector', () async {
+  test('enabling an unavailable module keeps its inspector open', () async {
     final settings = SettingsAppBloc();
     addTearDown(settings.close);
     settings.add(
@@ -555,10 +551,8 @@ void main() {
     modules.add(
       const ModulesToggled(module: 'network', enabled: true, barId: 'default'),
     );
-    final closed = await modules.stream.firstWhere(
-      (state) => state.optionsModule == null,
-    );
-    expect(closed.optionsModule, isNull);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(modules.state.optionsModule, 'network');
   });
 
   test('a pool drag previews nothing until a real lane', () async {
@@ -775,7 +769,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   });
 
-  test('pruneOptionsForBars keeps inspectors visible on any bar', () {
+  test('pruneOptionsForBars keeps inspectors while any bar exists', () {
     final bars = [
       BarDefinition(id: 'default', modules: const ['clock', 'network']),
       BarDefinition(id: 'secondary', modules: const ['clock']),
@@ -786,6 +780,7 @@ void main() {
         reason: ModuleUnavailableReason.noNetwork,
       ),
     ];
+    // Availability no longer removes the row/gear from every bar.
     expect(pruneOptionsForBars('network', bars, unavailable), 'network');
     final hiddenEverywhere = [
       BarDefinition(id: 'default', modules: const ['clock', 'network']),
@@ -793,7 +788,7 @@ void main() {
     ];
     expect(
       pruneOptionsForBars('network', hiddenEverywhere, unavailable),
-      isNull,
+      'network',
     );
     expect(pruneOptionsForBars('network', const [], unavailable), isNull);
   });

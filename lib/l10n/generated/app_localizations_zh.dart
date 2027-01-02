@@ -315,9 +315,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get settingsModulesUnavailable => '不可用';
-
-  @override
   String get settingsUnavailableNoBattery => '未检测到电池';
 
   @override
@@ -404,13 +401,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsModulesEmptyZone => '将模块拖到这里';
 
   @override
-  String get settingsModulesDisabled => '已禁用';
-
-  @override
   String get settingsResetHint => '恢复默认值';
-
-  @override
-  String get settingsModulePlacement => '位置';
 
   @override
   String get settingsPlacementLeading => '起始';
@@ -427,10 +418,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get settingsModuleDragHint =>
       '拖动以重新排序，或按住 Control 加方向键。加上 Shift 可在区域间移动。';
-
-  @override
-  String get settingsModuleDragZoneHint =>
-      '拖动以移动，或按住 Control 和 Shift 加方向键选择区域。';
 
   @override
   String get settingsToggleHint => '切换此设置';
@@ -920,9 +907,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get settingsModulesGroups => '模块分组';
-
-  @override
   String get settingsModuleGroupNew => '新建分组';
 
   @override
@@ -945,9 +929,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get settingsModulesAvailable => '可用模块';
-
-  @override
   String settingsModulesBarSummary(String side, int thickness, String outputs) {
     return '$side · $thickness px · $outputs';
   }
@@ -956,9 +937,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String settingsModulesResetBar(String bar) {
     return '重置$bar的模块';
   }
-
-  @override
-  String get settingsModuleActions => '模块操作';
 
   @override
   String settingsModuleActionsLabel(String module) {
@@ -983,5 +961,86 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String settingsModuleLaneHint(String zone) {
     return '将模块拖放到$zone区域';
+  }
+
+  @override
+  String get settingsModulesTabModules => '模块';
+
+  @override
+  String get settingsModulesTabGroups => '分组';
+
+  @override
+  String get settingsModulesPalette => '模块面板';
+
+  @override
+  String get settingsModulesPaletteHint => '将模块拖入区域';
+
+  @override
+  String settingsModulesPaletteRemoveHint(String bar) {
+    return '拖放到此处以从$bar移除';
+  }
+
+  @override
+  String settingsModuleRemoveFromBar(String module, String bar) {
+    return '从$bar移除$module';
+  }
+
+  @override
+  String get settingsModuleRemove => '从状态栏移除';
+
+  @override
+  String settingsModuleUnavailableBadge(String reason) {
+    return '不可用：$reason';
+  }
+
+  @override
+  String get settingsModuleDisabledBadge => '在此状态栏上已关闭';
+
+  @override
+  String get settingsModulePaletteOnBar => '已在此状态栏';
+
+  @override
+  String settingsModuleAddToBar(String module, String bar) {
+    return '将$module添加到$bar';
+  }
+
+  @override
+  String settingsModulePaletteUnavailable(String module, String reason) {
+    return '$module：$reason';
+  }
+
+  @override
+  String get settingsModuleGroupPalette => '未分组';
+
+  @override
+  String get settingsModuleGroupPaletteHint => '将成员拖到此处以移出分组';
+
+  @override
+  String get settingsModuleGroupPaletteEmpty => '所有已启用模块都已分组';
+
+  @override
+  String settingsModuleGroupNewWith(String module) {
+    return '用 $module 新建分组';
+  }
+
+  @override
+  String settingsModuleGroupAddChip(String module, String group) {
+    return '将$module添加到$group';
+  }
+
+  @override
+  String get settingsModuleGroupMoveEarlier => '在分组内前移';
+
+  @override
+  String get settingsModuleGroupMoveLater => '在分组内后移';
+
+  @override
+  String settingsModuleGroupMoveTo(String group) {
+    return '移至$group';
+  }
+
+  @override
+  String settingsModuleGroupActionsLabel(String member) {
+    return '$member 分组操作';
   }
 }

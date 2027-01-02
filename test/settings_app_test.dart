@@ -169,8 +169,11 @@ Future<void> _dragModuleTo(
   String module,
   Finder target, {
   Alignment alignment = Alignment.center,
+  String? sourceKey,
 }) async {
-  final handle = find.byKey(ValueKey<String>('module-drag-$module@default'));
+  final handle = find.byKey(
+    ValueKey<String>(sourceKey ?? 'module-drag-$module@default'),
+  );
   await tester.ensureVisible(handle);
   await tester.pumpAndSettle();
   final start = tester.getCenter(handle);
@@ -232,12 +235,14 @@ Future<void> _dragModuleToLane(
   String module,
   String laneKey, {
   Alignment alignment = Alignment.topCenter,
+  String? sourceKey,
 }) {
   return _dragModuleTo(
     tester,
     module,
     find.byKey(ValueKey<String>(laneKey)),
     alignment: alignment,
+    sourceKey: sourceKey,
   );
 }
 
@@ -669,7 +674,7 @@ void main() {
     expect(colors.last, isNot(const Color(0xffd0bcff)));
   });
 
-  testWidgets('modules page toggles and reorders the strip', (tester) async {
+  testWidgets('modules page removes and reorders the strip', (tester) async {
     final bloc = await _bloc(file);
     addTearDown(bloc.close);
     await _pump(tester, bloc);
@@ -681,19 +686,31 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.byKey(const ValueKey<String>('module-toggle-gpu@default')),
+      find.byKey(const ValueKey<String>('module-row-gpu@default')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('module-remove-gpu@default')),
       findsOneWidget,
     );
 
     await tester.ensureVisible(
-      find.byKey(const ValueKey<String>('module-toggle-gpu@default')),
+      find.byKey(const ValueKey<String>('module-remove-gpu@default')),
     );
     await tester.pumpAndSettle();
     await tester.tap(
-      find.byKey(const ValueKey<String>('module-toggle-gpu@default')),
+      find.byKey(const ValueKey<String>('module-remove-gpu@default')),
     );
     await tester.pump();
     expect(bloc.settings.modules, isNot(contains('gpu')));
+    expect(
+      find.byKey(const ValueKey<String>('module-row-gpu@default')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('module-palette-chip-gpu@default')),
+      findsOneWidget,
+    );
 
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
@@ -773,12 +790,16 @@ void main() {
         _expectNoException(tester);
       }
       await tester.scrollUntilVisible(
-        find.byKey(const ValueKey<String>('module-available@default')),
+        find.byKey(const ValueKey<String>('module-palette@default')),
         120,
         scrollable: _pageScrollable(),
       );
       await tester.pump();
-      expect(find.text('Drop a module here'), findsWidgets);
+      expect(
+        find.byKey(const ValueKey<String>('module-palette-chip-gpu@default')),
+        findsOneWidget,
+      );
+      expect(find.text('Drag a module into a zone'), findsOneWidget);
       _expectNoException(tester);
     }
   });
@@ -1067,7 +1088,7 @@ void main() {
     expect(modules.state.optionsModule, isNull);
   });
 
-  testWidgets('disabled unavailable modules keep their inspector', (
+  testWidgets('enabled unavailable module keeps its row, gear, and inspector', (
     tester,
   ) async {
     final bloc = await _bloc(file);
@@ -1082,15 +1103,6 @@ void main() {
     );
     await _openModules(tester);
     await tester.pumpAndSettle();
-
-    final toggle = find.byKey(
-      const ValueKey<String>('module-toggle-network@default'),
-    );
-    await tester.scrollUntilVisible(toggle, 160, scrollable: _pageScrollable());
-    await tester.pumpAndSettle();
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-    expect(bloc.settings.modules, isNot(contains('network')));
 
     await _openOptions(tester, 'network');
     expect(
@@ -1113,8 +1125,18 @@ void main() {
       findsOneWidget,
     );
     expect(_modulesOf(tester).state.optionsModule, 'network');
+    await _closeOptions(tester);
     expect(
-      find.byKey(const ValueKey<String>('module-available@default')),
+      find.byKey(const ValueKey<String>('module-row-network@default')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('module-availability-network@default')),
+      findsOneWidget,
+    );
+    expect(find.text('No network interface detected'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('module-palette@default')),
       findsOneWidget,
     );
     _expectNoException(tester);
@@ -1141,13 +1163,23 @@ void main() {
     for (final module in BarSettings.knownModules) {
       expect(
         find.text(moduleLabel(l10n, module)),
-        findsOneWidget,
+        findsWidgets,
         reason: 'missing label for $module',
       );
       expect(
-        find.byKey(ValueKey<String>('module-toggle-$module@default')),
+        find.byKey(ValueKey<String>('module-row-$module@default')),
         findsOneWidget,
-        reason: 'missing toggle for $module',
+        reason: 'missing row for $module',
+      );
+      expect(
+        find.byKey(ValueKey<String>('module-remove-$module@default')),
+        findsOneWidget,
+        reason: 'missing remove control for $module',
+      );
+      expect(
+        find.byKey(ValueKey<String>('module-palette-chip-$module@default')),
+        findsOneWidget,
+        reason: 'missing palette chip for $module',
       );
       final gear = find.byKey(
         ValueKey<String>('module-options-$module@default'),
@@ -1175,7 +1207,7 @@ void main() {
     _expectNoException(tester);
   });
 
-  testWidgets('disabled modules keep options and prune the inspector', (
+  testWidgets('removed modules move to the palette and re-enable', (
     tester,
   ) async {
     final bloc = await _bloc(file);
@@ -1194,28 +1226,37 @@ void main() {
     expect(find.byType(ModuleOptionsPanel), findsOneWidget);
 
     await _closeOptions(tester);
-    final toggle = find.byKey(
-      const ValueKey<String>('module-toggle-network@default'),
+    final remove = find.byKey(
+      const ValueKey<String>('module-remove-network@default'),
     );
-    await tester.ensureVisible(toggle);
+    await tester.ensureVisible(remove);
     await tester.pumpAndSettle();
-    await tester.tap(toggle);
+    await tester.tap(remove);
     await tester.pump();
     await tester.pumpAndSettle();
     expect(bloc.settings.modules, isNot(contains('network')));
     expect(find.byType(ModuleOptionsPanel), findsNothing);
-
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey<String>('module-available@default')),
-      160,
-      scrollable: _pageScrollable(),
+    expect(
+      find.byKey(const ValueKey<String>('module-row-network@default')),
+      findsNothing,
     );
-    await _openOptions(tester, 'network');
-    expect(find.byType(ModuleOptionsPanel), findsOneWidget);
+    final chip = find.byKey(
+      const ValueKey<String>('module-palette-chip-network@default'),
+    );
+    await tester.ensureVisible(chip);
+    await tester.pumpAndSettle();
+    expect(chip, findsOneWidget);
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(bloc.settings.modules, contains('network'));
+    expect(
+      find.byKey(const ValueKey<String>('module-row-network@default')),
+      findsOneWidget,
+    );
     _expectNoException(tester);
   });
 
-  testWidgets('gear and module toggle activate from the keyboard', (
+  testWidgets('gear and module remove activate from the keyboard', (
     tester,
   ) async {
     final bloc = await _bloc(file);
@@ -1242,23 +1283,25 @@ void main() {
     expect(find.byType(ModuleOptionsPanel), findsNothing);
     expect(gearAction.focusNode!.hasFocus, isTrue);
 
-    final toggle = find.byKey(
-      const ValueKey<String>('module-toggle-network@default'),
+    final remove = find.byKey(
+      const ValueKey<String>('module-remove-network@default'),
     );
-    final toggleAction = tester.widget<FocusableActionDetector>(
+    await tester.ensureVisible(remove);
+    await tester.pumpAndSettle();
+    final removeAction = tester.widget<FocusableActionDetector>(
       find.descendant(
-        of: toggle,
+        of: remove,
         matching: find.byType(FocusableActionDetector),
       ),
     );
-    toggleAction.focusNode!.requestFocus();
+    removeAction.focusNode!.requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pump();
     expect(bloc.settings.modules, isNot(contains('network')));
   });
 
-  testWidgets('an availability refresh prunes a vanished options panel', (
+  testWidgets('an availability refresh keeps the row, gear, and inspector', (
     tester,
   ) async {
     final bloc = await _bloc(file);
@@ -1291,9 +1334,15 @@ void main() {
     ]);
     await tester.pump();
     await tester.pumpAndSettle();
-    expect(find.byType(ModuleOptionsPanel), findsNothing);
+    expect(find.byType(ModuleOptionsPanel), findsOneWidget);
+    await _closeOptions(tester);
     expect(
-      find.byKey(const ValueKey<String>('module-unavailable-clock@default')),
+      find.byKey(const ValueKey<String>('module-availability-clock@default')),
+      findsOneWidget,
+    );
+    expect(find.text('No battery detected'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('module-row-clock@default')),
       findsOneWidget,
     );
   });
@@ -1421,8 +1470,11 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
+    final keyboardRow = find.byKey(
+      const ValueKey<String>('module-row-keyboard_layout@default'),
+    );
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey<String>('module-zone-unavailable@default')),
+      keyboardRow,
       160,
       scrollable: _pageScrollable(),
     );
@@ -1432,6 +1484,11 @@ void main() {
     expect(find.text('No temperature sensor detected'), findsOneWidget);
     expect(find.text('Configured disk path is unavailable'), findsOneWidget);
     expect(find.text('No network interface detected'), findsOneWidget);
+    expect(find.text('No battery detected'), findsOneWidget);
+    expect(
+      find.text('No supported keyboard-layout backend detected'),
+      findsOneWidget,
+    );
 
     final gear = find.byKey(
       const ValueKey<String>('module-options-ram@default'),
@@ -1533,11 +1590,11 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Modules'));
     await tester.pump();
 
-    expect(find.text('Video memory'), findsOneWidget);
-    expect(find.text('Temperature'), findsOneWidget);
-    expect(find.text('Disk'), findsOneWidget);
-    expect(find.text('Keyboard layout'), findsOneWidget);
-    expect(find.text('Network'), findsOneWidget);
+    expect(find.text('Video memory'), findsWidgets);
+    expect(find.text('Temperature'), findsWidgets);
+    expect(find.text('Disk'), findsWidgets);
+    expect(find.text('Keyboard layout'), findsWidgets);
+    expect(find.text('Network'), findsWidgets);
 
     Future<void> settle() async {
       await tester.pump(const Duration(milliseconds: 400));
@@ -2175,12 +2232,12 @@ void main() {
     await gesture.moveBy(const Offset(0, -24));
     await tester.pump(const Duration(milliseconds: 60));
     final lane = find.byKey(
-      const ValueKey<String>('module-lane-leading@default'),
+      const ValueKey<String>('module-lane-center@default'),
     );
     for (var step = 0; step < 80; step++) {
       final viewport = tester.getRect(find.byType(SingleChildScrollView).first);
       final rect = tester.getRect(lane);
-      if (rect.top > viewport.top + 16) {
+      if (rect.top > viewport.top + 80) {
         break;
       }
       await gesture.moveTo(Offset(viewport.center.dx, viewport.top + 12));
@@ -2218,7 +2275,7 @@ void main() {
     );
   });
 
-  testWidgets('absent hardware lands in the unavailable segment', (
+  testWidgets('absent hardware keeps rows visible with availability notes', (
     tester,
   ) async {
     final bloc = await _bloc(file);
@@ -2248,54 +2305,32 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Modules'));
     await tester.pump();
 
-    final unavailable = find.byKey(
-      const ValueKey<String>('module-zone-unavailable@default'),
-    );
-    expect(unavailable, findsOneWidget);
-    final battery = find.byKey(
-      const ValueKey<String>('module-unavailable-battery@default'),
-    );
-    expect(battery, findsOneWidget);
+    for (final module in ['battery', 'gpu', 'vram', 'keyboard_layout']) {
+      expect(
+        find.byKey(ValueKey<String>('module-row-$module@default')),
+        findsOneWidget,
+        reason: 'row $module stays visible when unavailable',
+      );
+      expect(
+        find.byKey(ValueKey<String>('module-availability-$module@default')),
+        findsOneWidget,
+        reason: 'availability badge for $module',
+      );
+    }
     expect(find.text('No battery detected'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey<String>('module-unavailable-gpu@default')),
-      findsOneWidget,
-    );
     expect(find.text('No GPU usage source detected'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey<String>('module-unavailable-vram@default')),
-      findsOneWidget,
-    );
     expect(find.text('No dedicated GPU memory detected'), findsOneWidget);
-    expect(
-      find.byKey(
-        const ValueKey<String>('module-unavailable-keyboard_layout@default'),
-      ),
-      findsOneWidget,
-    );
     expect(
       find.text('No supported keyboard-layout backend detected'),
       findsOneWidget,
     );
-    // An enabled unavailable module is still disableable from its row.
     expect(
-      find.descendant(
-        of: find.byKey(
-          const ValueKey<String>('module-zone-unavailable-card@default'),
-        ),
-        matching: find.byKey(
-          const ValueKey<String>('module-toggle-battery@default'),
-        ),
-      ),
+      find.byKey(const ValueKey<String>('module-remove-battery@default')),
       findsOneWidget,
-    );
-    expect(
-      tester.getCenter(battery).dy,
-      greaterThan(tester.getCenter(unavailable).dy),
     );
   });
 
-  testWidgets('a disabled available module stays in the Disabled section', (
+  testWidgets('a removed module stays in the palette and re-adds on tap', (
     tester,
   ) async {
     final bloc = await _bloc(file);
@@ -2304,50 +2339,41 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
-    final toggle = find.byKey(
-      const ValueKey<String>('module-toggle-network@default'),
+    final remove = find.byKey(
+      const ValueKey<String>('module-remove-network@default'),
     );
-    await tester.scrollUntilVisible(toggle, 160, scrollable: _pageScrollable());
+    await tester.ensureVisible(remove);
     await tester.pumpAndSettle();
-    await tester.tap(toggle);
+    await tester.tap(remove);
     await tester.pumpAndSettle();
     expect(bloc.settings.modules, isNot(contains('network')));
-
-    final disabled = find.byKey(
-      const ValueKey<String>('module-available@default'),
-    );
-    expect(find.descendant(of: disabled, matching: toggle), findsOneWidget);
     expect(
-      find.descendant(
-        of: find.byKey(
-          const ValueKey<String>('module-zone-unavailable-card@default'),
-        ),
-        matching: toggle,
-      ),
+      find.byKey(const ValueKey<String>('module-row-network@default')),
       findsNothing,
     );
-    expect(toggle, findsOneWidget);
-
-    await tester.ensureVisible(toggle);
+    expect(
+      find.byKey(const ValueKey<String>('module-palette@default')),
+      findsOneWidget,
+    );
+    final chip = find.byKey(
+      const ValueKey<String>('module-palette-chip-network@default'),
+    );
+    await tester.ensureVisible(chip);
     await tester.pumpAndSettle();
-    await tester.tap(toggle);
+    expect(chip, findsOneWidget);
+
+    await tester.tap(chip);
     await tester.pumpAndSettle();
     expect(bloc.settings.modules, contains('network'));
-    expect(find.descendant(of: disabled, matching: toggle), findsNothing);
     expect(
-      find.descendant(
-        of: find.byKey(
-          const ValueKey<String>('module-zone-unavailable-card@default'),
-        ),
-        matching: toggle,
-      ),
-      findsNothing,
+      find.byKey(const ValueKey<String>('module-row-network@default')),
+      findsOneWidget,
     );
     _expectNoException(tester);
   });
 
   testWidgets(
-    'unavailable modules toggle through Disabled without duplicate rows',
+    'unavailable modules remove and re-add through the palette without duplicate rows',
     (tester) async {
       final bloc = await _bloc(file);
       addTearDown(bloc.close);
@@ -2368,71 +2394,50 @@ void main() {
       await _openModules(tester);
       await tester.pumpAndSettle();
 
-      final disabled = find.byKey(
-        const ValueKey<String>('module-available@default'),
-      );
       for (final (module, reason) in [
         ('battery', 'No battery detected'),
         ('brightness', 'No backlight detected'),
       ]) {
-        final toggle = find.byKey(
-          ValueKey<String>('module-toggle-$module@default'),
+        final remove = find.byKey(
+          ValueKey<String>('module-remove-$module@default'),
         );
         await tester.scrollUntilVisible(
-          toggle,
+          remove,
           160,
           scrollable: _pageScrollable(),
         );
         await tester.pumpAndSettle();
-        expect(toggle, findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byKey(
-              const ValueKey<String>('module-zone-unavailable-card@default'),
-            ),
-            matching: toggle,
-          ),
-          findsOneWidget,
-        );
-
-        await tester.tap(toggle);
-        await tester.pumpAndSettle();
-        expect(bloc.settings.modules, isNot(contains(module)));
-        expect(find.descendant(of: disabled, matching: toggle), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byKey(
-              const ValueKey<String>('module-zone-unavailable-card@default'),
-            ),
-            matching: toggle,
-          ),
-          findsNothing,
-        );
-        expect(toggle, findsOneWidget);
+        expect(remove, findsOneWidget);
         expect(find.text(reason), findsOneWidget);
 
-        await tester.ensureVisible(toggle);
+        await tester.tap(remove);
         await tester.pumpAndSettle();
-        await tester.tap(toggle);
+        expect(bloc.settings.modules, isNot(contains(module)));
+        expect(
+          find.byKey(ValueKey<String>('module-row-$module@default')),
+          findsNothing,
+        );
+        final chip = find.byKey(
+          ValueKey<String>('module-palette-chip-$module@default'),
+        );
+        await tester.ensureVisible(chip);
+        await tester.pumpAndSettle();
+        expect(chip, findsOneWidget);
+
+        await tester.tap(chip);
         await tester.pumpAndSettle();
         expect(bloc.settings.modules, contains(module));
-        expect(find.descendant(of: disabled, matching: toggle), findsNothing);
         expect(
-          find.descendant(
-            of: find.byKey(
-              const ValueKey<String>('module-zone-unavailable-card@default'),
-            ),
-            matching: toggle,
-          ),
+          find.byKey(ValueKey<String>('module-row-$module@default')),
           findsOneWidget,
         );
-        expect(toggle, findsOneWidget);
+        expect(find.text(reason), findsOneWidget);
       }
       _expectNoException(tester);
     },
   );
 
-  testWidgets('an availability refresh does not hide a disabled row', (
+  testWidgets('an availability refresh keeps a removed module in the palette', (
     tester,
   ) async {
     final bloc = await _bloc(file);
@@ -2447,12 +2452,12 @@ void main() {
     await _openModules(tester);
     await tester.pumpAndSettle();
 
-    final toggle = find.byKey(
-      const ValueKey<String>('module-toggle-network@default'),
+    final remove = find.byKey(
+      const ValueKey<String>('module-remove-network@default'),
     );
-    await tester.scrollUntilVisible(toggle, 160, scrollable: _pageScrollable());
+    await tester.scrollUntilVisible(remove, 160, scrollable: _pageScrollable());
     await tester.pumpAndSettle();
-    await tester.tap(toggle);
+    await tester.tap(remove);
     await tester.pumpAndSettle();
     expect(bloc.settings.modules, isNot(contains('network')));
 
@@ -2464,24 +2469,24 @@ void main() {
     ]);
     await tester.pumpAndSettle();
 
-    final disabled = find.byKey(
-      const ValueKey<String>('module-available@default'),
-    );
-    expect(find.descendant(of: disabled, matching: toggle), findsOneWidget);
     expect(
-      find.descendant(
-        of: find.byKey(
-          const ValueKey<String>('module-zone-unavailable-card@default'),
-        ),
-        matching: toggle,
-      ),
+      find.byKey(const ValueKey<String>('module-row-network@default')),
       findsNothing,
     );
+    final chip = find.byKey(
+      const ValueKey<String>('module-palette-chip-network@default'),
+    );
+    await tester.ensureVisible(chip);
+    await tester.pumpAndSettle();
+    expect(chip, findsOneWidget);
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(bloc.settings.modules, contains('network'));
     expect(find.text('No network interface detected'), findsOneWidget);
     _expectNoException(tester);
   });
 
-  testWidgets('a corrected disk path re-probes and re-enables in place', (
+  testWidgets('a corrected disk path re-probes while the row stays in place', (
     tester,
   ) async {
     final missing = '${directory.path}/missing-mount';
@@ -2504,27 +2509,15 @@ void main() {
     );
     await _openModules(tester);
     await tester.pumpAndSettle();
-    final unavailableRow = find.byKey(
-      const ValueKey<String>('module-unavailable-disk@default'),
+    final row = find.byKey(
+      const ValueKey<String>('module-row-disk@default'),
     );
-    final toggle = find.byKey(
-      const ValueKey<String>('module-toggle-disk@default'),
-    );
-    await tester.scrollUntilVisible(
-      unavailableRow,
-      160,
-      scrollable: _pageScrollable(),
-    );
+    await tester.scrollUntilVisible(row, 160, scrollable: _pageScrollable());
     await tester.pumpAndSettle();
-    expect(unavailableRow, findsOneWidget);
-    expect(toggle, findsOneWidget);
+    expect(row, findsOneWidget);
+    expect(find.text('Configured disk path is unavailable'), findsOneWidget);
 
-    // The only way to edit an enabled-unavailable module is to disable it.
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-    expect(bloc.settings.modules, isNot(contains('disk')));
-    expect(unavailableRow, findsNothing);
-
+    // Unavailable rows keep their gear, so the path can be fixed in place.
     await _openOptions(tester, 'disk');
     final path = find.byKey(const ValueKey<String>('disk-path'));
     await tester.enterText(path, directory.path);
@@ -2534,47 +2527,23 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(bloc.settings.disk.path, directory.path);
-    // The disabled row keeps its gear and inspector while the probe lands.
     expect(
       find.byKey(const ValueKey<String>('module-options-panel-disk')),
       findsOneWidget,
     );
-    expect(toggle, findsOneWidget);
-    expect(unavailableRow, findsNothing);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey<String>('module-available@default')),
-        matching: toggle,
-      ),
-      findsOneWidget,
-    );
-
     await _closeOptions(tester);
-    await tester.ensureVisible(toggle);
-    await tester.pumpAndSettle();
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-
-    expect(bloc.settings.modules, contains('disk'));
-    expect(toggle, findsOneWidget);
-    expect(unavailableRow, findsNothing);
+    expect(row, findsOneWidget);
     expect(
-      find.descendant(
-        of: find.byKey(
-          const ValueKey<String>('module-zone-unavailable-card@default'),
-        ),
-        matching: toggle,
-      ),
+      find.byKey(const ValueKey<String>('module-availability-disk@default')),
       findsNothing,
     );
-    // The page owns a debounced edit after re-enabling; finish it the way the
-    // settings shell does on close before letting teardown close the bloc.
+    expect(find.text('Configured disk path is unavailable'), findsNothing);
     await DebouncedSaver.flushFor(bloc);
     await bloc.settled;
     _expectNoException(tester);
   });
 
-  testWidgets('disabled unavailable rows lay out at real surfaces', (
+  testWidgets('removed unavailable modules stay in the palette at real surfaces', (
     tester,
   ) async {
     for (final size in const [
@@ -2582,6 +2551,7 @@ void main() {
       Size(1280, 800),
       Size(1920, 1080),
     ]) {
+      file.writeAsStringSync(const BarSettings(revision:2).encode());
       final bloc = await _bloc(file);
       addTearDown(bloc.close);
       await _pump(
@@ -2602,39 +2572,46 @@ void main() {
       await _openModules(tester);
       await tester.pumpAndSettle();
 
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey<String>('module-toggle-battery@default')),
-        160,
-        scrollable: _pageScrollable(),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey<String>('module-toggle-battery@default')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey<String>('module-toggle-brightness@default')),
-      );
-      await tester.pumpAndSettle();
-      expect(bloc.settings.modules, isNot(contains('battery')));
-      expect(bloc.settings.modules, isNot(contains('brightness')));
+      for (final module in ['battery', 'brightness']) {
+        final remove = find.byKey(
+          ValueKey<String>('module-remove-$module@default'),
+        );
+        await tester.scrollUntilVisible(
+          remove,
+          160,
+          scrollable: _pageScrollable(),
+        );
+        await tester.ensureVisible(remove);
+        await tester.pumpAndSettle();
+        await tester.tap(remove);
+        await tester.pumpAndSettle();
+        expect(bloc.settings.modules, isNot(contains(module)));
+      }
 
       await tester.scrollUntilVisible(
-        find.byKey(const ValueKey<String>('module-available@default')),
+        find.byKey(const ValueKey<String>('module-palette@default')),
         160,
         scrollable: _pageScrollable(),
       );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey<String>('module-row-battery@default')),
+        find.byKey(const ValueKey<String>('module-palette-chip-battery@default')),
         findsOneWidget,
       );
       expect(
-        find.byKey(const ValueKey<String>('module-row-brightness@default')),
+        find.byKey(
+          const ValueKey<String>('module-palette-chip-brightness@default'),
+        ),
         findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('module-row-battery@default')),
+        findsNothing,
       );
       expect(tester.getSize(find.byType(SettingsHome)), size);
       _expectNoException(tester);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
     }
   });
 
@@ -2660,14 +2637,17 @@ void main() {
       findsNothing,
     );
     expect(
-      find.byKey(const ValueKey<String>('module-toggle-apps@default')),
+      find.byKey(const ValueKey<String>('module-remove-apps@default')),
       findsOneWidget,
     );
     expect(find.text('System tray'), findsNothing);
 
-    await tester.tap(
-      find.byKey(const ValueKey<String>('module-toggle-apps@default')),
+    final remove = find.byKey(
+      const ValueKey<String>('module-remove-apps@default'),
     );
+    await tester.ensureVisible(remove);
+    await tester.pumpAndSettle();
+    await tester.tap(remove);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
 
@@ -2676,6 +2656,10 @@ void main() {
     expect(decoded.includes('tray'), isFalse);
     expect(
       find.byKey(const ValueKey<String>('module-row-apps@default')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('module-palette-chip-apps@default')),
       findsOneWidget,
     );
   });
@@ -2754,26 +2738,26 @@ void main() {
     );
     expect(bloc.settings.zoneFor('apps'), ModuleZone.center);
 
-    // Turning a module off moves it to the Available modules pool.
-    await tester.ensureVisible(
-      find.byKey(const ValueKey<String>('module-toggle-gpu@default')),
+    // Removing a module turns it into a dim palette chip.
+    final remove = find.byKey(
+      const ValueKey<String>('module-remove-gpu@default'),
     );
+    await tester.ensureVisible(remove);
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey<String>('module-toggle-gpu@default')),
-    );
+    await tester.tap(remove);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
-    final available = find.byKey(
-      const ValueKey<String>('module-available@default'),
+    final palette = find.byKey(
+      const ValueKey<String>('module-palette@default'),
     );
-    expect(available, findsOneWidget);
+    expect(palette, findsOneWidget);
     expect(
-      find.descendant(
-        of: available,
-        matching: find.byKey(const ValueKey<String>('module-row-gpu@default')),
-      ),
+      find.byKey(const ValueKey<String>('module-palette-chip-gpu@default')),
       findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('module-row-gpu@default')),
+      findsNothing,
     );
   });
 
@@ -2834,7 +2818,7 @@ void main() {
     );
   });
 
-  testWidgets('an available module drags to the end of trailing', (
+  testWidgets('a palette module drags to the end of trailing', (
     tester,
   ) async {
     file.writeAsStringSync(
@@ -2852,6 +2836,7 @@ void main() {
       'gpu',
       'module-lane-trailing@default',
       alignment: const Alignment(0, 0.99),
+      sourceKey: 'module-palette-chip-gpu@default',
     );
     expect(bloc.settings.modules, contains('gpu'));
     expect(bloc.settings.modules.last, 'gpu');
@@ -2877,7 +2862,7 @@ void main() {
     expect(bloc.settings.modules.last, 'media');
   });
 
-  testWidgets('the disabled section stays visible and accepts a drop', (
+  testWidgets('the shared palette is visible and accepts a drag to remove', (
     tester,
   ) async {
     file.writeAsStringSync(
@@ -2889,27 +2874,30 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Modules'));
     await tester.pump();
 
-    // Present with the hint while everything is enabled.
     expect(
-      find.byKey(const ValueKey<String>('module-available@default')),
+      find.byKey(const ValueKey<String>('module-palette@default')),
       findsOneWidget,
     );
     expect(find.text('Drop a module here'), findsWidgets);
 
-    // Dragging the battery onto it turns the module off.
+    // Dragging the battery row onto the shared palette removes it.
     await _dragModuleTo(
       tester,
       'battery',
-      find.byKey(const ValueKey<String>('module-available@default')),
+      find.byKey(const ValueKey<String>('module-palette@default')),
     );
     expect(bloc.settings.modules, isNot(contains('battery')));
     expect(
       find.byKey(const ValueKey<String>('module-row-battery@default')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('module-palette-chip-battery@default')),
       findsOneWidget,
     );
   });
 
-  testWidgets('a disabled module drags out to a zone', (tester) async {
+  testWidgets('a palette module drags out to a zone', (tester) async {
     file.writeAsStringSync(
       '{"revision": 1, "modules": ["workspaces", "cpu", "battery"]}',
     );
@@ -2920,17 +2908,17 @@ void main() {
     await tester.pump();
     expect(bloc.settings.modules, isNot(contains('gpu')));
 
-    // Drag the disabled GPU row to the empty leading zone.
     await _dragModuleTo(
       tester,
       'gpu',
       find.byKey(const ValueKey<String>('module-lane-leading@default')),
+      sourceKey: 'module-palette-chip-gpu@default',
     );
     expect(bloc.settings.modules, contains('gpu'));
     expect(bloc.settings.zoneFor('gpu'), ModuleZone.leading);
   });
 
-  testWidgets('a disabled row dropped on the page header stays disabled', (
+  testWidgets('a palette module dropped on the page header stays disabled', (
     tester,
   ) async {
     file.writeAsStringSync(
@@ -2943,12 +2931,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(bloc.settings.modules, isNot(contains('gpu')));
 
-    // The reset button sits in the page header, inside the page target that
-    // accepts every drop. It is not a placement segment.
+    // The reset button sits in the page header and is not a placement segment.
     await _dragModuleTo(
       tester,
       'gpu',
       find.byKey(const ValueKey<String>('reset-modules@default')),
+      sourceKey: 'module-palette-chip-gpu@default',
     );
     expect(bloc.settings.modules, isNot(contains('gpu')));
     expect(bloc.settings.zoneFor('gpu'), ModuleZone.trailing);
@@ -2957,7 +2945,7 @@ void main() {
     await bloc.settled;
   });
 
-  testWidgets('a disabled row dropped inside a zone still enables', (
+  testWidgets('a palette module dropped inside a zone enables it', (
     tester,
   ) async {
     file.writeAsStringSync(
@@ -2974,6 +2962,7 @@ void main() {
       tester,
       'gpu',
       find.byKey(const ValueKey<String>('module-lane-leading@default')),
+      sourceKey: 'module-palette-chip-gpu@default',
     );
     expect(bloc.settings.modules, contains('gpu'));
     expect(bloc.settings.zoneFor('gpu'), ModuleZone.leading);

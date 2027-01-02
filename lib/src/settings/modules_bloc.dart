@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart' show Offset;
 
 import 'package:trickster/src/config/settings.dart';
+import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/settings/availability.dart';
 import 'package:trickster/src/settings/bloc.dart';
 import 'package:trickster/src/settings/saver.dart';
@@ -35,10 +37,9 @@ String? pruneOptionsForBar(
   return _pruneOptions(module, bar.includes, unavailable);
 }
 
-/// Keeps the inspector open while any effective bar still renders a gear for
-/// [module]. With every bar editing visible at once, a module hidden as
-/// enabled-unavailable on one bar may still be editable (or disabled, or
-/// available) on another.
+/// Keeps the options inspector open while the module is known and at least one
+/// effective bar exists. Unavailable modules keep their row and gear now that
+/// availability is display metadata instead of moving to an Unavailable list.
 String? pruneOptionsForBars(
   String? module,
   List<BarDefinition> bars,
@@ -48,10 +49,6 @@ String? pruneOptionsForBars(
     return null;
   }
   if (bars.isEmpty) {
-    return null;
-  }
-  final hidden = unavailable.any((entry) => entry.module == module);
-  if (hidden && bars.every((bar) => bar.includes(module))) {
     return null;
   }
   return module;
@@ -65,11 +62,42 @@ String? _pruneOptions(
   if (module == null || !BarSettings.knownModules.contains(module)) {
     return null;
   }
-  final hidden = <String>{for (final entry in unavailable) entry.module};
-  if (includes(module) && hidden.contains(module)) {
+  return module;
+}
+
+/// The bar id the Modules page edits: [selected] when it still names an
+/// effective bar, otherwise the first bar; null when no bars are configured.
+String? resolveSelectedBarId(
+  BarSettings settings,
+  OutputsConfig outputs,
+  String? selected,
+) {
+  final bars = settings.effectiveBars(outputs);
+  if (bars.isEmpty) {
     return null;
   }
-  return module;
+  if (selected != null && bars.any((bar) => bar.id == selected)) {
+    return selected;
+  }
+  return bars.first.id;
+}
+
+/// The bar the Modules page edits, or null when the document defines none.
+BarDefinition? selectedBar(
+  BarSettings settings,
+  OutputsConfig outputs,
+  String? selected,
+) {
+  final id = resolveSelectedBarId(settings, outputs, selected);
+  if (id == null) {
+    return null;
+  }
+  for (final bar in settings.effectiveBars(outputs)) {
+    if (bar.id == id) {
+      return bar;
+    }
+  }
+  return null;
 }
 
 /// The configured modules per zone, in strip order; [exclude] removes the
@@ -154,22 +182,20 @@ class BarLaneEntry extends Equatable {
   ];
 }
 
-/// The lane layout for [bar]: every configured group with at least one
-/// enabled, available member renders as a group card in the zone of its first
-/// enabled available member; other enabled available modules render as rows.
-/// Unavailable modules stay out of the lanes (the page lists them separately).
+/// The lane layout for [bar]: every enabled module renders in its zone, and
+/// every configured group with at least one enabled member renders as a group
+/// card in the zone of its first enabled member. Availability is display
+/// metadata only: it never hides a row, a group member, or a group card.
 /// Entries are ordered by their earliest member's position in
 /// [BarDefinition.modules], matching how the strip orders stations.
 Map<ModuleZone, List<BarLaneEntry>> laneEntriesForBar(
   BarDefinition bar,
   List<ModuleAvailability> unavailable,
 ) {
-  final missing = <String>{for (final entry in unavailable) entry.module};
+  // Availability (unavailable parameter) is intentionally not a visibility
+  // filter here; the page shows it as a badge/note.
   final configured = BarSettings.renderableModules(bar.modules);
-  final enabled = <String>[
-    for (final module in configured)
-      if (!missing.contains(module)) module,
-  ];
+  final enabled = <String>[...configured];
   final enabledSet = enabled.toSet();
   final claimed = <String>{};
   final groupFor = <String, List<String>>{};
@@ -267,6 +293,45 @@ class ModulesToggled extends ModulesEvent {
 
   @override
   List<Object?> get props => [module, enabled, barId];
+}
+
+/// Selects the bar the Modules page edits.
+class ModulesBarSelected extends ModulesEvent {
+  const ModulesBarSelected(this.barId);
+
+  final String barId;
+
+  @override
+  List<Object?> get props => [barId];
+}
+
+/// Creates a new one-member group holding [module], removing it from any
+/// previous group first. Dropping onto the New group target uses this.
+class ModulesGroupCreated extends ModulesEvent {
+  const ModulesGroupCreated({required this.module, required this.barId});
+
+  final String module;
+  final String barId;
+
+  @override
+  List<Object?> get props => [module, barId];
+}
+
+/// Reorders [module] before [before] inside its group (or moves it into the
+/// group containing [before] first). Null [before] appends to the group.
+class ModulesGroupMemberReordered extends ModulesEvent {
+  const ModulesGroupMemberReordered({
+    required this.module,
+    required this.before,
+    required this.barId,
+  });
+
+  final String module;
+  final String? before;
+  final String barId;
+
+  @override
+  List<Object?> get props => [module, before, barId];
 }
 
 class ModulesOptionsToggled extends ModulesEvent {
@@ -459,6 +524,7 @@ class ModulesReset extends ModulesEvent {
 class ModulesState extends Equatable {
   const ModulesState({
     this.unavailable = const <ModuleAvailability>[],
+    this.selectedBarId,
     this.optionsModule,
     this.dragging,
     this.draggingFromBarId,
@@ -473,6 +539,9 @@ class ModulesState extends Equatable {
 
   /// Hardware this machine cannot run, with the reason.
   final List<ModuleAvailability> unavailable;
+
+  /// The effective bar id the Modules page edits; null picks the first bar.
+  final String? selectedBarId;
 
   /// The module whose options inspector is open, if any.
   final String? optionsModule;
@@ -499,6 +568,7 @@ class ModulesState extends Equatable {
 
   ModulesState copyWith({
     List<ModuleAvailability>? unavailable,
+    Object? selectedBarId = _unset,
     Object? optionsModule = _unset,
     Object? dragging = _unset,
     Object? draggingFromBarId = _unset,
@@ -512,6 +582,9 @@ class ModulesState extends Equatable {
   }) {
     return ModulesState(
       unavailable: unavailable ?? this.unavailable,
+      selectedBarId: identical(selectedBarId, _unset)
+          ? this.selectedBarId
+          : selectedBarId as String?,
       optionsModule: identical(optionsModule, _unset)
           ? this.optionsModule
           : optionsModule as String?,
@@ -544,6 +617,7 @@ class ModulesState extends Equatable {
   @override
   List<Object?> get props => [
     ...unavailable.map((entry) => Object.hash(entry.module, entry.reason)),
+    selectedBarId,
     optionsModule,
     dragging,
     draggingFromBarId,
@@ -561,6 +635,7 @@ class ModulesState extends Equatable {
       for (final entry in unavailable)
         {'module': entry.module, 'reason': entry.reason.name},
     ],
+    if (selectedBarId != null) 'selected_bar_id': selectedBarId,
     if (optionsModule != null) 'options_module': optionsModule,
     if (dragging != null) 'dragging': dragging,
     if (draggingFromBarId != null) 'dragging_from_bar': draggingFromBarId,
@@ -605,6 +680,9 @@ class ModulesState extends Equatable {
                   ),
             ]
           : const <ModuleAvailability>[],
+      selectedBarId: json['selected_bar_id'] is String
+          ? json['selected_bar_id'] as String
+          : null,
       optionsModule: json['options_module'] is String
           ? json['options_module'] as String
           : null,
@@ -656,6 +734,9 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
          ),
        ) {
     on<ModulesToggled>(_onToggled);
+    on<ModulesBarSelected>(_onBarSelected);
+    on<ModulesGroupCreated>(_onGroupCreated);
+    on<ModulesGroupMemberReordered>(_onGroupMemberReordered);
     on<ModulesOptionsToggled>(_onOptionsToggled);
     on<ModulesOptionsClosed>(_onOptionsClosed);
     on<ModulesGroupedWith>(_onGroupedWith);
@@ -989,6 +1070,87 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
     );
   }
 
+  void _onBarSelected(ModulesBarSelected event, Emitter<ModulesState> emit) {
+    if (_bar(event.barId) == null) {
+      return;
+    }
+    if (state.selectedBarId == event.barId) {
+      return;
+    }
+    emit(state.copyWith(selectedBarId: event.barId));
+  }
+
+  void _onGroupCreated(ModulesGroupCreated event, Emitter<ModulesState> emit) {
+    if (!BarSettings.knownModules.contains(event.module)) {
+      return;
+    }
+    _applyBar(
+      event.barId,
+      (bar) {
+        final groups = <List<String>>[
+          for (final group in bar.moduleGroups)
+            if (!group.contains(event.module)) List<String>.of(group),
+          <String>[event.module],
+        ];
+        return bar.copyWith(moduleGroups: _normalizeGroups(groups));
+      },
+      emit,
+      pruneOptions: false,
+    );
+  }
+
+  void _onGroupMemberReordered(
+    ModulesGroupMemberReordered event,
+    Emitter<ModulesState> emit,
+  ) {
+    if (!BarSettings.knownModules.contains(event.module) ||
+        event.before == event.module) {
+      return;
+    }
+    _applyBar(
+      event.barId,
+      (bar) {
+        final groups = [
+          for (final group in bar.moduleGroups) List<String>.of(group),
+        ];
+        final sourceIndex = groups.indexWhere(
+          (group) => group.contains(event.module),
+        );
+        if (sourceIndex < 0) {
+          return bar;
+        }
+        final targetGroupContains = event.before == null
+            ? null
+            : groups.indexWhere((group) => group.contains(event.before));
+        if (event.before != null && targetGroupContains == null) {
+          return bar;
+        }
+        groups[sourceIndex].remove(event.module);
+        final targetIndex = event.before == null
+            ? sourceIndex
+            : groups.indexWhere((group) => group.contains(event.before));
+        if (targetIndex < 0) {
+          return bar;
+        }
+        final insertAt = event.before == null
+            ? groups[targetIndex].length
+            : groups[targetIndex].indexOf(event.before!);
+        groups[targetIndex].insert(insertAt, event.module);
+        groups.removeWhere((group) => group.isEmpty);
+        final normalized = _normalizeGroups(groups);
+        // Ignore a no-op reorder before comparing to the original bar.
+        final unchanged = normalized.length == bar.moduleGroups.length &&
+            [
+              for (var i = 0; i < normalized.length; i += 1)
+                listEquals(normalized[i], bar.moduleGroups[i]),
+            ].every((equal) => equal);
+        return unchanged ? bar : bar.copyWith(moduleGroups: normalized);
+      },
+      emit,
+      pruneOptions: false,
+    );
+  }
+
   void _onOptionsToggled(
     ModulesOptionsToggled event,
     Emitter<ModulesState> emit,
@@ -1019,15 +1181,12 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
     _applyBar(
       event.barId,
       (bar) {
-        if (!bar.includes(event.module) || !bar.includes(event.other)) {
-          return bar;
-        }
+        final targetIndex = bar.moduleGroups.indexWhere(
+          (group) => group.contains(event.other),
+        );
         final groups = [
           for (final group in bar.moduleGroups) List<String>.of(group),
         ];
-        final targetIndex = groups.indexWhere(
-          (group) => group.contains(event.other),
-        );
         if (targetIndex >= 0) {
           if (groups[targetIndex].contains(event.module)) {
             return bar;
@@ -1218,12 +1377,8 @@ class ModulesBloc extends Bloc<ModulesEvent, ModulesState> {
     if (!BarSettings.knownModules.contains(event.module)) {
       return;
     }
-    final missing = <String>{
-      for (final entry in state.unavailable) entry.module,
-    };
-    if (missing.contains(event.module)) {
-      return;
-    }
+    // Availability is display metadata; the UI keeps unavailable palette
+    // chips non-draggable but their keyboard/click add path must still work.
     if (event.fromBarId != null && event.fromBarId != event.toBarId) {
       _apply((settings) => _placeAcrossBars(settings, event));
       return;

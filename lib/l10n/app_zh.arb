@@ -525,10 +525,6 @@
       }
     }
   },
-  "settingsModulesUnavailable": "不可用",
-  "@settingsModulesUnavailable": {
-    "description": "Heading for modules this machine cannot run."
-  },
   "settingsUnavailableNoBattery": "未检测到电池",
   "@settingsUnavailableNoBattery": {
     "description": "Reason shown when no battery is detected."
@@ -646,17 +642,9 @@
   "@settingsModulesEmptyZone": {
     "description": "Hint shown inside an empty placement segment."
   },
-  "settingsModulesDisabled": "已禁用",
-  "@settingsModulesDisabled": {
-    "description": "Heading for modules that are turned off."
-  },
   "settingsResetHint": "恢复默认值",
   "@settingsResetHint": {
     "description": "Hint for a control that reverts one option to its default."
-  },
-  "settingsModulePlacement": "位置",
-  "@settingsModulePlacement": {
-    "description": "Caption above the per-module placement chips."
   },
   "settingsPlacementLeading": "起始",
   "@settingsPlacementLeading": {
@@ -677,10 +665,6 @@
   "settingsModuleDragHint": "拖动以重新排序，或按住 Control 加方向键。加上 Shift 可在区域间移动。",
   "@settingsModuleDragHint": {
     "description": "Keyboard hint for an enabled module's drag handle."
-  },
-  "settingsModuleDragZoneHint": "拖动以移动，或按住 Control 和 Shift 加方向键选择区域。",
-  "@settingsModuleDragZoneHint": {
-    "description": "Keyboard hint for a disabled module's drag handle."
   },
   "settingsToggleHint": "切换此设置",
   "@settingsToggleHint": {
@@ -1398,10 +1382,6 @@
       }
     }
   },
-  "settingsModulesGroups": "模块分组",
-  "@settingsModulesGroups": {
-    "description": "Heading above the configured module groups."
-  },
   "settingsModuleGroupNew": "新建分组",
   "@settingsModuleGroupNew": {
     "description": "Title of the always-visible drop target that starts a new module group."
@@ -1438,10 +1418,6 @@
       }
     }
   },
-  "settingsModulesAvailable": "可用模块",
-  "@settingsModulesAvailable": {
-    "description": "Heading for modules not enabled on one bar, available to drag in."
-  },
   "settingsModulesBarSummary": "{side} · {thickness} px · {outputs}",
   "@settingsModulesBarSummary": {
     "description": "Read-only summary under a bar name on the Modules page.",
@@ -1469,10 +1445,6 @@
         "example": "secondary"
       }
     }
-  },
-  "settingsModuleActions": "模块操作",
-  "@settingsModuleActions": {
-    "description": "Accessible label for a row's overflow actions button."
   },
   "settingsModuleActionsLabel": "{module} 操作",
   "@settingsModuleActionsLabel": {
@@ -1521,6 +1493,160 @@
       "zone": {
         "type": "String",
         "example": "起始"
+      }
+    }
+  },
+  "settingsModulesTabModules": "模块",
+  "@settingsModulesTabModules": {
+    "description": "Tab label for the Modules drag workspace."
+  },
+  "settingsModulesTabGroups": "分组",
+  "@settingsModulesTabGroups": {
+    "description": "Tab label for the Groups workspace."
+  },
+  "settingsModulesPalette": "模块面板",
+  "@settingsModulesPalette": {
+    "description": "Heading above the shared module palette."
+  },
+  "settingsModulesPaletteHint": "将模块拖入区域",
+  "@settingsModulesPaletteHint": {
+    "description": "Hint for the shared module palette."
+  },
+  "settingsModulesPaletteRemoveHint": "拖放到此处以从{bar}移除",
+  "@settingsModulesPaletteRemoveHint": {
+    "description": "Hint on the palette when dragging an enabled module to remove it from a bar.",
+    "placeholders": {
+      "bar": {
+        "type": "String",
+        "example": "secondary"
+      }
+    }
+  },
+  "settingsModuleRemoveFromBar": "从{bar}移除{module}",
+  "@settingsModuleRemoveFromBar": {
+    "description": "Accessible label for a row's remove control.",
+    "placeholders": {
+      "module": {
+        "type": "String",
+        "example": "Clock"
+      },
+      "bar": {
+        "type": "String",
+        "example": "secondary"
+      }
+    }
+  },
+  "settingsModuleRemove": "从状态栏移除",
+  "@settingsModuleRemove": {
+    "description": "Overflow action that removes a module from the selected bar."
+  },
+  "settingsModuleUnavailableBadge": "不可用：{reason}",
+  "@settingsModuleUnavailableBadge": {
+    "description": "Accessible availability badge on a module or group member.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "No battery detected"
+      }
+    }
+  },
+  "settingsModuleDisabledBadge": "在此状态栏上已关闭",
+  "@settingsModuleDisabledBadge": {
+    "description": "Badge on a configured group member that is disabled on the bar."
+  },
+  "settingsModulePaletteOnBar": "已在此状态栏",
+  "@settingsModulePaletteOnBar": {
+    "description": "Accessible state of a palette chip already enabled on the selected bar."
+  },
+  "settingsModuleAddToBar": "将{module}添加到{bar}",
+  "@settingsModuleAddToBar": {
+    "description": "Accessible label for adding a palette module to the selected bar.",
+    "placeholders": {
+      "module": {
+        "type": "String",
+        "example": "Clock"
+      },
+      "bar": {
+        "type": "String",
+        "example": "secondary"
+      }
+    }
+  },
+  "settingsModulePaletteUnavailable": "{module}：{reason}",
+  "@settingsModulePaletteUnavailable": {
+    "description": "Accessible label for an unavailable palette chip.",
+    "placeholders": {
+      "module": {
+        "type": "String",
+        "example": "Battery"
+      },
+      "reason": {
+        "type": "String",
+        "example": "No battery detected"
+      }
+    }
+  },
+  "settingsModuleGroupPalette": "未分组",
+  "@settingsModuleGroupPalette": {
+    "description": "Heading for the enabled modules not in a group on the Groups tab."
+  },
+  "settingsModuleGroupPaletteHint": "将成员拖到此处以移出分组",
+  "@settingsModuleGroupPaletteHint": {
+    "description": "Hint on the ungrouped module drop area."
+  },
+  "settingsModuleGroupPaletteEmpty": "所有已启用模块都已分组",
+  "@settingsModuleGroupPaletteEmpty": {
+    "description": "Shown when the ungrouped module palette is empty."
+  },
+  "settingsModuleGroupNewWith": "用 {module} 新建分组",
+  "@settingsModuleGroupNewWith": {
+    "description": "Group action starting a new group with one module.",
+    "placeholders": {
+      "module": {
+        "type": "String",
+        "example": "Clock"
+      }
+    }
+  },
+  "settingsModuleGroupAddChip": "将{module}添加到{group}",
+  "@settingsModuleGroupAddChip": {
+    "description": "Group action adding a module to an existing group.",
+    "placeholders": {
+      "module": {
+        "type": "String",
+        "example": "Clock"
+      },
+      "group": {
+        "type": "String",
+        "example": "CPU, RAM"
+      }
+    }
+  },
+  "settingsModuleGroupMoveEarlier": "在分组内前移",
+  "@settingsModuleGroupMoveEarlier": {
+    "description": "Group action moving a member earlier inside its group."
+  },
+  "settingsModuleGroupMoveLater": "在分组内后移",
+  "@settingsModuleGroupMoveLater": {
+    "description": "Group action moving a member later inside its group."
+  },
+  "settingsModuleGroupMoveTo": "移至{group}",
+  "@settingsModuleGroupMoveTo": {
+    "description": "Group action moving a member to another group.",
+    "placeholders": {
+      "group": {
+        "type": "String",
+        "example": "CPU, RAM"
+      }
+    }
+  },
+  "settingsModuleGroupActionsLabel": "{member} 分组操作",
+  "@settingsModuleGroupActionsLabel": {
+    "description": "Accessible label for a group member's overflow actions.",
+    "placeholders": {
+      "member": {
+        "type": "String",
+        "example": "Clock"
       }
     }
   }
