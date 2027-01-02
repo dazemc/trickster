@@ -463,20 +463,23 @@ overlay surfaces (core 3786431: `monitor_removed_cb` destroying a strip FlView
 segfaulted `io.flutter.rast` on screen off); monitor add reattaches them by
 connector and rearms the strip's per-map frame request and watchdog, and the
 retained arrays free at process exit. The OSD adds one
-retained click-through kind per output edge; its live memory delta has not been
-measured separately from the five menu kinds below.
+retained click-through kind per output edge, and the weather forecast adds a
+sixth retained menu kind; neither live memory delta has been measured
+separately from the five menu kinds measured below.
 
 Live proof (2026-12-14, pinned master, installed build, one monitor/top edge):
 ten open/close cycles — empty-bar menu, calendar, volume slider, tray menu, and
 apps menu twice each — all left bar pid 3786431 alive, `coredumpctl` trickster
 count unchanged at 10, and no overlay surface open. Retained cost measured:
 417,220 kB RSS / 176,229 kB PSS before any menu, ~445–453 MB RSS / ~209–217 MB
-PSS after all five kinds had opened once (median 449,762 / 213,790), i.e.
+PSS after all five kinds then present had opened once (median 449,762 /
+213,790), i.e.
 **+32 MB RSS / +37 MB PSS aggregate — about 6 MB per kind**, not the earlier
 ~33 MB-per-kind/165 MB worst-case arithmetic. Hidden surfaces release their
 buffers on unmap and keep only view overhead; per-kind attribution is
 noise-limited (tray the largest at +9–11 MB). One output edge only; post-reboot
-autostart remains unverified.
+autostart remains unverified. The weather forecast kind landed after this
+measurement; re-measure before treating the six-kind figure as a budget.
 
 **Shutdown.** Dispose every watcher, control server, overlay bloc, timer,
 subscription, D-Bus client, IPC socket, and native surface in the scope that
@@ -691,9 +694,9 @@ same scenario and keep the numbers with their provenance.
 | Pinned-master install payload `libapp.so` 8,438,824 B | Current | `/usr/lib/trickster/lib/libapp.so` sha256 `40047e68…`; install root 35,342,982 B including `tricksterctl` |
 | Lucide fonts tree-shaken | Current | 13,244 B after `forceCompileTimeTreeShaking`; six unused weights were 3,160,400 B |
 | Seat-active CPU 1.283%, idle 0.050% | Current | One 60 s sample, pid 1322545, 14 modules, PSS 238 MB, 0 swap; scenario, not a budget |
-| Overlays hide and reuse a retained view per (output, edge, kind) | Current | `trickster_overlay_reusable`; live pid 3786431 across two cycles each of bar menu, calendar, volume, tray, and apps, no new cores; volume OSD shares the click-through array with its own `"osd"` kind |
+| Overlays hide and reuse a retained view per (output, edge, kind) | Current | `trickster_overlay_reusable`; live pid 3786431 across two cycles each of bar menu, calendar, volume, tray, and apps, no new cores; volume OSD shares the click-through array with its own `"osd"` kind; weather forecast is a sixth `MenuSurfaceKind` added after that live run |
 | Sink volume shared watcher core | Current | Production `PipeWireVolume` handles reference-count one native start/stop; latest reading replayed; explicit channel isolated for tests |
-| Retained-overlay memory cost | Current | +32 MB RSS / +37 MB PSS for five menu kinds on one 4K/scale-2 output (~6 MB per kind); one snapshot, not a budget |
+| Retained-overlay memory cost | Current | +32 MB RSS / +37 MB PSS for five menu kinds on one 4K/scale-2 output (~6 MB per kind); one snapshot, not a budget; weather forecast sixth kind unmeasured |
 | Settings application is single-instance | Current | `org.trickster.settings` registration; a second launch exits after presenting the live window |
 | `!strip` with runner-only strip | Current | Arch PKGBUILDs |
 | Memory budget | Unknown | One snapshot only; do not publish |
