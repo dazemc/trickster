@@ -249,7 +249,15 @@ The document carries:
   `knownModules` with the default trailing zone: an omitted `modules` list
   includes it, while an explicit existing list keeps its contents. Changing
   location recycles `WeatherBloc`; units select which stored scale the pill
-  paints without refetching.
+  and forecast panel paint without refetching. Clicking the weather pill opens
+  the in-bar forecast overlay (retained `weatherForecast` menu surface, flush
+  against the triggering strip, dismissed by outside tap or Escape) showing
+  the current place, condition, and temperature plus the wttr.in three-day
+  forecast (localized weekday/date, condition icon, high/low in the configured
+  units, condition, chance of rain, sunrise/sunset when present). The open
+  panel reads live `WeatherBloc`/`SettingsBloc` state so the 15-minute refresh
+  and unit changes update it in place; its `Open wttr.in` action still opens
+  the forecast page through `xdg-open`.
 - `locale`: `en` or `zh`; null follows the system.
 
 **Multi-bar editing.** The settings Displays page lists every effective bar as
