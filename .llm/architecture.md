@@ -81,8 +81,9 @@ engine's `first-frame` signal fires once per FlView, native sends
 replies `framePresented`, and native clears the watchdog only when the
 generation matches and both window and FlView allocations exceed 1 px.
 
-**Overlays.** Tray menus, tray tooltips, the clock calendar, the volume
-slider, and the automatic volume OSD each get an independent
+**Overlays.** Tray menus, tray tooltips, the clock calendar, the weather
+forecast panel, the volume slider, and the automatic volume OSD each get an
+independent
 `fl_view_new_for_engine(engine)` view on its own fullscreen layer-shell
 surface. A surface is anchored to the edge opposite the strip so the strip band
 remains clickable. It stays hidden until its Dart session is ready, so no
@@ -102,12 +103,13 @@ never migrates between overlay blocs, and precedence depends on that; the OSD
 uses its own `"osd"` kind in the click-through array so it never shares a view
 id with a tooltip. Monitor removal hides and detaches only that output's
 overlays and monitor add reattaches them by connector; FlViews are never
-destroyed while the bar runs. The cost is up to five retained menu views plus
+destroyed while the bar runs. The cost is up to six retained menu views plus
 one tooltip and one volume OSD per output, tracked as a memory risk in
 `performance.md`.
 
 **Overlay coordination.** One app-owned `OverlayCoordinator` arbitrates the
-modal menu blocs, calendar, and volume slider, plus the tooltip. Those are
+modal menu blocs, calendar, weather forecast, and volume slider, plus the
+tooltip. Those are
 modal except for the tooltip: at most one modal owns the slot, and an open
 modal excludes tooltips. A modal request closes the active tooltip first, then
 the previous modal; a tooltip request behind a modal is refused. Same-kind
@@ -173,8 +175,8 @@ socket can observe are forbidden. Only per-frame widget-local details
 nothing for a disabled one; `bars: []` creates no module blocs. GPU and VRAM
 are the exception: they share one `GpuBloc`, with the sampler reading only the
 fields any bar enables. Shared services — settings document, wallpaper accent,
-tray menus, tooltips, calendar, volume slider, automatic volume OSD — are
-blocs too. The settings application carries its own blocs under the same rule.
+tray menus, tooltips, calendar, weather forecast, volume slider, automatic
+volume OSD — are blocs too. The settings application carries its own blocs under the same rule.
 
 `BarSettings.moduleStations` resolves `module_groups` against `modules`:
 enabled members keep stored order, a group takes the first enabled member's
@@ -490,7 +492,8 @@ kills the worker.
   blur effect and regions, idle registry/seats/notifier, PipeWire capture
   stream, and the single native sink-volume watcher.
 - Dart bar app: config watcher, control server, overlay coordinator and blocs
-  (tray menu, calendar, volume slider, volume OSD, tooltip), wallpaper accent
+  (tray menu, calendar, weather forecast, volume slider, volume OSD, tooltip),
+  wallpaper accent
   bloc, the process-wide reference-counted sink-volume core, settings and
   outputs transports.
 - MPRIS worker isolate: `MediaPlayerService`, its DBusClient, snapshots, and
