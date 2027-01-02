@@ -183,20 +183,28 @@ The document carries:
   members renders as ordinary modules. A group takes the zone of its first
   enabled member and the strip slot of its earliest enabled member in
   `modules`; visible members share one card with a crossed-crescent divider
-  between adjacent visible members only. The settings Modules page shows every
-  effective bar as a card with Leading/Center/Trailing lanes, an Unavailable
-  section, and an Available modules pool. Dragging a module row onto another
-  row creates a two-member group preserving strip order; dropping onto a group
-  card joins that group; group member chips drag out to a lane to leave the
-  group or onto another group card to move between groups; remove-member and
-  ungroup controls stay. A one-member group renders as a one-member group card
-  in settings so it can grow. Dragging from the Available modules pool into a
-  lane enables the module on that bar at the drop position (a module may be
-  enabled on several bars independently), and dropping an enabled row on the
-  pool disables it on that bar; unavailable pool rows show their reason and
-  are not draggable. Lanes accept drops at pointer position to reorder and move
-  across zones and bars; hovering a group target suppresses the lane preview.
-  Changes save through the shared settings saver and live-reload in the bar.
+  between adjacent visible members only. The settings Modules page edits one
+  bar at a time through a top-level two-tab bar (`Modules` | `Groups`) and a
+  bar selector chip per effective bar (remembered in `ModulesBloc`, default
+  first bar). `Modules` has one shared palette listing every known module as
+  a chip (dimmed/marked when enabled on the selected bar; unavailable chips
+  carry a warning badge and are non-draggable) above Leading/Center/Trailing
+  lanes. Dragging from the palette into a lane enables the module on the
+  selected bar at the drop position (a module may be enabled on several bars
+  independently); dragging a row or group member chip back to the palette or
+  using the row's remove control disables it on that bar; rows reorder and
+  move across zones, drop onto another row or group card to group, and group
+  member chips drag out to a lane or to another group card. `Groups` lists
+  every configured group of the selected bar unconditionally (even when every
+  member is disabled or unavailable, with availability/disabled badges) plus
+  the enabled ungrouped modules as the `Not in a group` palette; drag or use
+  the member/palette overflow actions to add, move, remove, reorder, create
+  (`New group` target/button), and dissolve groups. Availability is display
+  metadata only: it never filters rows, group members, or configured groups,
+  and unavailable palette chips remain keyboard/click addable. Every action is
+  keyboard reachable (focusable overflow menus and drag-handle shortcuts) and
+  hovering a group target suppresses the lane preview. Changes save through
+  the shared settings saver and live-reload in the bar.
 - `apps.pins`: the ordered pinned-launcher list, each entry
   `{desktop_id, name, icon, wm_class}`. The cached name and icon keep a pin
   readable when its desktop file disappears, and the settings pin editor
@@ -240,22 +248,38 @@ per bar while discrete choices save immediately. A document without `bars`
 starts from `BarSettings.effectiveBars(outputs)`, and the first edit writes
 canonical `bars` (`barsDefined`) through the revision-checked settings save
 path; `outputs.conf` is left untouched. Per-bar widget keys carry the
-`@barId` suffix. The Modules page shows every effective bar at once as a
-vertically stacked card (an empty note when `bars` is empty), each titled with
-its bar name and a read-only side/thickness/outputs summary, and edits only
-that bar's `modules`, `module_placement`, and `module_groups` (plus a per-bar
-reset). Every card has Leading/Center/Trailing drop lanes, an Unavailable
-section for enabled hardware this machine cannot run, and an Available modules
-pool; drag or drop moves modules within and across lanes and bars, and
-dragging pool rows enables them. Each non-grouped row's focusable overflow
-menu exposes Move up/down, Move/Add to zone, and Group with actions (drag
-handles also accept Ctrl/Alt+Arrow), group cards expose focusable remove-member
-and ungroup controls, and drag is never the only route. Module option gears
-keep opening the global focus-trapped inspector (scrim, Escape, focus restored
-to the originating gear) on enabled available and disabled rows; module option
-panels remain global on the document. The `default` bar's module edits keep
-mirroring the top-level module keys for compatibility; edits to other bars do
-not. Availability probing uses the union of every bar's configured modules.
+`@barId` suffix. The Modules page edits one effective bar at a time (an empty
+note when `bars` is empty), with a top-level two-tab bar (`Modules` |
+`Groups`) and a bar selector chip per effective bar; the selection is
+remembered in `ModulesBloc` and defaults to the first bar. Below the selector
+sit the selected bar's summary and reset control. `Modules` has one shared
+module palette listing every known module as a chip (dimmed/marked when
+already enabled on the selected bar; unavailable chips show a warning badge
+and are non-draggable) above Leading/Center/Trailing lanes. Dragging a palette
+chip into a lane enables it on the selected bar at the drop position, while
+dragging a row/group member chip back onto the palette or clicking the row's
+remove control disables it there; dragging a row reorders it or moves it
+across lanes. Dropping a row on another row or a group card groups them;
+group member chips drag out to a lane to leave the group, and every group card
+keeps remove-member and ungroup controls. `Groups` lists every configured
+group of the selected bar unconditionally — even when every member is
+disabled or unavailable, shown with availability/disabled badges — plus the
+enabled ungrouped modules in a `Not in a group` palette. Drag member chips
+between group cards, out to the palette to ungroup, onto another member to
+reorder, or drag the palette onto a group/`New group`; the New group button
+creates a group from the first ungrouped enabled module, and every member or
+palette chip has a focusable overflow menu for keyboard-only add, move,
+reorder, remove, and ungroup paths. Rows expose a focusable overflow menu
+(Move up/down, Move/Add to zone, Group with, Remove from bar) and drag handles
+accept Ctrl/Alt+Arrow plus Ctrl+Shift+Arrow zone moves; unavailable modules
+keep their row, availability note, gear, remove control, and actions while
+being non-draggable. Module option gears still open the global focus-trapped
+inspector (scrim, Escape, focus restored to the originating gear); module
+option panels remain global on the document. Availability is display metadata
+only: it never hides a row, group member, or configured group. The `default`
+bar's module edits mirror the top-level keys for compatibility; edits to other
+bars do not. Availability probing uses the union of every bar's configured
+modules.
 
 Every write is revision-checked against a fresh read of the live document.
 A mismatch is a `SettingsRevisionConflict`; the store adopts the other
@@ -331,12 +355,15 @@ preferred over the process environment. A `disk.path` or `network.interface`
 edit schedules one re-probe 250 ms after the preview, and a completed save
 re-probes if the last answer still belongs to older inputs. A loader failure
 keeps the last good answer, a stale loader answer is dropped, and a fresh
-answer prunes an inspector only when no effective bar still offers a gear for
-it. Every bar card shows unavailable hardware in its Unavailable section when
-enabled and in its Available modules pool with the reason when disabled;
-unavailable pool rows are not draggable. A drop from the pool into a lane
-enables and places the module at the pointer position, while dropping on a
-group card is rejected; releases outside any lane leave it disabled.
+answer never prunes an inspector because of availability: availability is
+display metadata only. An enabled unavailable module keeps its lane row, note,
+gear, remove control, and overflow actions; a palette chip shows a warning
+badge/reason and is not draggable (its keyboard/click add path still works);
+group members and the Groups tab show availability badges instead of hiding
+members, and configured groups stay visible unconditionally. A drop from the
+palette into a lane enables and places the module at the pointer position,
+while dropping on a group card is rejected; releases outside a lane leave the
+module disabled.
 
 **Gaps.**
 
