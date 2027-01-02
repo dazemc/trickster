@@ -259,8 +259,9 @@ The document carries:
   includes it, while an explicit existing list keeps its contents. Changing
   location recycles `WeatherBloc`; units select which stored scale the pill
   and forecast panel paint without refetching. Clicking the weather pill opens
-  the in-bar forecast overlay (retained `weatherForecast` menu surface, flush
-  against the triggering strip, dismissed by outside tap or Escape) showing
+  the in-bar forecast overlay (retained `weatherForecast` menu surface,
+  offset from the triggering strip by the strip's thickness, dismissed by
+  outside tap or Escape) showing
   the current place, condition, and temperature plus the wttr.in three-day
   forecast (localized weekday/date, condition icon, high/low in the configured
   units, condition, chance of rain, sunrise/sunset when present). The open
