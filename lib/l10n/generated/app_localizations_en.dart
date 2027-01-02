@@ -1066,4 +1066,70 @@ class AppLocalizationsEn extends AppLocalizations {
   String settingsModuleGroupActionsLabel(String member) {
     return '$member group actions';
   }
+
+  @override
+  String temperatureFahrenheit(String value) {
+    return '$value°F';
+  }
+
+  @override
+  String get moduleWeather => 'Weather';
+
+  @override
+  String weatherPill(String temperature) {
+    return 'Weather, $temperature';
+  }
+
+  @override
+  String get weatherHint => 'Opens wttr.in';
+
+  @override
+  String weatherDegrees(String value) {
+    return '$value°';
+  }
+
+  @override
+  String weatherFeelsLike(String temperature) {
+    return 'feels like $temperature';
+  }
+
+  @override
+  String weatherHumidity(int value) {
+    return 'humidity $value%';
+  }
+
+  @override
+  String weatherKmph(String value) {
+    return '$value km/h';
+  }
+
+  @override
+  String weatherMph(String value) {
+    return '$value mph';
+  }
+
+  @override
+  String weatherWind(String speed) {
+    return 'wind $speed';
+  }
+
+  @override
+  String weatherWindDirection(String speed, String direction) {
+    return 'wind $speed $direction';
+  }
+
+  @override
+  String get settingsWeatherLocation => 'Location';
+
+  @override
+  String get settingsWeatherLocationHint => 'Auto (by IP)';
+
+  @override
+  String get settingsWeatherUnits => 'Units';
+
+  @override
+  String get settingsWeatherUnitsCelsius => '°C';
+
+  @override
+  String get settingsWeatherUnitsFahrenheit => '°F';
 }

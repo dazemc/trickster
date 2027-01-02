@@ -49,7 +49,8 @@ bool moduleHasOptions(String module) {
     'vram' ||
     'battery' ||
     'media' ||
-    'opencode' => true,
+    'opencode' ||
+    'weather' => true,
     _ => false,
   };
 }
@@ -1614,6 +1615,70 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
           ),
         ],
       ),
+      'weather' => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _OptionTextField(
+            fieldKey: const ValueKey<String>('weather-location'),
+            label: l10n.settingsWeatherLocation,
+            hint: l10n.settingsWeatherLocationHint,
+            value: settings.weather.location ?? '',
+            onChanged: (value) {
+              final place = value.trim();
+              _apply(
+                controller,
+                (settings) => settings.copyWith(
+                  weather: settings.weather.copyWith(
+                    location: place.isEmpty ? null : place,
+                  ),
+                ),
+                key: 'weather-location',
+              );
+            },
+            resetKey: const ValueKey<String>('reset-weather-location'),
+            resetLabel: l10n.settingsResetOption(l10n.settingsWeatherLocation),
+            resetValue: '',
+            onReset: () => _apply(
+              controller,
+              (settings) => settings.copyWith(
+                weather: settings.weather.copyWith(location: null),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          _ChoiceHeader(
+            label: l10n.settingsWeatherUnits,
+            resetKey: const ValueKey<String>('reset-weather-units'),
+            resetLabel: l10n.settingsResetOption(l10n.settingsWeatherUnits),
+            resetEnabled: settings.weather.units != WeatherUnits.celsius,
+            onReset: () => _apply(
+              controller,
+              (settings) => settings.copyWith(
+                weather: settings.weather.copyWith(units: WeatherUnits.celsius),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final units in WeatherUnits.values)
+                SettingsChoiceChip(
+                  key: ValueKey<String>('weather-units-${units.wire}'),
+                  label: _weatherUnitsLabel(l10n, units),
+                  selected: settings.weather.units == units,
+                  onPressed: () => _apply(
+                    controller,
+                    (settings) => settings.copyWith(
+                      weather: settings.weather.copyWith(units: units),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
       _ => const SizedBox.shrink(),
     };
   }
@@ -2221,6 +2286,13 @@ String _opencodeMeterLabel(AppLocalizations l10n, OpencodeMeter meter) {
     OpencodeMeter.rolling => l10n.opencodeWindowRolling,
     OpencodeMeter.weekly => l10n.opencodeWindowWeekly,
     OpencodeMeter.monthly => l10n.opencodeWindowMonthly,
+  };
+}
+
+String _weatherUnitsLabel(AppLocalizations l10n, WeatherUnits units) {
+  return switch (units) {
+    WeatherUnits.celsius => l10n.settingsWeatherUnitsCelsius,
+    WeatherUnits.fahrenheit => l10n.settingsWeatherUnitsFahrenheit,
   };
 }
 

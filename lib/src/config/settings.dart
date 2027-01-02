@@ -1182,6 +1182,79 @@ class OpencodeOptions extends Equatable {
   }
 }
 
+/// Temperature and wind scale for the weather pill.
+enum WeatherUnits {
+  celsius('celsius'),
+  fahrenheit('fahrenheit');
+
+  const WeatherUnits(this.wire);
+
+  final String wire;
+
+  static WeatherUnits parse(Object? value) {
+    if (value == null) {
+      return WeatherUnits.celsius;
+    }
+    for (final units in WeatherUnits.values) {
+      if (units.wire == value) {
+        return units;
+      }
+    }
+    throw FormatException(
+      'settings.weather.units must be one of '
+      '${WeatherUnits.values.map((units) => units.wire).join(', ')}',
+    );
+  }
+}
+
+/// Typed options for the weather pill. [location] is an optional city/place
+/// override; null or empty uses wttr.in's automatic IP-based location.
+class WeatherOptions extends Equatable {
+  const WeatherOptions({this.location, this.units = WeatherUnits.celsius});
+
+  final String? location;
+  final WeatherUnits units;
+
+  @override
+  List<Object?> get props => [location, units];
+
+  /// Absent defaults are omitted so a default weather block adds no noise.
+  Map<String, Object?> toJson() => {
+    if (location != null && location!.isNotEmpty) 'location': location,
+    if (units != WeatherUnits.celsius) 'units': units.wire,
+  };
+
+  WeatherOptions copyWith({Object? location = _unset, WeatherUnits? units}) {
+    final nextLocation = identical(location, _unset)
+        ? this.location
+        : (location is String ? location.trim() : null);
+    return WeatherOptions(
+      location: nextLocation == null || nextLocation.isEmpty
+          ? null
+          : nextLocation,
+      units: units ?? this.units,
+    );
+  }
+
+  static WeatherOptions fromJson(Object? json) {
+    if (json == null) {
+      return const WeatherOptions();
+    }
+    if (json is! Map<String, dynamic>) {
+      throw const FormatException('settings.weather must be an object');
+    }
+    final rawLocation = json['location'];
+    if (rawLocation != null && rawLocation is! String) {
+      throw const FormatException('settings.weather.location must be a string');
+    }
+    final trimmed = rawLocation is String ? rawLocation.trim() : '';
+    return WeatherOptions(
+      location: trimmed.isEmpty ? null : trimmed,
+      units: WeatherUnits.parse(json['units']),
+    );
+  }
+}
+
 /// Typed options for the battery pill.
 class BatteryOptions extends Equatable {
   const BatteryOptions({this.warn = 20, this.critical = 10});
@@ -1869,6 +1942,7 @@ class BarSettings extends Equatable {
     'network',
     'clock',
     'opencode',
+    'weather',
   ];
 
   static final Set<String> _knownModuleSet = knownModules.toSet();
@@ -1899,6 +1973,7 @@ class BarSettings extends Equatable {
     this.vram = const VramOptions(),
     this.media = const MediaOptions(),
     this.opencode = const OpencodeOptions(),
+    this.weather = const WeatherOptions(),
   });
 
   /// Supported UI language tag (`en`, `zh`); null follows the system.
@@ -1961,6 +2036,7 @@ class BarSettings extends Equatable {
   final VramOptions vram;
   final MediaOptions media;
   final OpencodeOptions opencode;
+  final WeatherOptions weather;
 
   // Spread: Equatable compares props element-wise, so spreading gives deep
   // equality over the module list.
@@ -1995,6 +2071,7 @@ class BarSettings extends Equatable {
     vram,
     media,
     opencode,
+    weather,
   ];
 
   bool includes(String module) => modules.contains(module);
@@ -2094,6 +2171,7 @@ class BarSettings extends Equatable {
     'vram': vram.toJson(),
     'media': media.toJson(),
     'opencode': opencode.toJson(),
+    'weather': weather.toJson(),
     'appearance': appearance.toJson(),
     'workspaces': workspaces.toJson(),
     'apps': apps.toJson(),
@@ -2131,6 +2209,7 @@ class BarSettings extends Equatable {
       vram: vram,
       media: media,
       opencode: opencode,
+      weather: weather,
     );
   }
 
@@ -2163,6 +2242,7 @@ class BarSettings extends Equatable {
       vram: vram,
       media: media,
       opencode: opencode,
+      weather: weather,
     );
   }
 
@@ -2195,6 +2275,7 @@ class BarSettings extends Equatable {
       vram: vram,
       media: media,
       opencode: opencode,
+      weather: weather,
     );
   }
 
@@ -2217,6 +2298,7 @@ class BarSettings extends Equatable {
     VramOptions? vram,
     MediaOptions? media,
     OpencodeOptions? opencode,
+    WeatherOptions? weather,
     String? locale,
     AccentSource? accentSource,
     String? accentWallpaperPick,
@@ -2252,6 +2334,7 @@ class BarSettings extends Equatable {
       vram: vram ?? this.vram,
       media: media ?? this.media,
       opencode: opencode ?? this.opencode,
+      weather: weather ?? this.weather,
     );
   }
 
@@ -2315,6 +2398,7 @@ class BarSettings extends Equatable {
       vram: VramOptions.fromJson(decoded['vram']),
       media: MediaOptions.fromJson(decoded['media']),
       opencode: OpencodeOptions.fromJson(decoded['opencode']),
+      weather: WeatherOptions.fromJson(decoded['weather']),
     );
   }
 

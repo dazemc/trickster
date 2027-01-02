@@ -15,6 +15,7 @@ import 'package:trickster/src/services/network_metadata.dart';
 import 'package:trickster/src/services/opencode.dart';
 import 'package:trickster/src/services/ram.dart';
 import 'package:trickster/src/services/temperature.dart';
+import 'package:trickster/src/services/weather.dart';
 import 'package:trickster/src/services/workspaces.dart';
 import 'package:trickster/src/state/apps_bloc.dart';
 import 'package:trickster/src/state/battery_bloc.dart';
@@ -34,6 +35,7 @@ import 'package:trickster/src/state/sink_volume_bloc.dart';
 import 'package:trickster/src/state/temperature_bloc.dart';
 import 'package:trickster/src/state/tray_bloc.dart';
 import 'package:trickster/src/state/visualizer_bloc.dart';
+import 'package:trickster/src/state/weather_bloc.dart';
 import 'package:trickster/src/state/windows_bloc.dart';
 import 'package:trickster/src/state/workspaces_bloc.dart';
 
@@ -85,6 +87,7 @@ class ModuleScope extends StatelessWidget {
     this.gpuSamplerBuilder,
     this.batterySamplerBuilder,
     this.opencodeSamplerBuilder,
+    this.weatherSamplerBuilder,
     this.mediaServiceBuilder,
     this.trayBuilder,
     this.batteryBuilder,
@@ -96,6 +99,7 @@ class ModuleScope extends StatelessWidget {
     this.visualizerBuilder,
     this.volumeBuilder,
     this.opencodeBuilder,
+    this.weatherBuilder,
     super.key,
   });
 
@@ -126,6 +130,7 @@ class ModuleScope extends StatelessWidget {
   final GpuSampler Function()? gpuSamplerBuilder;
   final BatterySampler Function()? batterySamplerBuilder;
   final OpencodeSampler Function()? opencodeSamplerBuilder;
+  final WeatherService Function()? weatherSamplerBuilder;
   final MediaPlayerClient Function()? mediaServiceBuilder;
 
   final TrayBloc Function()? trayBuilder;
@@ -141,6 +146,7 @@ class ModuleScope extends StatelessWidget {
   final VisualizerBloc Function()? visualizerBuilder;
   final SinkVolumeBloc Function()? volumeBuilder;
   final OpencodeBloc Function()? opencodeBuilder;
+  final WeatherBloc Function()? weatherBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -158,7 +164,8 @@ class ModuleScope extends StatelessWidget {
         includes('vram') ||
         includes('battery') ||
         includes('media') ||
-        includes('opencode');
+        includes('opencode') ||
+        includes('weather');
     // The rail and the apps module read the same compositor event stream: one
     // owner creates and disposes the monitor, both blocs receive it.
     final sharesWorkspaceMonitor = includes('workspaces') || includes('apps');
@@ -325,6 +332,21 @@ class ModuleScope extends StatelessWidget {
                 ),
               )),
         ),
+      if (includes('weather'))
+        BlocProvider<WeatherBloc>(
+          // Recycle on city change, matching the disk path/network interface
+          // providers; units are presentation and do not refetch.
+          key: ValueKey<String>('weather-${settings.weather.location ?? ''}'),
+          create: (context) =>
+              weatherBuilder?.call() ??
+              (WeatherBloc(
+                service:
+                    weatherSamplerBuilder?.call() ??
+                    WeatherService(location: settings.weather.location),
+              )..add(
+                WeatherStarted(paused: context.read<SeatIdleBloc>().state.idle),
+              )),
+        ),
     ];
     Widget tree = BlocListener<SettingsBloc, BarSettings>(
       // The bar's pin editor is the right-click menu; the settings
@@ -429,6 +451,13 @@ class ModuleScope extends StatelessWidget {
                         state.idle
                             ? const OpencodePaused()
                             : const OpencodeResumed(),
+                      );
+                    }
+                    if (includes('weather')) {
+                      context.read<WeatherBloc>().add(
+                        state.idle
+                            ? const WeatherPaused()
+                            : const WeatherResumed(),
                       );
                     }
                   },

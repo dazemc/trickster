@@ -1043,4 +1043,70 @@ class AppLocalizationsZh extends AppLocalizations {
   String settingsModuleGroupActionsLabel(String member) {
     return '$member 分组操作';
   }
+
+  @override
+  String temperatureFahrenheit(String value) {
+    return '$value°F';
+  }
+
+  @override
+  String get moduleWeather => '天气';
+
+  @override
+  String weatherPill(String temperature) {
+    return '天气，$temperature';
+  }
+
+  @override
+  String get weatherHint => '打开 wttr.in';
+
+  @override
+  String weatherDegrees(String value) {
+    return '$value°';
+  }
+
+  @override
+  String weatherFeelsLike(String temperature) {
+    return '体感 $temperature';
+  }
+
+  @override
+  String weatherHumidity(int value) {
+    return '湿度 $value%';
+  }
+
+  @override
+  String weatherKmph(String value) {
+    return '$value km/h';
+  }
+
+  @override
+  String weatherMph(String value) {
+    return '$value mph';
+  }
+
+  @override
+  String weatherWind(String speed) {
+    return '风速 $speed';
+  }
+
+  @override
+  String weatherWindDirection(String speed, String direction) {
+    return '风速 $speed $direction';
+  }
+
+  @override
+  String get settingsWeatherLocation => '位置';
+
+  @override
+  String get settingsWeatherLocationHint => '自动（按 IP）';
+
+  @override
+  String get settingsWeatherUnits => '单位';
+
+  @override
+  String get settingsWeatherUnitsCelsius => '°C';
+
+  @override
+  String get settingsWeatherUnitsFahrenheit => '°F';
 }

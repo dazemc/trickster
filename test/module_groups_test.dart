@@ -302,7 +302,7 @@ void main() {
         '{"revision": 1, "module_groups": [null]}',
         '{"revision": 1, "module_groups": [{"clock": "cpu"}]}',
         '{"revision": 1, "module_groups": [["clock", 3]]}',
-        '{"revision": 1, "module_groups": [["clock", "weather"]]}',
+        '{"revision": 1, "module_groups": [["clock", "forecast"]]}',
         '{"revision": 1, "module_groups": [["tray", "clock"]]}',
         '{"revision": 1, "module_groups": [["clock", "cpu"], "ram"]}',
       ]) {

@@ -24,11 +24,13 @@ import 'package:trickster/src/bar/ram.dart';
 import 'package:trickster/src/bar/temperature.dart';
 import 'package:trickster/src/bar/volume_osd.dart';
 import 'package:trickster/src/bar/vram.dart';
+import 'package:trickster/src/bar/weather.dart';
 import 'package:trickster/src/bar/workspaces.dart';
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/platform/layer_shell.dart';
 import 'package:trickster/src/platform/opencode_app.dart';
+import 'package:trickster/src/platform/weather_url.dart';
 import 'package:trickster/src/services/battery.dart';
 import 'package:trickster/src/services/brightness.dart';
 import 'package:trickster/src/services/cpu.dart';
@@ -40,6 +42,7 @@ import 'package:trickster/src/services/opencode.dart';
 import 'package:trickster/src/services/ram.dart';
 import 'package:trickster/src/services/status_notifier.dart';
 import 'package:trickster/src/services/temperature.dart';
+import 'package:trickster/src/services/weather.dart';
 import 'package:trickster/src/services/workspaces.dart';
 import 'package:trickster/src/state/apps_bloc.dart';
 import 'package:trickster/src/state/battery_bloc.dart';
@@ -58,6 +61,7 @@ import 'package:trickster/src/state/settings_bloc.dart';
 import 'package:trickster/src/state/temperature_bloc.dart';
 import 'package:trickster/src/state/tray_bloc.dart';
 import 'package:trickster/src/state/wallpaper_accent.dart';
+import 'package:trickster/src/state/weather_bloc.dart';
 import 'package:trickster/src/state/windows_bloc.dart';
 import 'package:trickster/src/state/workspaces_bloc.dart';
 import 'package:trickster/src/theme/accent.dart';
@@ -642,6 +646,35 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
           );
         },
       ),
+      'weather': (position) => BlocBuilder<WeatherBloc, WeatherSample>(
+        builder: (context, sample) {
+          if (!sample.available ||
+              weatherTemperatureFor(sample, settings.weather.units) == null) {
+            return const SizedBox.shrink();
+          }
+          return SystemBarEntrance(
+            key: const ValueKey<String>('system-bar-weather'),
+            index: position,
+            horizontal: horizontal,
+            child: Padding(
+              padding: vertical
+                  ? const EdgeInsets.only(bottom: TricksterBarStrip._cardGap)
+                  : const EdgeInsets.only(right: TricksterBarStrip._cardGap),
+              child: RepaintBoundary(
+                child: WeatherPill(
+                  accent: accent,
+                  sample: sample,
+                  units: settings.weather.units,
+                  vertical: vertical,
+                  onPressed: () => unawaited(
+                    launchWeatherPage(location: settings.weather.location),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
     };
 
     // Bare per-module pill bodies used inside a shared group card: no
@@ -920,6 +953,23 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
             vertical: vertical,
             onPressed: () =>
                 unawaited(launchOpencodeUsage(usageUrl: usage.usageUrl)),
+          );
+        },
+      ),
+      'weather': () => BlocBuilder<WeatherBloc, WeatherSample>(
+        builder: (context, sample) {
+          if (!sample.available ||
+              weatherTemperatureFor(sample, settings.weather.units) == null) {
+            return const SizedBox.shrink();
+          }
+          return WeatherPill(
+            accent: accent,
+            sample: sample,
+            units: settings.weather.units,
+            vertical: vertical,
+            onPressed: () => unawaited(
+              launchWeatherPage(location: settings.weather.location),
+            ),
           );
         },
       ),
@@ -1458,6 +1508,12 @@ bool _moduleVisible(
           OpencodeMeter.monthly => usage.monthly,
         };
         return usage.available && primary != null;
+      });
+    case 'weather':
+      return context.select((WeatherBloc bloc) {
+        final sample = bloc.state;
+        return sample.available &&
+            weatherTemperatureFor(sample, settings.weather.units) != null;
       });
     default:
       return false;

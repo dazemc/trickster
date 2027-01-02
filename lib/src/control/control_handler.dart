@@ -28,6 +28,7 @@ import 'package:trickster/src/state/temperature_bloc.dart';
 import 'package:trickster/src/state/tray_bloc.dart';
 import 'package:trickster/src/state/visualizer_bloc.dart';
 import 'package:trickster/src/state/wallpaper_accent.dart';
+import 'package:trickster/src/state/weather_bloc.dart';
 import 'package:trickster/src/state/workspaces_bloc.dart';
 
 /// The bar's control request dispatcher: `version`, `status`, and the
@@ -74,7 +75,8 @@ Future<Map<String, Object?>> handleControlRequest({
               modules.contains('gpu') ||
               modules.contains('vram') ||
               modules.contains('battery') ||
-              modules.contains('opencode')
+              modules.contains('opencode') ||
+              modules.contains('weather')
           ? _read<SeatIdleBloc>(context)
           : null;
       var surfaces = const <StripSurface>[];
@@ -135,6 +137,8 @@ Future<Map<String, Object?>> handleControlRequest({
             'media': bloc.state.toJson(),
           if (_read<OpencodeBloc>(context) case final bloc?)
             'opencode': bloc.state.toJson(),
+          if (_read<WeatherBloc>(context) case final bloc?)
+            'weather': bloc.state.toJson(),
           if (_read<VisualizerBloc>(context) case final bloc?)
             'visualizer': bloc.state.toJson(),
           if (_read<SinkVolumeBloc>(context) case final bloc?)

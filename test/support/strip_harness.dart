@@ -19,6 +19,7 @@ import 'package:trickster/src/services/opencode.dart';
 import 'package:trickster/src/services/ram.dart';
 import 'package:trickster/src/services/status_notifier.dart';
 import 'package:trickster/src/services/temperature.dart';
+import 'package:trickster/src/services/weather.dart';
 import 'package:trickster/src/services/workspaces.dart';
 import 'package:trickster/src/state/apps_bloc.dart';
 import 'package:trickster/src/state/apps_menu.dart';
@@ -48,6 +49,7 @@ import 'package:trickster/src/state/tray_menu.dart';
 import 'package:trickster/src/state/visualizer_bloc.dart';
 import 'package:trickster/src/state/volume_osd_bloc.dart';
 import 'package:trickster/src/state/wallpaper_accent.dart';
+import 'package:trickster/src/state/weather_bloc.dart';
 import 'package:trickster/src/state/windows_bloc.dart';
 import 'package:trickster/src/state/workspaces_bloc.dart';
 
@@ -197,6 +199,22 @@ const harnessOpencodeUsage = OpencodeUsage(
   ),
 );
 
+/// Weather state every harnessed strip renders without a live wttr.in fetch.
+const harnessWeatherSample = WeatherSample(
+  available: true,
+  celsius: 12,
+  fahrenheit: 53.6,
+  feelsLikeCelsius: 10,
+  feelsLikeFahrenheit: 50,
+  humidity: 64,
+  windKmph: 15,
+  windMph: 9,
+  windDirection: 'NW',
+  code: 116,
+  condition: 'Partly cloudy',
+  location: 'Tokyo',
+);
+
 /// Pumps the production nesting — config providers above a [ModuleScope]
 /// above the real strip — with seeded module states, so no sampler starts.
 ///
@@ -243,6 +261,7 @@ Future<void> pumpBarHarness(
   GpuSampler Function()? gpuSamplerBuilder,
   BatterySampler Function()? batterySamplerBuilder,
   OpencodeSampler Function()? opencodeSamplerBuilder,
+  WeatherService Function()? weatherSamplerBuilder,
   TrayBloc Function()? trayBuilder,
   BatteryBloc Function()? batteryBuilder,
   WorkspaceMonitor Function()? workspaceMonitorBuilder,
@@ -254,6 +273,7 @@ Future<void> pumpBarHarness(
   VisualizerBloc Function()? visualizerBuilder,
   SinkVolumeBloc Function()? volumeBuilder,
   OpencodeBloc Function()? opencodeBuilder,
+  WeatherBloc Function()? weatherBuilder,
   Stream<bool>? seatIdleChanges,
   SeatIdleState? initialSeatIdle,
   Duration settle = Duration.zero,
@@ -401,6 +421,12 @@ Future<void> pumpBarHarness(
                     ? () => OpencodeBloc(initial: harnessOpencodeUsage)
                     : null),
             opencodeSamplerBuilder: opencodeSamplerBuilder,
+            weatherBuilder:
+                weatherBuilder ??
+                (weatherSamplerBuilder == null
+                    ? () => WeatherBloc(initial: harnessWeatherSample)
+                    : null),
+            weatherSamplerBuilder: weatherSamplerBuilder,
             child: wallpaperAccent == null
                 ? BlocProvider<WallpaperAccentBloc>(
                     create: (_) => WallpaperAccentBloc(watch: false),

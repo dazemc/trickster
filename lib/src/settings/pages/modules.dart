@@ -38,6 +38,7 @@ String moduleLabel(AppLocalizations l10n, String module) {
     'network' => l10n.moduleNetwork,
     'clock' => l10n.moduleClock,
     'opencode' => l10n.moduleOpencode,
+    'weather' => l10n.moduleWeather,
     _ => module,
   };
 }

@@ -26,7 +26,51 @@ IconData metricModuleIcon(String module) {
     'battery' => LucideIcons.battery,
     'network' => LucideIcons.network,
     'opencode' => LucideIcons.squareTerminal,
+    'weather' => LucideIcons.cloudSun,
     _ => LucideIcons.gauge,
+  };
+}
+
+/// The condition glyph for a wttr.in WWO weather code. Unknown codes fall
+/// back to a plain cloud rather than guessing a condition.
+IconData weatherCodeIcon(int? code) {
+  return switch (code) {
+    113 => LucideIcons.sun,
+    116 => LucideIcons.cloudSun,
+    119 || 122 => LucideIcons.cloud,
+    143 || 248 || 260 => LucideIcons.cloudFog,
+    185 || 263 || 266 || 281 || 284 || 293 || 353 => LucideIcons.cloudDrizzle,
+    176 ||
+    296 ||
+    299 ||
+    302 ||
+    305 ||
+    308 ||
+    311 ||
+    314 ||
+    356 ||
+    359 => LucideIcons.cloudRain,
+    182 ||
+    317 ||
+    320 ||
+    350 ||
+    362 ||
+    365 ||
+    374 ||
+    377 => LucideIcons.cloudHail,
+    179 ||
+    227 ||
+    230 ||
+    323 ||
+    326 ||
+    329 ||
+    332 ||
+    335 ||
+    338 ||
+    368 ||
+    371 => LucideIcons.cloudSnow,
+    200 || 386 || 389 || 392 || 395 => LucideIcons.cloudLightning,
+    _ => LucideIcons.cloud,
   };
 }
 
@@ -45,10 +89,10 @@ IconData networkMetricIcon(NetworkSample sample) {
     },
     NetworkPillState.local => LucideIcons.network,
     NetworkPillState.limited => LucideIcons.triangleAlert,
-    NetworkPillState.disconnected ||
-    NetworkPillState.disabled => sample.medium == NetworkMedium.wifi
-        ? LucideIcons.wifiOff
-        : LucideIcons.unplug,
+    NetworkPillState.disconnected || NetworkPillState.disabled =>
+      sample.medium == NetworkMedium.wifi
+          ? LucideIcons.wifiOff
+          : LucideIcons.unplug,
   };
 }
 

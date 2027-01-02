@@ -1649,5 +1649,127 @@
         "example": "Clock"
       }
     }
+  },
+  "temperatureFahrenheit": "{value}°F",
+  "@temperatureFahrenheit": {
+    "description": "Temperature value with its Fahrenheit unit.",
+    "placeholders": {
+      "value": {
+        "type": "String",
+        "example": "54"
+      }
+    }
+  },
+  "moduleWeather": "天气",
+  "@moduleWeather": {
+    "description": "Display name of the weather module."
+  },
+  "weatherPill": "天气，{temperature}",
+  "@weatherPill": {
+    "description": "Accessible label for the weather pill.",
+    "placeholders": {
+      "temperature": {
+        "type": "String",
+        "example": "12°"
+      }
+    }
+  },
+  "weatherHint": "打开 wttr.in",
+  "@weatherHint": {
+    "description": "Hint for clicking the weather pill."
+  },
+  "weatherDegrees": "{value}°",
+  "@weatherDegrees": {
+    "description": "Compact temperature value with the degree symbol only.",
+    "placeholders": {
+      "value": {
+        "type": "String",
+        "example": "12"
+      }
+    }
+  },
+  "weatherFeelsLike": "体感 {temperature}",
+  "@weatherFeelsLike": {
+    "description": "Weather tooltip feels-like phrase.",
+    "placeholders": {
+      "temperature": {
+        "type": "String",
+        "example": "10°C"
+      }
+    }
+  },
+  "weatherHumidity": "湿度 {value}%",
+  "@weatherHumidity": {
+    "description": "Weather tooltip humidity phrase.",
+    "placeholders": {
+      "value": {
+        "type": "int",
+        "example": "64"
+      }
+    }
+  },
+  "weatherKmph": "{value} km/h",
+  "@weatherKmph": {
+    "description": "Wind speed in kilometres per hour.",
+    "placeholders": {
+      "value": {
+        "type": "String",
+        "example": "15"
+      }
+    }
+  },
+  "weatherMph": "{value} mph",
+  "@weatherMph": {
+    "description": "Wind speed in miles per hour.",
+    "placeholders": {
+      "value": {
+        "type": "String",
+        "example": "9"
+      }
+    }
+  },
+  "weatherWind": "风速 {speed}",
+  "@weatherWind": {
+    "description": "Weather tooltip wind phrase without a direction.",
+    "placeholders": {
+      "speed": {
+        "type": "String",
+        "example": "15 km/h"
+      }
+    }
+  },
+  "weatherWindDirection": "风速 {speed} {direction}",
+  "@weatherWindDirection": {
+    "description": "Weather tooltip wind phrase with a compass direction.",
+    "placeholders": {
+      "speed": {
+        "type": "String",
+        "example": "15 km/h"
+      },
+      "direction": {
+        "type": "String",
+        "example": "NW"
+      }
+    }
+  },
+  "settingsWeatherLocation": "位置",
+  "@settingsWeatherLocation": {
+    "description": "Label for the weather module's city/place option."
+  },
+  "settingsWeatherLocationHint": "自动（按 IP）",
+  "@settingsWeatherLocationHint": {
+    "description": "Placeholder for the weather module's automatic IP location."
+  },
+  "settingsWeatherUnits": "单位",
+  "@settingsWeatherUnits": {
+    "description": "Label above the weather module's temperature unit choices."
+  },
+  "settingsWeatherUnitsCelsius": "°C",
+  "@settingsWeatherUnitsCelsius": {
+    "description": "Weather unit choice for degrees Celsius."
+  },
+  "settingsWeatherUnitsFahrenheit": "°F",
+  "@settingsWeatherUnitsFahrenheit": {
+    "description": "Weather unit choice for degrees Fahrenheit."
   }
 }

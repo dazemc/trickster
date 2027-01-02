@@ -1937,6 +1937,102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{member} group actions'**
   String settingsModuleGroupActionsLabel(String member);
+
+  /// Temperature value with its Fahrenheit unit.
+  ///
+  /// In en, this message translates to:
+  /// **'{value}°F'**
+  String temperatureFahrenheit(String value);
+
+  /// Display name of the weather module.
+  ///
+  /// In en, this message translates to:
+  /// **'Weather'**
+  String get moduleWeather;
+
+  /// Accessible label for the weather pill.
+  ///
+  /// In en, this message translates to:
+  /// **'Weather, {temperature}'**
+  String weatherPill(String temperature);
+
+  /// Hint for clicking the weather pill.
+  ///
+  /// In en, this message translates to:
+  /// **'Opens wttr.in'**
+  String get weatherHint;
+
+  /// Compact temperature value with the degree symbol only.
+  ///
+  /// In en, this message translates to:
+  /// **'{value}°'**
+  String weatherDegrees(String value);
+
+  /// Weather tooltip feels-like phrase.
+  ///
+  /// In en, this message translates to:
+  /// **'feels like {temperature}'**
+  String weatherFeelsLike(String temperature);
+
+  /// Weather tooltip humidity phrase.
+  ///
+  /// In en, this message translates to:
+  /// **'humidity {value}%'**
+  String weatherHumidity(int value);
+
+  /// Wind speed in kilometres per hour.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} km/h'**
+  String weatherKmph(String value);
+
+  /// Wind speed in miles per hour.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} mph'**
+  String weatherMph(String value);
+
+  /// Weather tooltip wind phrase without a direction.
+  ///
+  /// In en, this message translates to:
+  /// **'wind {speed}'**
+  String weatherWind(String speed);
+
+  /// Weather tooltip wind phrase with a compass direction.
+  ///
+  /// In en, this message translates to:
+  /// **'wind {speed} {direction}'**
+  String weatherWindDirection(String speed, String direction);
+
+  /// Label for the weather module's city/place option.
+  ///
+  /// In en, this message translates to:
+  /// **'Location'**
+  String get settingsWeatherLocation;
+
+  /// Placeholder for the weather module's automatic IP location.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto (by IP)'**
+  String get settingsWeatherLocationHint;
+
+  /// Label above the weather module's temperature unit choices.
+  ///
+  /// In en, this message translates to:
+  /// **'Units'**
+  String get settingsWeatherUnits;
+
+  /// Weather unit choice for degrees Celsius.
+  ///
+  /// In en, this message translates to:
+  /// **'°C'**
+  String get settingsWeatherUnitsCelsius;
+
+  /// Weather unit choice for degrees Fahrenheit.
+  ///
+  /// In en, this message translates to:
+  /// **'°F'**
+  String get settingsWeatherUnitsFahrenheit;
 }
 
 class _AppLocalizationsDelegate

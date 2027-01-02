@@ -34,12 +34,12 @@ void main() {
   });
 
   test('groups ignore unknown names and duplicate configured entries', () {
-    const settings = BarSettings(modules: ['clock', 'weather', 'clock', 'cpu']);
+    const settings = BarSettings(modules: ['clock', 'forecast', 'clock', 'cpu']);
     final groups = moduleGroups(settings, const []);
     expect(groups[ModuleZone.trailing], ['clock', 'cpu']);
     expect([
       for (final entry in groups.values) ...entry,
-    ], isNot(contains('weather')));
+    ], isNot(contains('forecast')));
   });
 
   test('groups exclude the row in flight', () {

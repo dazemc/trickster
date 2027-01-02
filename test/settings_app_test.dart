@@ -2668,7 +2668,7 @@ void main() {
     tester,
   ) async {
     file.writeAsStringSync(
-      '{"revision": 1, "modules": ["clock", "weather", "clock", "cpu"]}',
+      '{"revision": 1, "modules": ["clock", "forecast", "clock", "cpu"]}',
     );
     final bloc = await _bloc(file);
     addTearDown(bloc.close);
@@ -2685,10 +2685,10 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.byKey(const ValueKey<String>('module-row-weather@default')),
+      find.byKey(const ValueKey<String>('module-row-forecast@default')),
       findsNothing,
     );
-    expect(bloc.settings.modules, ['clock', 'weather', 'cpu']);
+    expect(bloc.settings.modules, ['clock', 'forecast', 'cpu']);
   });
 
   testWidgets('lanes group modules by placement zone', (tester) async {

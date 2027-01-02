@@ -18,6 +18,27 @@ void main() {
     expect(metricModuleIcon('battery'), LucideIcons.battery);
     expect(metricModuleIcon('network'), LucideIcons.network);
     expect(metricModuleIcon('opencode'), LucideIcons.squareTerminal);
+    expect(metricModuleIcon('weather'), LucideIcons.cloudSun);
+  });
+
+  test('weather glyph follows the wttr.in condition code', () {
+    expect(weatherCodeIcon(113), LucideIcons.sun);
+    expect(weatherCodeIcon(116), LucideIcons.cloudSun);
+    expect(weatherCodeIcon(119), LucideIcons.cloud);
+    expect(weatherCodeIcon(122), LucideIcons.cloud);
+    expect(weatherCodeIcon(143), LucideIcons.cloudFog);
+    expect(weatherCodeIcon(248), LucideIcons.cloudFog);
+    expect(weatherCodeIcon(260), LucideIcons.cloudFog);
+    expect(weatherCodeIcon(263), LucideIcons.cloudDrizzle);
+    expect(weatherCodeIcon(296), LucideIcons.cloudRain);
+    expect(weatherCodeIcon(308), LucideIcons.cloudRain);
+    expect(weatherCodeIcon(317), LucideIcons.cloudHail);
+    expect(weatherCodeIcon(326), LucideIcons.cloudSnow);
+    expect(weatherCodeIcon(230), LucideIcons.cloudSnow);
+    expect(weatherCodeIcon(200), LucideIcons.cloudLightning);
+    expect(weatherCodeIcon(389), LucideIcons.cloudLightning);
+    expect(weatherCodeIcon(999), LucideIcons.cloud);
+    expect(weatherCodeIcon(null), LucideIcons.cloud);
   });
 
   test('network glyph follows medium, signal, and link state', () {

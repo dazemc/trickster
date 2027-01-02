@@ -224,9 +224,9 @@ void main() {
 
     test('duplicate modules keep the first occurrence; unknown names wait', () {
       final decoded = BarSettings.decode(
-        '{"revision": 1, "modules": ["clock", "weather", "clock", "cpu"]}',
+        '{"revision": 1, "modules": ["clock", "forecast", "clock", "cpu"]}',
       );
-      expect(decoded.modules, ['clock', 'weather', 'cpu']);
+      expect(decoded.modules, ['clock', 'forecast', 'cpu']);
       expect(BarSettings.renderableModules(decoded.modules), ['clock', 'cpu']);
     });
 
@@ -264,10 +264,10 @@ void main() {
     test('module order and unknown names round-trip', () {
       const settings = BarSettings(
         revision: 5,
-        modules: ['weather', 'clock', 'cpu'],
+        modules: ['forecast', 'clock', 'cpu'],
       );
       final decoded = BarSettings.decode(settings.encode());
-      expect(decoded.modules, ['weather', 'clock', 'cpu']);
+      expect(decoded.modules, ['forecast', 'clock', 'cpu']);
       expect(BarSettings.renderableModules(decoded.modules), ['clock', 'cpu']);
     });
 
@@ -525,6 +525,10 @@ void main() {
           meter: OpencodeMeter.monthly,
           showCost: false,
         ),
+        weather: WeatherOptions(
+          location: 'Tokyo',
+          units: WeatherUnits.fahrenheit,
+        ),
       );
       final decoded = BarSettings.decode(settings.encode());
       expect(decoded.cpu.warn, 0.7);
@@ -586,6 +590,8 @@ void main() {
       expect(decoded.media.volumeOsd, isFalse);
       expect(decoded.opencode.meter, OpencodeMeter.monthly);
       expect(decoded.opencode.showCost, isFalse);
+      expect(decoded.weather.location, 'Tokyo');
+      expect(decoded.weather.units, WeatherUnits.fahrenheit);
       expect(
         MediaOptions.fromJson(<String, dynamic>{'bars': 99}).bars,
         MediaOptions.maxBars,
@@ -683,6 +689,31 @@ void main() {
       expect(bare.media.mode, MediaMode.semi);
       expect(bare.opencode.meter, OpencodeMeter.rolling);
       expect(bare.opencode.showCost, isTrue);
+      expect(bare.modules.last, 'weather');
+      expect(defaultModuleZone('weather'), ModuleZone.trailing);
+      expect(bare.weather.location, isNull);
+      expect(bare.weather.units, WeatherUnits.celsius);
+      expect(const WeatherOptions().toJson(), isEmpty);
+      expect(
+        BarSettings.decode('{"revision": 1, "weather": {"location": "Tokyo"}}')
+            .weather
+            .location,
+        'Tokyo',
+      );
+      expect(
+        BarSettings.decode('{"revision": 1, "weather": {}}').weather,
+        const WeatherOptions(),
+      );
+      expect(
+        () => BarSettings.decode(
+          '{"revision": 1, "weather": {"units": "kelvin"}}',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => BarSettings.decode('{"revision": 1, "weather": {"location": 7}}'),
+        throwsFormatException,
+      );
       expect(
         () => BarSettings.decode('{"revision": 1, "media": {"mode": "tiny"}}'),
         throwsFormatException,
@@ -968,6 +999,14 @@ void main() {
       expect(
         () =>
             BarSettings.decode('{"revision": 1, "opencode": {"show_cost": 1}}'),
+        throwsFormatException,
+      );
+      expect(
+        () => BarSettings.decode('{"revision": 1, "weather": {"units": 1}}'),
+        throwsFormatException,
+      );
+      expect(
+        () => WeatherOptions.fromJson(<String, dynamic>{'location': true}),
         throwsFormatException,
       );
 

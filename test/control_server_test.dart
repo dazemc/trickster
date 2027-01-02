@@ -20,6 +20,7 @@ import 'package:trickster/src/services/keyboard_layout.dart';
 import 'package:trickster/src/services/network.dart';
 import 'package:trickster/src/services/ram.dart';
 import 'package:trickster/src/services/temperature.dart';
+import 'package:trickster/src/services/weather.dart';
 import 'package:trickster/src/state/brightness_bloc.dart';
 import 'package:trickster/src/state/cpu_bloc.dart';
 import 'package:trickster/src/state/disk_bloc.dart';
@@ -33,6 +34,7 @@ import 'package:trickster/src/state/session_bloc.dart';
 import 'package:trickster/src/state/settings_bloc.dart';
 import 'package:trickster/src/state/temperature_bloc.dart';
 import 'package:trickster/src/state/wallpaper_accent.dart';
+import 'package:trickster/src/state/weather_bloc.dart';
 
 void main() {
   test('control server round-trips a request and cleans up', () async {
@@ -899,6 +901,72 @@ void main() {
       'index': 0,
       'names': ['us', 'ru'],
     });
+    expect(jsonEncode(reply), isA<String>());
+  });
+
+  testWidgets('status exposes the weather sample and its idle gate', (
+    tester,
+  ) async {
+    final settings = FileSettingsTransport(File('settings.json'));
+    final outputs = FileOutputsTransport(File('outputs.conf'));
+    late final BuildContext context;
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<SessionBloc>(create: (_) => SessionBloc()),
+          BlocProvider<SettingsBloc>(
+            create: (_) =>
+                SettingsBloc(const BarSettings(modules: ['weather'])),
+          ),
+          BlocProvider<OutputsBloc>(create: (_) => OutputsBloc()),
+          BlocProvider<WeatherBloc>(
+            create: (_) => WeatherBloc(
+              initial: const WeatherSample(
+                available: true,
+                celsius: 12,
+                fahrenheit: 53.6,
+                humidity: 64,
+                code: 116,
+                condition: 'Partly cloudy',
+                location: 'Tokyo',
+              ),
+            ),
+          ),
+          BlocProvider<SeatIdleBloc>(
+            create: (_) => SeatIdleBloc(
+              initial: const SeatIdleState(idle: false),
+              changes: () => const Stream<bool>.empty(),
+            ),
+          ),
+        ],
+        child: Builder(
+          builder: (captured) {
+            context = captured;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+
+    final reply = await handleControlRequest(
+      context: context,
+      settings: settings,
+      outputs: outputs,
+      reload: () => null,
+      request: const <String, Object?>{'command': 'status'},
+    );
+
+    final state = reply['state']! as Map<String, Object?>;
+    expect(state['weather'], {
+      'available': true,
+      'celsius': 12.0,
+      'fahrenheit': 53.6,
+      'humidity': 64,
+      'weather_code': 116,
+      'condition': 'Partly cloudy',
+      'location': 'Tokyo',
+    });
+    expect(state['seat_idle'], {'idle': false});
     expect(jsonEncode(reply), isA<String>());
   });
 
