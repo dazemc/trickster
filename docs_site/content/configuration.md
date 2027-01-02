@@ -116,8 +116,10 @@ to the settings process environment.
 
 - `accent_source` (`custom` or `wallpaper`, default `custom`) — where the
   accent comes from. `wallpaper` extracts a vibrant accent palette from the
-  host wallpaper's awww/swww cache, follows wallpaper changes, and falls back
-  to a `grim` capture of the strip band when an output has no cache image;
+  host wallpaper's awww/swww cache, falling back to querying the running
+  daemon (`awww query`, then `swww query`) for an output's displayed image
+  when the cache has no entry, follows wallpaper changes, and falls back
+  to a `grim` capture of the strip band when an output has neither image;
   `appearance.accent_image` replaces that source with one local image. The bar
   starts no sampler unless this source asks for one. The settings window asks
   a running bar's control status for its already-computed candidates and
@@ -140,9 +142,10 @@ to the settings process environment.
   opaque fill even if the host advertises `ext-background-effect`; the clock
   calendar's panel follows the same choice.
 - `appearance.accent_image` (string or null, optional) — local image sampled
-  for every output instead of the awww/swww wallpaper cache and `grim`
-  fallback while the wallpaper source is active. The Appearance tab picks the
-  file through the image chooser (GIF included), shows the path or “Using
+  for every output instead of the awww/swww wallpaper sources (cache or daemon
+  query) and `grim` fallback while the wallpaper source is active. The
+  Appearance tab picks the file through the image chooser (GIF included),
+  shows the path or “Using
   wallpaper/screenshot”, and clears it back to wallpaper sampling. The bounded
   reader/thumbnailer path decodes one frame, so an animated GIF uses its first
   frame. Candidates come from the same deterministic vibrant palette scoring
