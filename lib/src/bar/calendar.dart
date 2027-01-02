@@ -11,7 +11,7 @@ import 'package:trickster/src/theme/accent.dart';
 import 'package:trickster/src/theme/tokens.dart';
 
 /// The contents of one calendar surface: a fullscreen transparent overlay
-/// with the month panel anchored at the strip's inner edge. Tapping the
+/// with the month panel sitting flush at the strip's inner edge. Tapping the
 /// empty area or pressing Escape dismisses it.
 class CalendarSurface extends StatefulWidget {
   const CalendarSurface({required this.session, super.key});
@@ -90,6 +90,8 @@ class _CalendarSurfaceState extends State<CalendarSurface> {
           delegate: OverlayPanelLayoutDelegate(
             anchor: anchor,
             side: session.side,
+            // The calendar sits flush against the strip's inner border.
+            margin: 0,
           ),
           child: Focus(
             focusNode: _focusNode,
@@ -177,9 +179,8 @@ class _CalendarPanel extends StatelessWidget {
                     SizedBox(
                       width: _CalendarSurfaceState._cell,
                       child: Text(
-                        DateFormat.E(
-                          locale,
-                        ).format(start.add(Duration(days: day))),
+                        DateFormat.E(locale)
+                            .format(start.add(Duration(days: day))),
                         textAlign: TextAlign.center,
                         style: ShellText.systemBarCaption.copyWith(
                           color: ShellMediaColors.lightForegroundSecondary,

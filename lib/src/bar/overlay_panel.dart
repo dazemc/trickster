@@ -11,12 +11,23 @@ import 'package:trickster/src/theme/tokens.dart';
 /// Positions a measured overlay panel against the strip's inner edge,
 /// centered on the click and clamped inside the output so a pill near a
 /// corner never pushes it off screen.
+///
+/// [margin] is the gap kept between the panel and the strip's inner edge,
+/// and from the output's other edges; `0` places the panel flush against the
+/// strip.
 class OverlayPanelLayoutDelegate extends SingleChildLayoutDelegate {
-  const OverlayPanelLayoutDelegate({required this.anchor, required this.side});
+  const OverlayPanelLayoutDelegate({
+    required this.anchor,
+    required this.side,
+    this.margin = defaultMargin,
+  });
 
   final Offset anchor;
   final SystemBarSide side;
-  static const double margin = 8;
+  final double margin;
+
+  /// Gap used by overlays that float away from the strip edge.
+  static const double defaultMargin = 8;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
@@ -27,29 +38,33 @@ class OverlayPanelLayoutDelegate extends SingleChildLayoutDelegate {
   Offset getPositionForChild(Size size, Size childSize) {
     final maxX = math.max(margin, size.width - childSize.width - margin);
     final maxY = math.max(margin, size.height - childSize.height - margin);
+    double clampX(double x) => x.clamp(margin, maxX).toDouble();
+    double clampY(double y) => y.clamp(margin, maxY).toDouble();
     return switch (side) {
       SystemBarSide.top || SystemBarSide.hidden => Offset(
-        (anchor.dx - childSize.width / 2).clamp(margin, maxX),
-        (anchor.dy + margin).clamp(margin, maxY),
+        clampX(anchor.dx - childSize.width / 2),
+        clampY(anchor.dy + margin),
       ),
       SystemBarSide.bottom => Offset(
-        (anchor.dx - childSize.width / 2).clamp(margin, maxX),
-        (anchor.dy - childSize.height - margin).clamp(margin, maxY),
+        clampX(anchor.dx - childSize.width / 2),
+        clampY(anchor.dy - childSize.height - margin),
       ),
       SystemBarSide.left => Offset(
-        (anchor.dx + margin).clamp(margin, maxX),
-        (anchor.dy - childSize.height / 2).clamp(margin, maxY),
+        clampX(anchor.dx + margin),
+        clampY(anchor.dy - childSize.height / 2),
       ),
       SystemBarSide.right => Offset(
-        (anchor.dx - childSize.width - margin).clamp(margin, maxX),
-        (anchor.dy - childSize.height / 2).clamp(margin, maxY),
+        clampX(anchor.dx - childSize.width - margin),
+        clampY(anchor.dy - childSize.height / 2),
       ),
     };
   }
 
   @override
   bool shouldRelayout(OverlayPanelLayoutDelegate oldDelegate) {
-    return oldDelegate.anchor != anchor || oldDelegate.side != side;
+    return oldDelegate.anchor != anchor ||
+        oldDelegate.side != side ||
+        oldDelegate.margin != margin;
   }
 }
 
