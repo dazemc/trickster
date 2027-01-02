@@ -380,11 +380,12 @@ to the settings process environment.
   `trickster/<version>` User-Agent; the first periodic tick aligns to the
   wall-clock quarter-hour and the timer pauses while the seat idles. A failed
   fetch hides the pill and nothing is cached to disk. Clicking the pill opens
-  the in-bar forecast overlay flush at the triggering strip's inner edge with
-  current conditions plus the three-day forecast (localized weekday/date,
-  condition icon, high/low in the configured units, condition, chance of rain,
-  sunrise/sunset when present); outside tap or Escape dismisses it, and its
-  Open wttr.in action opens the forecast page on wttr.in through `xdg-open`.
+  the in-bar forecast overlay offset from the triggering strip's inner edge by
+  the strip's thickness with current conditions plus the three-day forecast
+  (localized weekday/date, condition icon, high/low in the configured units,
+  condition, chance of rain, sunrise/sunset when present); outside tap or
+  Escape dismisses it, and its Open wttr.in action opens the forecast page on
+  wttr.in through `xdg-open`.
   Encoded defaults omit `location` and `units`; a non-object `weather` block,
   non-string `location`, or unknown unit rejects the document.
 - The retired `meter` object (shared caption source and sparkline) is read
