@@ -148,6 +148,9 @@ void main() {
     expect(l10n.mediaPlay, '播放');
     expect(l10n.mediaPause, '暂停');
     expect(l10n.mediaNext, '下一首');
+    expect(l10n.mediaNothingPlaying, '未在播放');
+    expect(l10n.settingsMediaAutoHide, '空闲时自动隐藏');
+    expect(l10n.settingsMediaAutoHideHint, '没有播放或暂停的播放器时隐藏媒体模块。');
     expect(l10n.trayMenuUntitled, '未命名项目');
     expect(l10n.workspaceUrgent, '紧急');
     expect(l10n.metricCpu, 'CPU');

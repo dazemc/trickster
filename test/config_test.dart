@@ -520,6 +520,7 @@ void main() {
           bars: 7,
           volumeStep: 9,
           volumeOsd: false,
+          autoHide: false,
         ),
         opencode: OpencodeOptions(
           meter: OpencodeMeter.monthly,
@@ -588,6 +589,11 @@ void main() {
       expect(decoded.media.bars, 7);
       expect(decoded.media.volumeStep, 9);
       expect(decoded.media.volumeOsd, isFalse);
+      expect(decoded.media.autoHide, isFalse);
+      expect(
+        const MediaOptions().toJson()['auto_hide'],
+        MediaOptions.defaultAutoHide,
+      );
       expect(decoded.opencode.meter, OpencodeMeter.monthly);
       expect(decoded.opencode.showCost, isFalse);
       expect(decoded.weather.location, 'Tokyo');
@@ -989,7 +995,21 @@ void main() {
         throwsFormatException,
       );
       expect(
+        () => MediaOptions.fromJson(<String, dynamic>{'auto_hide': 'yes'}),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            'settings.media.auto_hide must be a boolean',
+          ),
+        ),
+      );
+      expect(
         () => OpencodeOptions.fromJson(<String, dynamic>{'show_cost': 'yes'}),
+        throwsFormatException,
+      );
+      expect(
+        () => BarSettings.decode('{"revision": 1, "media": {"auto_hide": 1}}'),
         throwsFormatException,
       );
       expect(
@@ -1013,6 +1033,24 @@ void main() {
       // Absent keys keep their defaults; valid values still parse.
       expect(const MediaOptions().bars, MediaOptions.defaultBars);
       expect(const MediaOptions().volumeOsd, MediaOptions.defaultVolumeOsd);
+      expect(const MediaOptions().autoHide, isTrue);
+      expect(const MediaOptions().autoHide, MediaOptions.defaultAutoHide);
+      expect(
+        MediaOptions.fromJson(const <String, dynamic>{'auto_hide': false})
+            .autoHide,
+        isFalse,
+      );
+      expect(const MediaOptions().copyWith(autoHide: false).autoHide, isFalse);
+      expect(
+        const MediaOptions(autoHide: false).copyWith(autoHide: true).autoHide,
+        isTrue,
+      );
+      expect(
+        const MediaOptions(autoHide: false)
+            .copyWith(mode: MediaMode.full)
+            .autoHide,
+        isFalse,
+      );
       expect(MediaOptions.fromJson(const <String, dynamic>{'bars': 6}).bars, 6);
       expect(
         MediaOptions.fromJson(const <String, dynamic>{'volume_step': 9})
@@ -1034,6 +1072,7 @@ void main() {
       expect(absent.media.bars, MediaOptions.defaultBars);
       expect(absent.media.volumeStep, MediaOptions.defaultVolumeStep);
       expect(absent.media.volumeOsd, MediaOptions.defaultVolumeOsd);
+      expect(absent.media.autoHide, MediaOptions.defaultAutoHide);
       expect(absent.opencode.showCost, isTrue);
     });
 

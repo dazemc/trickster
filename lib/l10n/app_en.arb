@@ -370,6 +370,10 @@
   "@mediaNext": {
     "description": "Accessible label for the next-track control."
   },
+  "mediaNothingPlaying": "Nothing playing",
+  "@mediaNothingPlaying": {
+    "description": "Idle text shown in the media pill when nothing is playing or paused."
+  },
   "workspaceLabel": "Workspace {workspace}",
   "@workspaceLabel": {
     "description": "Accessible label for one workspace pip.",
@@ -985,6 +989,14 @@
   "settingsVolumeOsd": "Volume overlay",
   "@settingsVolumeOsd": {
     "description": "Toggle for the automatic volume overlay shown when the default sink level or mute changes."
+  },
+  "settingsMediaAutoHide": "Auto-hide when idle",
+  "@settingsMediaAutoHide": {
+    "description": "Toggle for hiding the media pill while no player is playing or paused."
+  },
+  "settingsMediaAutoHideHint": "Hide the media pill when no player is playing or paused.",
+  "@settingsMediaAutoHideHint": {
+    "description": "Description under the media auto-hide toggle."
   },
   "mediaMuted": "Muted",
   "@mediaMuted": {

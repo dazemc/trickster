@@ -1028,6 +1028,7 @@ class MediaOptions extends Equatable {
     this.bars = defaultBars,
     this.volumeStep = defaultVolumeStep,
     this.volumeOsd = defaultVolumeOsd,
+    this.autoHide = defaultAutoHide,
   });
 
   /// The display mode the pill shows; right-clicking cycles it and saves the
@@ -1043,6 +1044,9 @@ class MediaOptions extends Equatable {
   /// Whether sink volume and mute changes show the automatic volume overlay.
   final bool volumeOsd;
 
+  /// Whether the pill hides while no player is playing or paused.
+  final bool autoHide;
+
   static const int defaultBars = 4;
   static const int minBars = 3;
   static const int maxBars = 12;
@@ -1050,20 +1054,23 @@ class MediaOptions extends Equatable {
   static const int minVolumeStep = 1;
   static const int maxVolumeStep = 25;
   static const bool defaultVolumeOsd = true;
+  static const bool defaultAutoHide = true;
 
   @override
-  List<Object?> get props => [mode, bars, volumeStep, volumeOsd];
+  List<Object?> get props => [mode, bars, volumeStep, volumeOsd, autoHide];
 
   MediaOptions copyWith({
     MediaMode? mode,
     int? bars,
     int? volumeStep,
     bool? volumeOsd,
+    bool? autoHide,
   }) => MediaOptions(
     mode: mode ?? this.mode,
     bars: bars ?? this.bars,
     volumeStep: volumeStep ?? this.volumeStep,
     volumeOsd: volumeOsd ?? this.volumeOsd,
+    autoHide: autoHide ?? this.autoHide,
   );
 
   Map<String, Object?> toJson() => {
@@ -1071,6 +1078,7 @@ class MediaOptions extends Equatable {
     'bars': bars,
     'volume_step': volumeStep,
     'volume_osd': volumeOsd,
+    'auto_hide': autoHide,
   };
 
   static MediaOptions fromJson(Object? json) {
@@ -1083,6 +1091,7 @@ class MediaOptions extends Equatable {
     final bars = json['bars'];
     final volumeStep = json['volume_step'];
     final volumeOsd = json['volume_osd'];
+    final autoHide = json['auto_hide'];
     if (bars != null && bars is! num) {
       throw const FormatException('settings.media.bars must be a number');
     }
@@ -1096,6 +1105,9 @@ class MediaOptions extends Equatable {
         'settings.media.volume_osd must be a boolean',
       );
     }
+    if (autoHide != null && autoHide is! bool) {
+      throw const FormatException('settings.media.auto_hide must be a boolean');
+    }
     return MediaOptions(
       mode: MediaMode.parse(json['mode']),
       bars: bars is num
@@ -1108,6 +1120,7 @@ class MediaOptions extends Equatable {
             )
           : MediaOptions.defaultVolumeStep,
       volumeOsd: volumeOsd is bool ? volumeOsd : MediaOptions.defaultVolumeOsd,
+      autoHide: autoHide is bool ? autoHide : MediaOptions.defaultAutoHide,
     );
   }
 }

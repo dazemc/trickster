@@ -225,6 +225,32 @@ class _ModuleOptionsPanelState extends State<ModuleOptionsPanel> {
               ),
             ),
           ),
+          const SizedBox(height: 18),
+          SettingsToggleRow(
+            toggleKey: const ValueKey<String>('media-auto-hide'),
+            label: l10n.settingsMediaAutoHide,
+            value: settings.media.autoHide,
+            hint: l10n.settingsMediaAutoHideHint,
+            note: l10n.settingsMediaAutoHideHint,
+            resetKey: const ValueKey<String>('reset-media-auto-hide'),
+            resetLabel: l10n.settingsResetOption(l10n.settingsMediaAutoHide),
+            resetEnabled:
+                settings.media.autoHide != MediaOptions.defaultAutoHide,
+            onChanged: (value) => _apply(
+              controller,
+              (settings) => settings.copyWith(
+                media: settings.media.copyWith(autoHide: value),
+              ),
+            ),
+            onReset: () => _apply(
+              controller,
+              (settings) => settings.copyWith(
+                media: settings.media.copyWith(
+                  autoHide: MediaOptions.defaultAutoHide,
+                ),
+              ),
+            ),
+          ),
         ],
       ),
       'workspaces' => Column(

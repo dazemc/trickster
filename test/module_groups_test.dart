@@ -8,6 +8,7 @@ import 'package:trickster/src/bar/brightness.dart';
 import 'package:trickster/src/bar/clock.dart';
 import 'package:trickster/src/bar/cpu.dart';
 import 'package:trickster/src/bar/crescent_divider.dart';
+import 'package:trickster/src/bar/media.dart';
 import 'package:trickster/src/bar/module_group.dart';
 import 'package:trickster/src/bar/network.dart';
 import 'package:trickster/src/bar/pill.dart';
@@ -505,6 +506,57 @@ void main() {
       expect(find.byType(CpuPill), findsNothing);
       expect(find.byType(ClockPill), findsOneWidget);
       expect(find.byType(RamPill), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('hidden media drops out of a group when auto-hide is on', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1600, 200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await pumpBarHarness(
+        tester,
+        settings: const BarSettings(
+          modules: ['clock', 'media'],
+          moduleGroups: [
+            ['clock', 'media'],
+          ],
+        ),
+        settle: const Duration(milliseconds: 500),
+      );
+
+      expect(find.byType(ModuleGroupPill), findsNothing);
+      expect(find.byType(MediaPill), findsNothing);
+      expect(find.byType(ClockPill), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('idle media stays grouped when auto-hide is off', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1600, 200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await pumpBarHarness(
+        tester,
+        settings: const BarSettings(
+          modules: ['clock', 'media'],
+          moduleGroups: [
+            ['clock', 'media'],
+          ],
+          media: MediaOptions(mode: MediaMode.full, autoHide: false),
+        ),
+        settle: const Duration(milliseconds: 500),
+      );
+
+      expect(find.byType(ModuleGroupPill), findsOneWidget);
+      expect(_key('module-group-divider-clock-media'), findsOneWidget);
+      expect(_key('module-group-member-media'), findsOneWidget);
+      expect(find.byType(MediaPill), findsOneWidget);
+      expect(find.text('Nothing playing'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

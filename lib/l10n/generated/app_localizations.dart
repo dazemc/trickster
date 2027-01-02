@@ -402,6 +402,12 @@ abstract class AppLocalizations {
   /// **'Next track'**
   String get mediaNext;
 
+  /// Idle text shown in the media pill when nothing is playing or paused.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing playing'**
+  String get mediaNothingPlaying;
+
   /// Accessible label for one workspace pip.
   ///
   /// In en, this message translates to:
@@ -1301,6 +1307,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Volume overlay'**
   String get settingsVolumeOsd;
+
+  /// Toggle for hiding the media pill while no player is playing or paused.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-hide when idle'**
+  String get settingsMediaAutoHide;
+
+  /// Description under the media auto-hide toggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide the media pill when no player is playing or paused.'**
+  String get settingsMediaAutoHideHint;
 
   /// Muted state shown on the automatic volume overlay.
   ///

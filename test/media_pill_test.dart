@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter/widgets.dart';
@@ -6,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:trickster/src/bar/media.dart';
 import 'package:trickster/src/bar/pill.dart';
+import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/locale.dart';
 import 'package:trickster/src/services/mpris.dart';
@@ -586,5 +589,143 @@ void main() {
     await tester.pump();
     expect(service.calls, isEmpty);
     expect(find.bySemanticsLabel('Next track'), findsOneWidget);
+  });
+
+  testWidgets('idle pill shows idle text, disabled controls, and live volume', (
+    tester,
+  ) async {
+    final service = _FakeMediaPlayerService();
+    final analyzer = FakeBandAnalyzer();
+    final volume = FakePipeWireVolume();
+    final semantics = tester.ensureSemantics();
+    await _pump(
+      tester,
+      MprisPlaybackState.unavailable(),
+      service,
+      mode: MediaMode.full,
+      analyzer: analyzer,
+      volume: volume,
+    );
+    await _until(tester, () => volume.starts.isNotEmpty);
+
+    expect(find.text('Nothing playing'), findsOneWidget);
+    expect(find.byKey(MediaPill.equalizerKey), findsOneWidget);
+    expect(analyzer.starts, isEmpty);
+
+    final tooltip = tester.widget<PillTooltip>(find.byType(PillTooltip));
+    expect(tooltip.label, 'Nothing playing');
+    final pill = tester.getSemantics(find.bySemanticsLabel('Media controls'));
+    expect(pill.value, 'Nothing playing');
+    for (final label in ['Previous track', 'Play', 'Next track']) {
+      final node = tester.getSemantics(find.bySemanticsLabel(label));
+      expect(
+        node.flagsCollection.isEnabled,
+        ui.Tristate.isFalse,
+        reason: label,
+      );
+    }
+
+    volume.emit(0.42);
+    await _until(tester, () => find.text('42%').evaluate().isNotEmpty);
+    expect(find.text('42%'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('Play'));
+    await tester.tap(find.bySemanticsLabel('Next track'));
+    await tester.pump();
+    expect(service.calls, isEmpty);
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+  });
+
+  testWidgets('idle pill still cycles modes on right click', (tester) async {
+    final service = _FakeMediaPlayerService();
+    final saved = <MediaMode>[];
+    final settings = SettingsBloc(
+      const BarSettings(),
+      (next) async => saved.add(next.media.mode),
+    );
+    await _pump(
+      tester,
+      MprisPlaybackState.unavailable(),
+      service,
+      mode: MediaMode.semi,
+      settings: settings,
+    );
+
+    expect(find.byKey(MediaPill.equalizerKey), findsOneWidget);
+    await _cycle(tester);
+    expect(find.byKey(MediaPill.equalizerKey), findsNothing);
+    expect(find.byIcon(LucideIcons.music), findsOneWidget);
+    expect(settings.state.media.mode, MediaMode.compact);
+
+    await _cycle(tester);
+    expect(find.text('Nothing playing'), findsOneWidget);
+    expect(settings.state.media.mode, MediaMode.full);
+    expect(saved, [MediaMode.compact, MediaMode.full]);
+  });
+
+  testWidgets('idle vertical pill shows disabled controls and idle tooltip', (
+    tester,
+  ) async {
+    final service = _FakeMediaPlayerService();
+    final semantics = tester.ensureSemantics();
+    await _pump(
+      tester,
+      MprisPlaybackState.unavailable(),
+      service,
+      vertical: true,
+    );
+
+    expect(find.text('Nothing playing'), findsNothing);
+    expect(find.bySemanticsLabel('Previous track'), findsOneWidget);
+    expect(find.bySemanticsLabel('Play'), findsOneWidget);
+    expect(find.bySemanticsLabel('Next track'), findsOneWidget);
+    final tooltip = tester.widget<PillTooltip>(find.byType(PillTooltip));
+    expect(tooltip.label, 'Nothing playing');
+    final node = tester.getSemantics(find.bySemanticsLabel('Play'));
+    expect(node.flagsCollection.isEnabled, ui.Tristate.isFalse);
+
+    await tester.tap(find.bySemanticsLabel('Play'));
+    await tester.pump();
+    expect(service.calls, isEmpty);
+    semantics.dispose();
+  });
+
+  testWidgets('bar hides media while unavailable and auto-hide is on', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1600, 200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await pumpBarHarness(
+      tester,
+      settings: const BarSettings(modules: ['media']),
+      settle: const Duration(milliseconds: 500),
+    );
+
+    expect(find.byType(MediaPill), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('bar keeps media visible in idle state when auto-hide is off', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1600, 200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await pumpBarHarness(
+      tester,
+      settings: const BarSettings(
+        modules: ['media'],
+        media: MediaOptions(mode: MediaMode.full, autoHide: false),
+      ),
+      settle: const Duration(milliseconds: 500),
+    );
+
+    expect(find.byType(MediaPill), findsOneWidget);
+    expect(find.text('Nothing playing'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

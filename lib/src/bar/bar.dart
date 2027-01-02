@@ -209,7 +209,7 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
           final available = context.select(
             (MediaBloc bloc) => bloc.state.available,
           );
-          if (!available) {
+          if (!available && settings.media.autoHide) {
             return const SizedBox.shrink();
           }
           return SystemBarEntrance(
@@ -688,7 +688,7 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
           final available = context.select(
             (MediaBloc bloc) => bloc.state.available,
           );
-          if (!available) {
+          if (!available && settings.media.autoHide) {
             return const SizedBox.shrink();
           }
           return MediaPill(
@@ -1458,7 +1458,10 @@ bool _moduleVisible(
 ) {
   switch (module) {
     case 'media':
-      return context.select((MediaBloc bloc) => bloc.state.available);
+      final available = context.select(
+        (MediaBloc bloc) => bloc.state.available,
+      );
+      return available || !settings.media.autoHide;
     case 'workspaces':
       return context.select(
         (WorkspacesBloc bloc) =>

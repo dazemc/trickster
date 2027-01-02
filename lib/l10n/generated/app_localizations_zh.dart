@@ -203,6 +203,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mediaNext => '下一首';
 
   @override
+  String get mediaNothingPlaying => '未在播放';
+
+  @override
   String workspaceLabel(String workspace) {
     return '工作区 $workspace';
   }
@@ -658,6 +661,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsVolumeOsd => '音量浮层';
+
+  @override
+  String get settingsMediaAutoHide => '空闲时自动隐藏';
+
+  @override
+  String get settingsMediaAutoHideHint => '没有播放或暂停的播放器时隐藏媒体模块。';
 
   @override
   String get mediaMuted => '已静音';

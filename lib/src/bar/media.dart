@@ -180,6 +180,7 @@ class _MediaPillState extends State<MediaPill> {
     final media = context.select((MediaBloc bloc) {
       final state = bloc.state;
       return (
+        available: state.available,
         playing: state.playing,
         title: state.title,
         artist: state.artistLabel,
@@ -191,6 +192,7 @@ class _MediaPillState extends State<MediaPill> {
         canPause: state.canPause,
       );
     });
+    final l10n = context.l10n;
     final showText = _mode == MediaMode.full;
     final showSecondary = showText;
     // The sink volume readout: only once a reading arrived, and only on
@@ -229,28 +231,37 @@ class _MediaPillState extends State<MediaPill> {
     // the keys alone and vertical strips are keys-only too.
     final showEqualizer = !widget.vertical && _mode != MediaMode.compact;
     const showControls = true;
-    final secondary = media.artist.isNotEmpty
+    final idle = !media.available;
+    final idleText = l10n.mediaNothingPlaying;
+    final secondary = idle
+        ? ''
+        : media.artist.isNotEmpty
         ? media.artist
         : media.album.isNotEmpty
         ? media.album
         : media.identity;
-    final title = media.title.isNotEmpty ? media.title : secondary;
+    final title = idle
+        ? idleText
+        : media.title.isNotEmpty
+        ? media.title
+        : secondary;
     final showSecondaryText =
-        showSecondary && secondary.isNotEmpty && secondary != title;
+        !idle && showSecondary && secondary.isNotEmpty && secondary != title;
     final bloc = context.read<MediaBloc>();
-    final l10n = context.l10n;
     final label = l10n.mediaControls;
-    final value = [
-      if (title.isNotEmpty) title,
-      if (secondary.isNotEmpty && secondary != title) secondary,
-    ].join(', ');
+    final value = idle
+        ? idleText
+        : [
+            if (title.isNotEmpty) title,
+            if (secondary.isNotEmpty && secondary != title) secondary,
+          ].join(', ');
     final controls = [
       _MediaControlButton(
         compact: widget.vertical,
         label: l10n.mediaPrevious,
         glyph: LucideIcons.skipBack,
         color: widget.accent.color,
-        enabled: media.canGoPrevious,
+        enabled: media.available && media.canGoPrevious,
         onPressed: bloc.previous,
       ),
       const SizedBox(width: 4),
@@ -259,7 +270,8 @@ class _MediaPillState extends State<MediaPill> {
         label: media.playing ? l10n.mediaPause : l10n.mediaPlay,
         glyph: media.playing ? LucideIcons.pause : LucideIcons.play,
         color: widget.accent.color,
-        enabled: media.playing ? media.canPause : media.canPlay,
+        enabled:
+            media.available && (media.playing ? media.canPause : media.canPlay),
         prominent: true,
         onPressed: bloc.playPause,
       ),
@@ -269,7 +281,7 @@ class _MediaPillState extends State<MediaPill> {
         label: l10n.mediaNext,
         glyph: LucideIcons.skipForward,
         color: widget.accent.color,
-        enabled: media.canGoNext,
+        enabled: media.available && media.canGoNext,
         onPressed: bloc.next,
       ),
     ];
@@ -373,7 +385,12 @@ class _MediaPillState extends State<MediaPill> {
                               maxLines: 1,
                               softWrap: false,
                               overflow: TextOverflow.ellipsis,
-                              style: ShellText.systemBarValue,
+                              style: idle
+                                  ? ShellText.systemBarValue.copyWith(
+                                      color: ShellMediaColors
+                                          .lightForegroundSecondary,
+                                    )
+                                  : ShellText.systemBarValue,
                             ),
                           ),
                           if (showSecondaryText) ...[

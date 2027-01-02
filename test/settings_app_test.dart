@@ -3263,6 +3263,29 @@ void main() {
     await tester.pump();
     expect(bloc.settings.media.volumeOsd, MediaOptions.defaultVolumeOsd);
 
+    final autoHideToggle = find.byKey(
+      const ValueKey<String>('media-auto-hide'),
+    );
+    await tester.ensureVisible(autoHideToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(autoHideToggle);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(bloc.settings.media.autoHide, isFalse);
+    final resetAutoHide = find.byKey(
+      const ValueKey<String>('reset-media-auto-hide'),
+    );
+    await tester.ensureVisible(resetAutoHide);
+    await tester.pumpAndSettle();
+    await tester.tap(resetAutoHide);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(bloc.settings.media.autoHide, MediaOptions.defaultAutoHide);
+    expect(
+      find.text('Hide the media pill when no player is playing or paused.'),
+      findsOneWidget,
+    );
+
     await openOptions('opencode');
     final weekly = find.byKey(const ValueKey<String>('opencode-meter-weekly'));
     await tester.ensureVisible(weekly);

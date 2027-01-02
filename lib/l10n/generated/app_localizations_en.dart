@@ -203,6 +203,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mediaNext => 'Next track';
 
   @override
+  String get mediaNothingPlaying => 'Nothing playing';
+
+  @override
   String workspaceLabel(String workspace) {
     return 'Workspace $workspace';
   }
@@ -674,6 +677,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsVolumeOsd => 'Volume overlay';
+
+  @override
+  String get settingsMediaAutoHide => 'Auto-hide when idle';
+
+  @override
+  String get settingsMediaAutoHideHint =>
+      'Hide the media pill when no player is playing or paused.';
 
   @override
   String get mediaMuted => 'Muted';
