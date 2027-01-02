@@ -280,6 +280,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsAppearanceBlur => 'Hosted blur';
 
   @override
+  String get settingsAppearancePopupOpacity => 'Popup opacity';
+
+  @override
+  String get settingsAppearancePopupOpacityCaption =>
+      'Opacity of the calendar and weather forecast popups.';
+
+  @override
   String get settingsAppearancePerDisplay => 'Per display';
 
   @override

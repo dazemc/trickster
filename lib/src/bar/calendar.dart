@@ -7,6 +7,7 @@ import 'package:trickster/src/bar/overlay_panel.dart';
 import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/locale.dart';
 import 'package:trickster/src/state/calendar_bloc.dart';
+import 'package:trickster/src/state/settings_bloc.dart';
 import 'package:trickster/src/theme/accent.dart';
 import 'package:trickster/src/theme/tokens.dart';
 
@@ -135,13 +136,20 @@ class _CalendarPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final locale = Localizations.localeOf(context).toLanguageTag();
+    final popupOpacity = context.select(
+      (SettingsBloc bloc) => bloc.state.appearance.popupOpacity,
+    );
     final first = DateTime(month.year, month.month);
     // Monday-first grid; the leading days come from the previous month.
     final lead = first.weekday - 1;
     final start = first.subtract(Duration(days: lead));
     final today = DateTime.now();
     return DecoratedBox(
-      decoration: overlayPanelDecoration(context, accent),
+      decoration: overlayPanelDecoration(
+        context,
+        accent,
+        opacity: popupOpacity,
+      ),
       child: Padding(
         padding: const EdgeInsets.all(10),
         child: SizedBox(

@@ -3603,6 +3603,52 @@ void main() {
     expect(bloc.settings.appearance.blur, isTrue);
   });
 
+  testWidgets('appearance popup opacity slider writes and resets', (
+    tester,
+  ) async {
+    final bloc = await _bloc(file);
+    addTearDown(bloc.close);
+    await _pump(tester, bloc);
+    expect(bloc.settings.appearance.popupOpacity, 1);
+    expect(find.text('Popup opacity'), findsOneWidget);
+    expect(
+      find.text('Opacity of the calendar and weather forecast popups.'),
+      findsOneWidget,
+    );
+
+    final slider = find.byKey(
+      const ValueKey<String>('appearance-popup-opacity'),
+    );
+    await tester.ensureVisible(slider);
+    await tester.pumpAndSettle();
+    final rect = tester.getRect(slider);
+    await tester.tapAt(Offset(rect.center.dx, rect.center.dy));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(bloc.settings.appearance.popupOpacity, closeTo(0.5, 0.0001));
+    expect(find.text('50%'), findsOneWidget);
+    expect(
+      BarSettings.decode(file.readAsStringSync()).appearance.popupOpacity,
+      0.5,
+    );
+
+    final reset = find.byKey(
+      const ValueKey<String>('reset-appearance-popup-opacity'),
+    );
+    await tester.ensureVisible(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(reset);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(bloc.settings.appearance.popupOpacity, 1);
+    expect(find.text('100%'), findsOneWidget);
+    expect(file.readAsStringSync(), contains('"popup_opacity"'));
+    expect(
+      BarSettings.decode(file.readAsStringSync()).appearance.popupOpacity,
+      1,
+    );
+  });
+
   testWidgets('appearance target edits one display and resets', (tester) async {
     final bloc = await _bloc(file);
     addTearDown(bloc.close);

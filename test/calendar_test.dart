@@ -77,6 +77,7 @@ Future<void> _pumpSurface(
   Size size = const Size(800, 600),
   bool hostedBlur = true,
   bool hostBlur = true,
+  double popupOpacity = 1,
 }) async {
   calendar.add(_request(click: click, side: side, thickness: thickness));
   await tester.pumpWidget(
@@ -84,7 +85,12 @@ Future<void> _pumpSurface(
       providers: [
         BlocProvider(
           create: (_) => SettingsBloc(
-            BarSettings(appearance: AppearanceOptions(blur: hostedBlur)),
+            BarSettings(
+              appearance: AppearanceOptions(
+                blur: hostedBlur,
+                popupOpacity: popupOpacity,
+              ),
+            ),
           ),
         ),
         BlocProvider(
@@ -507,6 +513,27 @@ void main() {
     final decoration = _panelDecoration(tester);
     expect(decoration.color, _accent.cardFill());
     expect(decoration.gradient, isNull);
+  });
+
+  testWidgets('the panel scales its fill alpha with popup opacity', (
+    tester,
+  ) async {
+    final calendar = CalendarBloc(layerShell: _RecordingLayerShell());
+    addTearDown(calendar.close);
+    await _pumpSurface(tester, calendar, popupOpacity: 0.5);
+
+    final glass = _panelDecoration(tester);
+    final gradient = glass.gradient! as LinearGradient;
+    expect(gradient.colors[0].a, closeTo(0.15, 1e-3));
+    expect(gradient.colors[1].a, closeTo(0.13, 1e-3));
+
+    final noBlur = CalendarBloc(layerShell: _RecordingLayerShell());
+    addTearDown(noBlur.close);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pumpSurface(tester, noBlur, hostedBlur: false, popupOpacity: 0.5);
+    final filled = _panelDecoration(tester);
+    expect(filled.color, _accent.cardFill().withValues(alpha: 0.5));
+    expect(filled.gradient, isNull);
   });
 
   testWidgets('tapping the clock opens the calendar', (tester) async {

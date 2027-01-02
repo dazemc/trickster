@@ -124,6 +124,24 @@ class _AppearancePageState extends State<AppearancePage> {
     );
   }
 
+  void _applyPopupOpacity(
+    SettingsAppBloc controller,
+    double percent, {
+    bool immediate = false,
+  }) {
+    final clamped = percent.clamp(0.0, 100.0).toDouble();
+    final opacity = (clamped / 5).round() * 5 / 100;
+    BarSettings change(BarSettings settings) => settings.copyWith(
+      appearance: settings.appearance.copyWith(popupOpacity: opacity),
+    );
+    final saver = _saverFor(controller);
+    if (immediate) {
+      saver.applyNow(change, coalesceKey: 'appearance-popup-opacity');
+    } else {
+      saver.apply(change, coalesceKey: 'appearance-popup-opacity');
+    }
+  }
+
   Future<void> _chooseAccentImage(SettingsAppBloc controller) async {
     final path = await LayerShell().pickImageFile();
     if (!mounted || path == null) {
@@ -205,6 +223,7 @@ class _AppearancePageState extends State<AppearancePage> {
       overrides,
       blur,
       accentImage,
+      popupOpacity,
       outputs,
     ) = context.select(
       (SettingsAppBloc bloc) => (
@@ -214,6 +233,7 @@ class _AppearancePageState extends State<AppearancePage> {
         bloc.state.settings.displayAppearance,
         bloc.state.settings.appearance.blur,
         bloc.state.settings.appearance.accentImage,
+        bloc.state.settings.appearance.popupOpacity,
         bloc.state.availableOutputs,
       ),
     );
@@ -449,6 +469,74 @@ class _AppearancePageState extends State<AppearancePage> {
                 appearance: settings.appearance.copyWith(blur: true),
               ),
             ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        SettingsCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      l10n.settingsAppearancePopupOpacity,
+                      style: ShellText.systemBarCaption.copyWith(
+                        color: ShellMediaColors.lightForegroundSecondary,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${(popupOpacity * 100).round()}%',
+                    key: const ValueKey<String>(
+                      'appearance-popup-opacity-value',
+                    ),
+                    style: ShellText.systemBarValue,
+                  ),
+                  const SizedBox(width: 12),
+                  SettingsResetButton(
+                    key: const ValueKey<String>(
+                      'reset-appearance-popup-opacity',
+                    ),
+                    label: l10n.settingsResetOption(
+                      l10n.settingsAppearancePopupOpacity,
+                    ),
+                    enabled:
+                        popupOpacity < AppearanceOptions.defaultPopupOpacity,
+                    onPressed: () => _saverFor(controller).applyNow(
+                      (settings) => settings.copyWith(
+                        appearance: settings.appearance.copyWith(
+                          popupOpacity: AppearanceOptions.defaultPopupOpacity,
+                        ),
+                      ),
+                      coalesceKey: 'appearance-popup-opacity',
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SettingsSlider(
+                key: const ValueKey<String>('appearance-popup-opacity'),
+                value: popupOpacity * 100,
+                min: 0,
+                max: 100,
+                label: l10n.settingsAppearancePopupOpacity,
+                semanticsValueBuilder: (value) => '${value.round()}%',
+                semanticsStep: 5,
+                onChanged: (value) => _applyPopupOpacity(controller, value),
+                onChangeEnd: (value) =>
+                    _applyPopupOpacity(controller, value, immediate: true),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                l10n.settingsAppearancePopupOpacityCaption,
+                style: ShellText.systemBarCaption.copyWith(
+                  color: ShellMediaColors.lightForegroundSecondary.withValues(
+                    alpha: 0.7,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],

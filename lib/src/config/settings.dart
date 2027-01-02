@@ -947,7 +947,11 @@ class ClockOptions extends Equatable {
 
 /// Typed options for the strip's material.
 class AppearanceOptions extends Equatable {
-  const AppearanceOptions({this.blur = true, this.accentImage});
+  const AppearanceOptions({
+    this.blur = true,
+    this.accentImage,
+    this.popupOpacity = defaultPopupOpacity,
+  });
 
   /// Whether the pills may sit on the compositor's blur when the host
   /// advertises it; false forces the opaque fill.
@@ -957,21 +961,35 @@ class AppearanceOptions extends Equatable {
   /// null samples the host wallpaper or the grim screenshot fallback.
   final String? accentImage;
 
-  @override
-  List<Object?> get props => [blur, accentImage];
+  /// Opacity of the calendar and weather forecast popup fills; `1` is the
+  /// shipped full look.
+  final double popupOpacity;
 
-  AppearanceOptions copyWith({bool? blur, Object? accentImage = _unset}) {
+  static const double defaultPopupOpacity = 1;
+
+  @override
+  List<Object?> get props => [blur, accentImage, popupOpacity];
+
+  AppearanceOptions copyWith({
+    bool? blur,
+    Object? accentImage = _unset,
+    double? popupOpacity,
+  }) {
     return AppearanceOptions(
       blur: blur ?? this.blur,
       accentImage: identical(accentImage, _unset)
           ? this.accentImage
           : accentImage as String?,
+      popupOpacity: (popupOpacity ?? this.popupOpacity)
+          .clamp(0.0, 1.0)
+          .toDouble(),
     );
   }
 
   Map<String, Object?> toJson() => {
     'blur': blur,
     if (accentImage != null) 'accent_image': accentImage,
+    'popup_opacity': popupOpacity,
   };
 
   static AppearanceOptions fromJson(Object? json) {
@@ -987,10 +1005,19 @@ class AppearanceOptions extends Equatable {
         'settings.appearance.accent_image must be a string or null',
       );
     }
+    final popupOpacity = json['popup_opacity'];
+    if (popupOpacity != null && popupOpacity is! num) {
+      throw const FormatException(
+        'settings.appearance.popup_opacity must be a number',
+      );
+    }
     final trimmed = accentImage is String ? accentImage.trim() : null;
     return AppearanceOptions(
       blur: (json['blur'] as bool?) ?? true,
       accentImage: trimmed == null || trimmed.isEmpty ? null : trimmed,
+      popupOpacity: popupOpacity is num
+          ? popupOpacity.toDouble().clamp(0.0, 1.0).toDouble()
+          : defaultPopupOpacity,
     );
   }
 }

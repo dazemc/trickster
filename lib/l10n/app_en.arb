@@ -472,6 +472,14 @@
   "@settingsAppearanceBlur": {
     "description": "Toggle that lets pills blur the desktop when the host supports it."
   },
+  "settingsAppearancePopupOpacity": "Popup opacity",
+  "@settingsAppearancePopupOpacity": {
+    "description": "Label for the calendar and weather forecast popup opacity slider."
+  },
+  "settingsAppearancePopupOpacityCaption": "Opacity of the calendar and weather forecast popups.",
+  "@settingsAppearancePopupOpacityCaption": {
+    "description": "Caption under the popup opacity slider."
+  },
   "settingsAppearancePerDisplay": "Per display",
   "@settingsAppearancePerDisplay": {
     "description": "Caption above the appearance target chips."

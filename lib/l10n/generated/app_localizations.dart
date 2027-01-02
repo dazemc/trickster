@@ -546,6 +546,18 @@ abstract class AppLocalizations {
   /// **'Hosted blur'**
   String get settingsAppearanceBlur;
 
+  /// Label for the calendar and weather forecast popup opacity slider.
+  ///
+  /// In en, this message translates to:
+  /// **'Popup opacity'**
+  String get settingsAppearancePopupOpacity;
+
+  /// Caption under the popup opacity slider.
+  ///
+  /// In en, this message translates to:
+  /// **'Opacity of the calendar and weather forecast popups.'**
+  String get settingsAppearancePopupOpacityCaption;
+
   /// Caption above the appearance target chips.
   ///
   /// In en, this message translates to:

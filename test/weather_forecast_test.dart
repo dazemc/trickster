@@ -149,6 +149,7 @@ Future<(WeatherBloc, SettingsBloc)> _pumpSurface(
   Size size = const Size(800, 600),
   bool hostedBlur = true,
   bool hostBlur = true,
+  double popupOpacity = 1,
   Locale locale = const Locale('en', 'US'),
 }) async {
   final weatherBloc = weather ?? WeatherBloc(initial: _sample());
@@ -158,7 +159,12 @@ Future<(WeatherBloc, SettingsBloc)> _pumpSurface(
   final settingsBloc =
       settings ??
       SettingsBloc(
-        BarSettings(appearance: AppearanceOptions(blur: hostedBlur)),
+        BarSettings(
+          appearance: AppearanceOptions(
+            blur: hostedBlur,
+            popupOpacity: popupOpacity,
+          ),
+        ),
       );
   if (settings == null) {
     addTearDown(settingsBloc.close);
@@ -792,6 +798,26 @@ void main() {
     await _pumpSurface(tester, noBlur, hostedBlur: false);
     final filled = _panelDecoration(tester);
     expect(filled.color, _accent.cardFill());
+    expect(filled.gradient, isNull);
+  });
+
+  testWidgets('the panel scales its fill alpha with popup opacity', (
+    tester,
+  ) async {
+    final forecast = WeatherForecastBloc(layerShell: _RecordingLayerShell());
+    addTearDown(forecast.close);
+    await _pumpSurface(tester, forecast, popupOpacity: 0.5);
+    final glass = _panelDecoration(tester);
+    final gradient = glass.gradient! as LinearGradient;
+    expect(gradient.colors[0].a, closeTo(0.15, 1e-3));
+    expect(gradient.colors[1].a, closeTo(0.13, 1e-3));
+
+    final noBlur = WeatherForecastBloc(layerShell: _RecordingLayerShell());
+    addTearDown(noBlur.close);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pumpSurface(tester, noBlur, hostedBlur: false, popupOpacity: 0.5);
+    final filled = _panelDecoration(tester);
+    expect(filled.color, _accent.cardFill().withValues(alpha: 0.5));
     expect(filled.gradient, isNull);
   });
 

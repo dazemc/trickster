@@ -803,6 +803,74 @@ void main() {
       },
     );
 
+    test(
+      'appearance popup opacity round-trips, clamps, and rejects non-numbers',
+      () {
+        const defaults = AppearanceOptions();
+        expect(defaults.popupOpacity, 1);
+        expect(defaults.toJson()['popup_opacity'], 1);
+
+        const configured = AppearanceOptions(blur: false, popupOpacity: 0.5);
+        final encoded = BarSettings(
+          revision: 3,
+          appearance: configured,
+        ).encode();
+        expect(encoded, contains('"popup_opacity": 0.5'));
+        final decoded = BarSettings.decode(encoded);
+        expect(decoded.appearance, configured);
+        expect(decoded.appearance.popupOpacity, 0.5);
+
+        expect(
+          BarSettings.decode(
+            '{"revision": 1, "appearance": {"popup_opacity": 1.5}}',
+          ).appearance.popupOpacity,
+          1,
+        );
+        expect(
+          BarSettings.decode(
+            '{"revision": 1, "appearance": {"popup_opacity": -0.25}}',
+          ).appearance.popupOpacity,
+          0,
+        );
+        expect(
+          BarSettings.decode(
+            '{"revision": 1, "appearance": {"popup_opacity": 0}}',
+          ).appearance.popupOpacity,
+          0,
+        );
+        expect(
+          BarSettings.decode(
+            '{"revision": 1, "appearance": {"popup_opacity": 1}}',
+          ).appearance.popupOpacity,
+          1,
+        );
+        expect(
+          () => BarSettings.decode(
+            '{"revision": 1, "appearance": {"popup_opacity": "0.5"}}',
+          ),
+          throwsFormatException,
+        );
+        expect(
+          () => BarSettings.decode(
+            '{"revision": 1, "appearance": {"popup_opacity": true}}',
+          ),
+          throwsFormatException,
+        );
+        expect(
+          () => BarSettings.decode(
+            '{"revision": 1, "appearance": {"popup_opacity": []}}',
+          ),
+          throwsFormatException,
+        );
+
+        expect(configured.copyWith().popupOpacity, 0.5);
+        expect(configured.copyWith(blur: true).popupOpacity, 0.5);
+        expect(configured.copyWith(popupOpacity: 0.25).popupOpacity, 0.25);
+        expect(configured.copyWith(popupOpacity: 2).popupOpacity, 1);
+        expect(defaults.copyWith(popupOpacity: -1).popupOpacity, 0);
+      },
+    );
+
     test('pip styles round-trip and reject unknown values', () {
       for (final style in PipStyle.values) {
         final settings = BarSettings(

@@ -157,8 +157,15 @@ class _WeatherForecastPanel extends StatelessWidget {
     final location = context.select(
       (SettingsBloc bloc) => bloc.state.weather.location,
     );
+    final popupOpacity = context.select(
+      (SettingsBloc bloc) => bloc.state.appearance.popupOpacity,
+    );
     return DecoratedBox(
-      decoration: overlayPanelDecoration(context, accent),
+      decoration: overlayPanelDecoration(
+        context,
+        accent,
+        opacity: popupOpacity,
+      ),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: SizedBox(

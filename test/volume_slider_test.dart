@@ -65,6 +65,7 @@ Future<void> _pumpSurface(
   VolumeSliderBloc slider,
   SinkVolumeBloc volume, {
   int volumeStep = MediaOptions.defaultVolumeStep,
+  double popupOpacity = 1,
 }) async {
   slider.add(_request());
   await tester.pumpWidget(
@@ -73,7 +74,10 @@ Future<void> _pumpSurface(
         BlocProvider(
           create: (_) => SettingsBloc(
             BarSettings(
-              appearance: const AppearanceOptions(blur: true),
+              appearance: AppearanceOptions(
+                blur: true,
+                popupOpacity: popupOpacity,
+              ),
               media: MediaOptions(volumeStep: volumeStep),
             ),
           ),
@@ -237,5 +241,26 @@ void main() {
       find.byKey(const ValueKey<String>('volume-slider-panel')),
       findsNothing,
     );
+  });
+
+  testWidgets('popup opacity leaves the volume slider panel unchanged', (
+    tester,
+  ) async {
+    final slider = VolumeSliderBloc(layerShell: _RecordingLayerShell());
+    addTearDown(slider.close);
+    final volume = SinkVolumeBloc(volume: FakePipeWireVolume());
+    addTearDown(volume.close);
+    await _pumpSurface(tester, slider, volume, popupOpacity: 0);
+
+    final decoration =
+        tester
+                .widget<DecoratedBox>(
+                  find.byKey(const ValueKey<String>('volume-slider-panel')),
+                )
+                .decoration
+            as BoxDecoration;
+    final gradient = decoration.gradient! as LinearGradient;
+    expect(gradient.colors[0].a, closeTo(0.30, 1e-3));
+    expect(gradient.colors[1].a, closeTo(0.26, 1e-3));
   });
 }

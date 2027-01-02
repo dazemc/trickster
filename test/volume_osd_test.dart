@@ -360,7 +360,9 @@ void main() {
             providers: [
               BlocProvider(
                 create: (_) => SettingsBloc(
-                  const BarSettings(appearance: AppearanceOptions(blur: true)),
+                  const BarSettings(
+                    appearance: AppearanceOptions(blur: true, popupOpacity: 0),
+                  ),
                 ),
               ),
               BlocProvider(
@@ -391,6 +393,16 @@ void main() {
         find.byKey(const ValueKey<String>('volume-osd-panel')),
         findsOneWidget,
       );
+      final decoration =
+          tester
+                  .widget<DecoratedBox>(
+                    find.byKey(const ValueKey<String>('volume-osd-panel')),
+                  )
+                  .decoration
+              as BoxDecoration;
+      final panelGradient = decoration.gradient! as LinearGradient;
+      expect(panelGradient.colors[0].a, closeTo(0.30, 1e-3));
+      expect(panelGradient.colors[1].a, closeTo(0.26, 1e-3));
       expect(find.text('50%'), findsOneWidget);
       expect(find.byIcon(LucideIcons.volume1), findsOneWidget);
       expect(

@@ -277,6 +277,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsAppearanceBlur => '毛玻璃';
 
   @override
+  String get settingsAppearancePopupOpacity => '弹出面板不透明度';
+
+  @override
+  String get settingsAppearancePopupOpacityCaption => '日历与天气预报弹出面板的不透明度。';
+
+  @override
   String get settingsAppearancePerDisplay => '每个显示器';
 
   @override
