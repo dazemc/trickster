@@ -266,8 +266,8 @@ The document carries:
   forecast (localized weekday/date, condition icon, high/low in the configured
   units, condition, chance of rain, sunrise/sunset when present). The open
   panel reads live `WeatherBloc`/`SettingsBloc` state so the 15-minute refresh
-  and unit changes update it in place; its `Open wttr.in` action still opens
-  the forecast page through `xdg-open`.
+  and unit changes update it in place. Tapping the weather pill only opens
+  this forecast overlay and never launches a browser.
 - `locale`: `en` or `zh`; null follows the system.
 
 **Multi-bar editing.** The settings Displays page lists every effective bar as
