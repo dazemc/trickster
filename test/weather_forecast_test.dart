@@ -440,6 +440,39 @@ void main() {
         findsOneWidget,
       );
     }
+    final day1 = tester.getRect(
+      find.byKey(const ValueKey<String>('weather-forecast-day-2027-01-01')),
+    );
+    final day2 = tester.getRect(
+      find.byKey(const ValueKey<String>('weather-forecast-day-2027-01-02')),
+    );
+    final day3 = tester.getRect(
+      find.byKey(const ValueKey<String>('weather-forecast-day-2027-01-03')),
+    );
+    expect(day1.left, lessThan(day2.left));
+    expect(day2.left, lessThan(day3.left));
+    expect(day1.right, lessThanOrEqualTo(day2.left));
+    expect(day2.right, lessThanOrEqualTo(day3.left));
+    expect(day1.top, moreOrLessEquals(day2.top));
+    expect(day2.top, moreOrLessEquals(day3.top));
+    expect(day1.height, moreOrLessEquals(day3.height));
+    expect(tester.getRect(find.text('Tokyo')).bottom, lessThan(day1.top));
+    final high1 = tester.getRect(
+      find.byKey(const ValueKey<String>('weather-forecast-high-2027-01-01')),
+    );
+    final low1 = tester.getRect(
+      find.byKey(const ValueKey<String>('weather-forecast-low-2027-01-01')),
+    );
+    final date1 = tester.getRect(find.text('Fri, Jan 1'));
+    final rain1 = tester.getRect(find.textContaining('Rain 10%'));
+    final sunrise1 = tester.getRect(find.textContaining('Sunrise 07:00'));
+    final sunset1 = tester.getRect(find.textContaining('Sunset 16:30'));
+    expect(date1.bottom, lessThan(high1.top));
+    expect(high1.center.dy, moreOrLessEquals(low1.center.dy));
+    expect(high1.top, lessThan(rain1.top));
+    expect(rain1.bottom, lessThanOrEqualTo(sunrise1.top));
+    expect(sunrise1.bottom, lessThanOrEqualTo(sunset1.top));
+    expect(tester.widget<Text>(find.text('Sunny')).maxLines, 2);
     expect(find.text('Fri, Jan 1'), findsOneWidget);
     expect(find.text('Sat, Jan 2'), findsOneWidget);
     expect(find.text('Sun, Jan 3'), findsOneWidget);
@@ -580,6 +613,46 @@ void main() {
     );
     expect(find.textContaining('Rain '), findsNothing);
     expect(find.textContaining('Sunrise '), findsNothing);
+  });
+
+  testWidgets('renders at most three forecast day columns', (tester) async {
+    final base = _sample();
+    final weather = WeatherBloc(
+      initial: WeatherSample(
+        available: true,
+        celsius: 12,
+        fahrenheit: 53.6,
+        code: 116,
+        condition: 'Partly cloudy',
+        location: 'Tokyo',
+        forecast: [
+          ...base.forecast,
+          WeatherForecastDay(
+            date: DateTime(2027, 1, 4),
+            minCelsius: 3,
+            maxCelsius: 12,
+            code: 113,
+            condition: 'Sunny',
+            chanceOfRain: 5,
+          ),
+        ],
+      ),
+    );
+    addTearDown(weather.close);
+    final forecast = WeatherForecastBloc(layerShell: _RecordingLayerShell());
+    addTearDown(forecast.close);
+    await _pumpSurface(tester, forecast, weather: weather);
+
+    for (final date in ['2027-01-01', '2027-01-02', '2027-01-03']) {
+      expect(
+        find.byKey(ValueKey<String>('weather-forecast-day-$date')),
+        findsOneWidget,
+      );
+    }
+    expect(
+      find.byKey(const ValueKey<String>('weather-forecast-day-2027-01-04')),
+      findsNothing,
+    );
   });
 
   testWidgets('an unavailable sample keeps the panel with a message', (

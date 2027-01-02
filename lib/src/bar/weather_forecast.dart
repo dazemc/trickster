@@ -20,7 +20,7 @@ import 'package:trickster/src/state/weather_forecast_bloc.dart';
 import 'package:trickster/src/theme/accent.dart';
 import 'package:trickster/src/theme/tokens.dart';
 
-const double _panelWidth = 360;
+const double _panelWidth = 420;
 
 /// The readable summary of one forecast day for screen readers.
 String weatherForecastDaySemantics(
@@ -235,14 +235,11 @@ class _ForecastBody extends StatelessWidget {
           if (hasCurrent && sample.forecast.isNotEmpty) ...[
             const SizedBox(height: 8),
             const _ForecastDivider(),
-            for (var index = 0; index < sample.forecast.length; index++) ...[
-              if (index > 0) const _ForecastDivider(),
-              _ForecastDayRow(
-                day: sample.forecast[index],
-                units: units,
-                locale: locale,
-              ),
-            ],
+            _ForecastDays(
+              days: sample.forecast.take(3).toList(growable: false),
+              units: units,
+              locale: locale,
+            ),
           ],
           const SizedBox(height: 8),
           const _ForecastDivider(),
@@ -347,8 +344,57 @@ class _ForecastHeader extends StatelessWidget {
   }
 }
 
-class _ForecastDayRow extends StatelessWidget {
-  const _ForecastDayRow({
+class _ForecastDays extends StatelessWidget {
+  const _ForecastDays({
+    required this.days,
+    required this.units,
+    required this.locale,
+  });
+
+  final List<WeatherForecastDay> days;
+  final WeatherUnits units;
+  final String locale;
+
+  @override
+  Widget build(BuildContext context) {
+    final children = <Widget>[];
+    for (var index = 0; index < days.length; index++) {
+      if (index > 0) {
+        children.add(const _ForecastColumnDivider());
+      }
+      children.add(
+        Expanded(
+          child: _ForecastDayColumn(
+            day: days[index],
+            units: units,
+            locale: locale,
+          ),
+        ),
+      );
+    }
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+}
+
+class _ForecastColumnDivider extends StatelessWidget {
+  const _ForecastColumnDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox(
+      width: 1,
+      child: ColoredBox(color: ShellMediaColors.glassSurface),
+    );
+  }
+}
+
+class _ForecastDayColumn extends StatelessWidget {
+  const _ForecastDayColumn({
     required this.day,
     required this.units,
     required this.locale,
@@ -368,15 +414,11 @@ class _ForecastDayRow extends StatelessWidget {
         '${day.date.month.toString().padLeft(2, '0')}-'
         '${day.date.day.toString().padLeft(2, '0')}';
     final condition = day.condition;
-    final details = <String>[
-      if (day.chanceOfRain case final rain?) l10n.weatherChanceOfRain(rain),
-      if (day.sunrise case final sunrise? when sunrise.isNotEmpty)
-        l10n.weatherSunrise(sunrise),
-      if (day.sunset case final sunset? when sunset.isNotEmpty)
-        l10n.weatherSunset(sunset),
-    ];
     final secondaryStyle = ShellText.systemBarCaption.copyWith(
       color: ShellMediaColors.lightForegroundSecondary,
+    );
+    final detailStyle = secondaryStyle.copyWith(
+      color: ShellMediaColors.lightForegroundSecondary.withValues(alpha: 0.8),
     );
     return Semantics(
       container: true,
@@ -384,80 +426,98 @@ class _ForecastDayRow extends StatelessWidget {
       child: ExcludeSemantics(
         child: Padding(
           key: ValueKey<String>('weather-forecast-day-$dateKey'),
-          padding: const EdgeInsets.symmetric(vertical: 7),
-          child: Row(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
+              Text(
+                DateFormat.MMMEd(locale).format(day.date),
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: ShellText.systemBarValue,
+              ),
+              const SizedBox(height: 6),
               Icon(
                 weatherCodeIcon(day.code),
-                size: 20,
+                size: 22,
                 color: ShellMediaColors.lightForeground,
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              const SizedBox(height: 6),
+              if (high != null || low != null)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            DateFormat.MMMEd(locale).format(day.date),
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.ellipsis,
-                            style: ShellText.systemBarValue,
-                          ),
+                    if (high != null)
+                      Text(
+                        l10n.weatherDegrees('${high.round()}'),
+                        key: ValueKey<String>(
+                          'weather-forecast-high-$dateKey',
                         ),
-                        if (high != null)
-                          Text(
-                            l10n.weatherDegrees('${high.round()}'),
-                            key: ValueKey<String>(
-                              'weather-forecast-high-$dateKey',
-                            ),
-                            style: ShellText.systemBarValue,
-                          ),
-                        if (high != null && low != null)
-                          Text(' / ', style: secondaryStyle),
-                        if (low != null)
-                          Text(
-                            l10n.weatherDegrees('${low.round()}'),
-                            key: ValueKey<String>(
-                              'weather-forecast-low-$dateKey',
-                            ),
-                            style: ShellText.systemBarValue.copyWith(
-                              color: ShellMediaColors.lightForegroundSecondary,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                      ],
-                    ),
-                    if (condition != null && condition.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          condition,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                          style: secondaryStyle,
-                        ),
+                        style: ShellText.systemBarValue,
                       ),
-                    if (details.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          details.join(' · '),
-                          maxLines: 2,
-                          style: secondaryStyle.copyWith(
-                            color: ShellMediaColors.lightForegroundSecondary
-                                .withValues(alpha: 0.8),
-                          ),
+                    if (high != null && low != null)
+                      Text(' / ', style: secondaryStyle),
+                    if (low != null)
+                      Text(
+                        l10n.weatherDegrees('${low.round()}'),
+                        key: ValueKey<String>('weather-forecast-low-$dateKey'),
+                        style: ShellText.systemBarValue.copyWith(
+                          color: ShellMediaColors.lightForegroundSecondary,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                   ],
                 ),
-              ),
+              if (condition != null && condition.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    condition,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: secondaryStyle,
+                  ),
+                ),
+              if (day.chanceOfRain case final rain?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    l10n.weatherChanceOfRain(rain),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: detailStyle,
+                  ),
+                ),
+              if (day.sunrise case final sunrise? when sunrise.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    l10n.weatherSunrise(sunrise),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: detailStyle,
+                  ),
+                ),
+              if (day.sunset case final sunset? when sunset.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    l10n.weatherSunset(sunset),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: detailStyle,
+                  ),
+                ),
             ],
           ),
         ),
