@@ -215,9 +215,9 @@ The document carries:
   the stale entry stays selectable and resettable without the monitor
   attached;
 - `appearance`, `workspaces`, `apps`, `cpu`, `ram`, `temperature`, `disk`,
-  `clock`, `battery`, `network`, `gpu`, `vram`, `media`, `opencode`: nested
-  module options. Measurement metric pills paint a Lucide glyph in the caption
-  slot for generic captions; configured device/custom captions add text beside
+  `clock`, `battery`, `network`, `gpu`, `vram`, `media`, `opencode`, `weather`:
+  nested module options. Measurement metric pills paint a Lucide glyph in the
+  caption slot for generic captions; configured device/custom captions add text beside
   it, and tooltips/semantics keep the full readable label; clock and workspaces
   keep their text/rail presentation;
 - `appearance.accent_image`: trimmed string path or null. When set while the
@@ -235,6 +235,15 @@ The document carries:
   level track. Production `PipeWireVolume` handles share one reference-counted
   process-wide core (native start on 0→1, stop on 1→0, latest reading
   replayed), so a media-provider swap cannot stop or clear a live watcher;
+- `weather.location` (trimmed city/place string or null) and `weather.units`
+  (`celsius` or `fahrenheit`, default `celsius`). Absent defaults are omitted
+  from the encoded `weather` object; decode is strict (non-object block,
+  non-string location, or unknown unit throws `FormatException`; an
+  empty/whitespace location normalizes to null). `weather` is in
+  `knownModules` with the default trailing zone: an omitted `modules` list
+  includes it, while an explicit existing list keeps its contents. Changing
+  location recycles `WeatherBloc`; units select which stored scale the pill
+  paints without refetching.
 - `locale`: `en` or `zh`; null follows the system.
 
 **Multi-bar editing.** The settings Displays page lists every effective bar as
