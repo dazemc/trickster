@@ -148,8 +148,8 @@ sign-off.
 
 - **Overlay count.** AGENTS says one transient overlay surface while a tray
   menu is open. The bar creates independent fullscreen overlays for menus,
-  tooltips, the calendar, the volume slider, and the automatic click-through
-  volume OSD. Amend the surface description.
+  tooltips, the calendar, the weather forecast, the volume slider, and the
+  automatic click-through volume OSD. Amend the surface description.
 
 - **`LayershellWindowController` does not exist.** AGENTS names it as a
   disposable resource. The tree uses `LayerShell`; there is no such controller
