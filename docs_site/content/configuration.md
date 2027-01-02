@@ -149,10 +149,11 @@ to the settings process environment.
   as the wallpaper (minority highlights, not the dominant background),
   strongest first.
 - `appearance.popup_opacity` (number 0–1, default `1`) — opacity of the
-  calendar and weather forecast popup fills. The fill alpha scales (hosted-blur
-  gradient or opaque accent fill) while the border, radius, and shadow stay
-  unchanged; the volume slider and volume OSD are unaffected. The Appearance
-  tab offers a percentage slider and reset to 100%.
+  calendar and weather forecast panel fills: `0` is fully transparent and `1`
+  fully opaque. The fill is the accent panel fill with that alpha instead of
+  the hosted-blur glass gradient, while the border, radius, and shadow stay
+  unchanged; the volume slider and volume OSD keep their glass look. The
+  Appearance tab offers a percentage slider and reset to 100%.
 - `module_placement` (optional object) — per-module zone along the strip's
   main axis: `leading`, `center`, or `trailing`. Defaults: Apps leads, the
   workspace rail centers, and every other module trails. The settings
