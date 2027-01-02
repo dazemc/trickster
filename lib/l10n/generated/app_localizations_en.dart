@@ -1107,9 +1107,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get weatherUnavailable => 'Weather unavailable';
 
   @override
-  String get weatherForecastOpenWttr => 'Open wttr.in';
-
-  @override
   String weatherChanceOfRain(int value) {
     return 'Rain $value%';
   }

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -12,7 +10,6 @@ import 'package:trickster/src/bar/weather.dart';
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/locale.dart';
-import 'package:trickster/src/platform/weather_url.dart';
 import 'package:trickster/src/services/weather.dart';
 import 'package:trickster/src/state/settings_bloc.dart';
 import 'package:trickster/src/state/weather_bloc.dart';
@@ -157,9 +154,6 @@ class _WeatherForecastPanel extends StatelessWidget {
     final units = context.select(
       (SettingsBloc bloc) => bloc.state.weather.units,
     );
-    final location = context.select(
-      (SettingsBloc bloc) => bloc.state.weather.location,
-    );
     final popupOpacity = context.select(
       (SettingsBloc bloc) => bloc.state.appearance.popupOpacity,
     );
@@ -174,12 +168,8 @@ class _WeatherForecastPanel extends StatelessWidget {
         child: SizedBox(
           width: _panelWidth,
           child: BlocBuilder<WeatherBloc, WeatherSample>(
-            builder: (context, sample) => _ForecastBody(
-              accent: accent,
-              sample: sample,
-              units: units,
-              location: location,
-            ),
+            builder: (context, sample) =>
+                _ForecastBody(accent: accent, sample: sample, units: units),
           ),
         ),
       ),
@@ -192,13 +182,11 @@ class _ForecastBody extends StatelessWidget {
     required this.accent,
     required this.sample,
     required this.units,
-    required this.location,
   });
 
   final WallpaperAccent accent;
   final WeatherSample sample;
   final WeatherUnits units;
-  final String? location;
 
   @override
   Widget build(BuildContext context) {
@@ -251,17 +239,6 @@ class _ForecastBody extends StatelessWidget {
               locale: locale,
             ),
           ],
-          const SizedBox(height: 8),
-          const _ForecastDivider(),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: _ForecastAction(
-              key: const ValueKey<String>('weather-forecast-open-wttr'),
-              label: l10n.weatherForecastOpenWttr,
-              accent: accent,
-              onPressed: () => unawaited(launchWeatherPage(location: location)),
-            ),
-          ),
         ],
       ),
     );
@@ -463,9 +440,7 @@ class _ForecastDayColumn extends StatelessWidget {
                     if (high != null)
                       Text(
                         l10n.weatherDegrees('${high.round()}'),
-                        key: ValueKey<String>(
-                          'weather-forecast-high-$dateKey',
-                        ),
+                        key: ValueKey<String>('weather-forecast-high-$dateKey'),
                         style: ShellText.systemBarValue,
                       ),
                     if (high != null && low != null)
@@ -529,46 +504,6 @@ class _ForecastDayColumn extends StatelessWidget {
                   ),
                 ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ForecastAction extends StatelessWidget {
-  const _ForecastAction({
-    required this.label,
-    required this.accent,
-    required this.onPressed,
-    super.key,
-  });
-
-  final String label;
-  final WallpaperAccent accent;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: label,
-      onTap: onPressed,
-      child: ExcludeSemantics(
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onPressed,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
-              child: Text(
-                label,
-                style: ShellText.systemBarCaption.copyWith(
-                  color: accent.captionColor(),
-                ),
-              ),
-            ),
           ),
         ),
       ),

@@ -2004,12 +2004,6 @@ abstract class AppLocalizations {
   /// **'Weather unavailable'**
   String get weatherUnavailable;
 
-  /// Button text and accessible label for opening the wttr.in page from the forecast panel.
-  ///
-  /// In en, this message translates to:
-  /// **'Open wttr.in'**
-  String get weatherForecastOpenWttr;
-
   /// Chance of rain for one forecast day.
   ///
   /// In en, this message translates to:

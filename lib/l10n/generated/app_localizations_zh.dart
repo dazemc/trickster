@@ -1082,9 +1082,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get weatherUnavailable => '天气数据不可用';
 
   @override
-  String get weatherForecastOpenWttr => '打开 wttr.in';
-
-  @override
   String weatherChanceOfRain(int value) {
     return '降水概率 $value%';
   }

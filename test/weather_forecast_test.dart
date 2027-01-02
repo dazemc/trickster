@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -513,9 +515,9 @@ void main() {
     expect(find.textContaining('Sunset 16:30'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('weather-forecast-open-wttr')),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(find.text('Open wttr.in'), findsOneWidget);
+    expect(find.text('Open wttr.in'), findsNothing);
   });
 
   testWidgets('fahrenheit switches the current and forecast temperatures', (
@@ -680,7 +682,11 @@ void main() {
       find.byKey(const ValueKey<String>('weather-forecast-day-2027-01-01')),
       findsNothing,
     );
-    expect(find.text('Open wttr.in'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('weather-forecast-open-wttr')),
+      findsNothing,
+    );
+    expect(find.text('Open wttr.in'), findsNothing);
 
     await tester.tapAt(const Offset(4, 4));
     await tester.pumpAndSettle();
@@ -894,7 +900,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.bySemanticsLabel('Open wttr.in'), findsOneWidget);
+    expect(find.bySemanticsLabel('Open wttr.in'), findsNothing);
     handle.dispose();
   });
 
@@ -907,8 +913,31 @@ void main() {
     expect(find.bySemanticsLabel('天气预报'), findsOneWidget);
     expect(find.textContaining('降水概率 10%'), findsOneWidget);
     expect(find.textContaining('日出 07:00'), findsOneWidget);
-    expect(find.text('打开 wttr.in'), findsOneWidget);
-    expect(find.bySemanticsLabel('打开 wttr.in'), findsOneWidget);
+    expect(find.text('打开 wttr.in'), findsNothing);
+    expect(find.bySemanticsLabel('打开 wttr.in'), findsNothing);
     handle.dispose();
+  });
+
+  test('no weather code opens a browser', () {
+    expect(File('lib/src/platform/weather_url.dart').existsSync(), isFalse);
+    for (final path in <String>[
+      'lib/src/bar/weather.dart',
+      'lib/src/bar/weather_forecast.dart',
+      'lib/src/bar/bar.dart',
+    ]) {
+      final source = File(path).readAsStringSync();
+      expect(source, isNot(contains('launchWeatherPage')), reason: path);
+      expect(source, isNot(contains('weatherPageUri')), reason: path);
+      expect(source, isNot(contains('weather_url')), reason: path);
+    }
+    final forecastSource = File('lib/src/bar/weather_forecast.dart')
+        .readAsStringSync();
+    expect(forecastSource, isNot(contains('weather-forecast-open-wttr')));
+    expect(forecastSource, isNot(contains('weatherForecastOpenWttr')));
+    expect(forecastSource, isNot(contains('Process.start')));
+    expect(forecastSource, isNot(contains('xdg-open')));
+    final weatherSource = File('lib/src/bar/weather.dart').readAsStringSync();
+    expect(weatherSource, isNot(contains('Process.start')));
+    expect(weatherSource, isNot(contains('xdg-open')));
   });
 }

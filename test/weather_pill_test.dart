@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -221,6 +222,10 @@ void main() {
     expect(session.thickness, 34);
     expect(session.click.dx, moreOrLessEquals(pillRect.center.dx));
     expect(session.click.dy, moreOrLessEquals(pillRect.center.dy));
+    expect(
+      tester.widget<TricksterActionCard>(find.byType(TricksterActionCard)).hint,
+      'Opens the forecast',
+    );
   });
 
   testWidgets('tapping a grouped weather pill opens the forecast overlay', (
@@ -246,6 +251,23 @@ void main() {
     expect(forecast.state.isOpen, isTrue);
     expect(forecast.state.session!.side, SystemBarSide.top);
     expect(forecast.state.session!.thickness, 32);
+    expect(
+      tester.widget<TricksterActionCard>(find.byType(TricksterActionCard)).hint,
+      'Opens the forecast',
+    );
+  });
+
+  test('no weather source launches an external page', () {
+    expect(File('lib/src/platform/weather_url.dart').existsSync(), isFalse);
+    for (final path in <String>[
+      'lib/src/bar/weather.dart',
+      'lib/src/bar/weather_forecast.dart',
+      'lib/src/bar/bar.dart',
+    ]) {
+      final source = File(path).readAsStringSync();
+      expect(source, isNot(contains('launchWeatherPage')), reason: path);
+      expect(source, isNot(contains('weather_url')), reason: path);
+    }
   });
 
   testWidgets('the strip shows the pill and hides it when unavailable', (

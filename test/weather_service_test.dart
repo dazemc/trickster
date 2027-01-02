@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:trickster/src/platform/weather_url.dart';
 import 'package:trickster/src/services/weather.dart';
 import 'package:trickster/src/state/weather_bloc.dart';
 
@@ -39,10 +38,7 @@ Map<String, Object?> _forecastDay({
     ],
     if (sunrise != null || sunset != null)
       'astronomy': <Object?>[
-        <String, Object?>{
-          'sunrise': ?sunrise,
-          'sunset': ?sunset,
-        },
+        <String, Object?>{'sunrise': ?sunrise, 'sunset': ?sunset},
       ],
   };
 }
@@ -271,28 +267,6 @@ void main() {
       weatherEndpoint('New York,US'),
       Uri.parse('https://wttr.in/New%20York%2CUS?format=j1'),
     );
-  });
-
-  test('the page uri and launcher target wttr.in through xdg-open', () async {
-    expect(weatherPageUri(null).toString(), 'https://wttr.in/');
-    expect(weatherPageUri('   ').toString(), 'https://wttr.in/');
-    expect(weatherPageUri('New York').toString(), 'https://wttr.in/New%20York');
-
-    final calls = <List<String>>[];
-    final opened = await launchWeatherPage(
-      location: 'New York',
-      start: (executable, arguments) async {
-        calls.add(<String>[executable, ...arguments]);
-        return true;
-      },
-    );
-    expect(opened, isTrue);
-    expect(calls.single, <String>['xdg-open', 'https://wttr.in/New%20York']);
-
-    final failed = await launchWeatherPage(
-      start: (executable, arguments) async => false,
-    );
-    expect(failed, isFalse);
   });
 
   testWidgets(

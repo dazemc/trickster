@@ -1706,10 +1706,6 @@
   "@weatherUnavailable": {
     "description": "Message shown in the forecast panel when no live weather sample is available."
   },
-  "weatherForecastOpenWttr": "Open wttr.in",
-  "@weatherForecastOpenWttr": {
-    "description": "Button text and accessible label for opening the wttr.in page from the forecast panel."
-  },
   "weatherChanceOfRain": "Rain {value}%",
   "@weatherChanceOfRain": {
     "description": "Chance of rain for one forecast day.",
