@@ -1120,6 +1120,54 @@ void main() {
     expect(tracked, contains('return FALSE;'));
   });
 
+  test('Flutter views get a zero-initialized transparent background', () {
+    // GTK3's gdk_rgba_parse rejects 8-digit hex: "#00000000" returns FALSE
+    // and leaves the struct untouched. Passing that uninitialized GdkRGBA
+    // painted the top strip's GTK buffer opaque black and hid wallpaper/blur.
+    expect(
+      source,
+      isNot(contains('gdk_rgba_parse')),
+      reason: 'transparent view backgrounds must never be parsed from text',
+    );
+    expect(source, isNot(contains('"#00000000"')));
+    final helper = _functionBody(
+      source,
+      'static void trickster_set_transparent_background',
+    );
+    expect(
+      helper,
+      contains('static const GdkRGBA transparent = {0.0, 0.0, 0.0, 0.0};'),
+    );
+    expect(
+      helper,
+      contains('fl_view_set_background_color(view, &transparent)'),
+    );
+    expect(
+      _count(source, 'fl_view_set_background_color('),
+      1,
+      reason: 'only the transparent helper may set a FlView background',
+    );
+    expect(
+      _count(source, 'trickster_set_transparent_background('),
+      8,
+      reason:
+          'overlay surface, menu, tooltip, OSD, strip configure, settings and '
+          'bootstrap views all use the helper',
+    );
+    expect(
+      _functionBody(source, 'static void trickster_surface_configure'),
+      contains('trickster_set_transparent_background(view);'),
+    );
+    expect(
+      _functionBody(source, 'static void trickster_settings_show'),
+      contains('trickster_set_transparent_background(view);'),
+    );
+    expect(
+      _functionBody(source, 'static void my_application_activate'),
+      contains('trickster_set_transparent_background(bootstrap_view);'),
+    );
+  });
+
   test('a remapped strip requests a frame and requires a matching ack', () {
     final request = _functionBody(
       source,

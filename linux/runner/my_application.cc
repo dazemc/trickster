@@ -145,6 +145,17 @@ static void trickster_surface_free(gpointer data) {
   g_free(surface);
 }
 
+// Flutter's GTK renderer paints a view's background into the window buffer
+// behind its subsurface. GTK3's gdk_rgba_parse() rejects 8-digit hex, so
+// parsing "#00000000" returns FALSE and leaves the GdkRGBA untouched; passing
+// that uninitialized struct could paint the whole strip opaque black and hide
+// the wallpaper and compositor blur region behind it. Zero-initialize the
+// transparent background directly.
+static void trickster_set_transparent_background(FlView* view) {
+  static const GdkRGBA transparent = {0.0, 0.0, 0.0, 0.0};
+  fl_view_set_background_color(view, &transparent);
+}
+
 static int trickster_layer(const gchar* value) {
   if (g_strcmp0(value, "background") == 0) {
     return GTK_LAYER_SHELL_LAYER_BACKGROUND;
@@ -1160,9 +1171,7 @@ static TricksterSurface* trickster_overlay_surface_new(MyApplication* self,
 
   FlView* view = fl_view_new_for_engine(self->engine);
   surface->view = view;
-  GdkRGBA background_color;
-  gdk_rgba_parse(&background_color, "#00000000");
-  fl_view_set_background_color(view, &background_color);
+  trickster_set_transparent_background(view);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
   gtk_widget_realize(GTK_WIDGET(view));
@@ -1741,9 +1750,7 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
       // gets for free, and gtk-layer-shell re-requests exclusive keyboard on
       // map. Re-arming an empty region here would break dismissal.
       gtk_widget_show(GTK_WIDGET(menu->window));
-      GdkRGBA background_color;
-      gdk_rgba_parse(&background_color, "#00000000");
-      fl_view_set_background_color(menu->view, &background_color);
+      trickster_set_transparent_background(menu->view);
       break;
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
@@ -1804,9 +1811,7 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
       // map commit.
       trickster_make_click_through(GTK_WIDGET(tooltip->window));
       gtk_widget_show(GTK_WIDGET(tooltip->window));
-      GdkRGBA background_color;
-      gdk_rgba_parse(&background_color, "#00000000");
-      fl_view_set_background_color(tooltip->view, &background_color);
+      trickster_set_transparent_background(tooltip->view);
       break;
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
@@ -1868,9 +1873,7 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
       // every map because GTK creates a fresh wl_surface on re-map.
       trickster_make_click_through(GTK_WIDGET(osd->window));
       gtk_widget_show(GTK_WIDGET(osd->window));
-      GdkRGBA background_color;
-      gdk_rgba_parse(&background_color, "#00000000");
-      fl_view_set_background_color(osd->view, &background_color);
+      trickster_set_transparent_background(osd->view);
       break;
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
@@ -2167,9 +2170,7 @@ static void trickster_surface_configure(MyApplication* self,
   }
   FlView* view = fl_view_new_for_engine(self->engine);
   surface->view = view;
-  GdkRGBA background_color;
-  gdk_rgba_parse(&background_color, "#00000000");
-  fl_view_set_background_color(view, &background_color);
+  trickster_set_transparent_background(view);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(surface->window), GTK_WIDGET(view));
   gtk_widget_realize(GTK_WIDGET(view));
@@ -2573,9 +2574,7 @@ static void trickster_settings_show(MyApplication* self,
   }
 
   FlView* view = fl_view_new(project);
-  GdkRGBA background_color;
-  gdk_rgba_parse(&background_color, "#00000000");
-  fl_view_set_background_color(view, &background_color);
+  trickster_set_transparent_background(view);
   self->settings_window = window;
   self->settings_view = view;
   self->engine = fl_view_get_engine(view);
@@ -2691,9 +2690,7 @@ static void my_application_activate(GApplication* application) {
   // native channels must exist before any surface is configured or revealed.
   trickster_install_method_channel(self);
   trickster_install_idle(self);
-  GdkRGBA bootstrap_background;
-  gdk_rgba_parse(&bootstrap_background, "#00000000");
-  fl_view_set_background_color(bootstrap_view, &bootstrap_background);
+  trickster_set_transparent_background(bootstrap_view);
   gtk_widget_show(GTK_WIDGET(bootstrap_view));
   gtk_container_add(GTK_CONTAINER(bootstrap_window), GTK_WIDGET(bootstrap_view));
   gtk_widget_realize(GTK_WIDGET(bootstrap_view));
