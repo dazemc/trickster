@@ -11,7 +11,14 @@ import 'package:trickster/src/layout/system_bar.dart';
 /// is reused across sessions but never handed to a different bloc. The overlay
 /// view precedence depends on that: a view that a tray menu once owned must
 /// never later render another kind's session.
-enum MenuSurfaceKind { trayMenu, barMenu, appsMenu, calendar, volumeSlider }
+enum MenuSurfaceKind {
+  trayMenu,
+  barMenu,
+  appsMenu,
+  calendar,
+  weatherForecast,
+  volumeSlider,
+}
 
 class LayerShell {
   LayerShell({MethodChannel? channel})

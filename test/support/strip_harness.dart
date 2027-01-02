@@ -51,6 +51,7 @@ import 'package:trickster/src/state/visualizer_bloc.dart';
 import 'package:trickster/src/state/volume_osd_bloc.dart';
 import 'package:trickster/src/state/wallpaper_accent.dart';
 import 'package:trickster/src/state/weather_bloc.dart';
+import 'package:trickster/src/state/weather_forecast_bloc.dart';
 import 'package:trickster/src/state/windows_bloc.dart';
 import 'package:trickster/src/state/workspaces_bloc.dart';
 
@@ -149,11 +150,14 @@ Widget withOverlayBlocs(Widget child) {
         create: (_) => AppsMenuBloc(layerShell: shell),
         child: BlocProvider<CalendarBloc>(
           create: (_) => CalendarBloc(layerShell: shell),
-          child: BlocProvider<OverlayTooltipBloc>(
-            create: (_) => OverlayTooltipBloc(layerShell: shell),
-            child: BlocProvider<VolumeOsdBloc>(
-              create: (_) => VolumeOsdBloc(layerShell: shell),
-              child: child,
+          child: BlocProvider<WeatherForecastBloc>(
+            create: (_) => WeatherForecastBloc(layerShell: shell),
+            child: BlocProvider<OverlayTooltipBloc>(
+              create: (_) => OverlayTooltipBloc(layerShell: shell),
+              child: BlocProvider<VolumeOsdBloc>(
+                create: (_) => VolumeOsdBloc(layerShell: shell),
+                child: child,
+              ),
             ),
           ),
         ),

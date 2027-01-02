@@ -9,11 +9,13 @@ import 'package:trickster/src/bar/pill.dart';
 import 'package:trickster/src/bar/pill_tooltip.dart';
 import 'package:trickster/src/bar/weather.dart';
 import 'package:trickster/src/config/settings.dart';
+import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/locale.dart';
 import 'package:trickster/src/services/weather.dart';
 import 'package:trickster/src/state/seat_idle_bloc.dart';
 import 'package:trickster/src/state/settings_bloc.dart';
 import 'package:trickster/src/state/weather_bloc.dart';
+import 'package:trickster/src/state/weather_forecast_bloc.dart';
 import 'package:trickster/src/theme/accent.dart';
 
 import 'support/strip_harness.dart';
@@ -185,6 +187,65 @@ void main() {
     await tester.tap(find.byType(WeatherPill));
     await tester.pump();
     expect(presses, 1);
+  });
+
+  testWidgets('the pill hint announces the forecast panel', (tester) async {
+    await _pump(tester, _sample, onPressed: () {});
+    final card = tester.widget<TricksterActionCard>(
+      find.byType(TricksterActionCard),
+    );
+    expect(card.hint, 'Opens the forecast');
+  });
+
+  testWidgets('tapping the strip weather pill opens the forecast overlay', (
+    tester,
+  ) async {
+    await pumpBarHarness(
+      tester,
+      settings: const BarSettings(modules: ['clock', 'weather']),
+      side: SystemBarSide.bottom,
+      thickness: 34,
+      settle: const Duration(milliseconds: 500),
+    );
+    final pillRect = tester.getRect(find.byType(WeatherPill));
+    final forecast = tester
+        .element(find.byType(TricksterBarStrip))
+        .read<WeatherForecastBloc>();
+
+    await tester.tap(find.byType(WeatherPill));
+    await tester.pumpAndSettle();
+
+    final session = forecast.state.session;
+    expect(session, isNotNull);
+    expect(session!.side, SystemBarSide.bottom);
+    expect(session.thickness, 34);
+    expect(session.click.dx, moreOrLessEquals(pillRect.center.dx));
+    expect(session.click.dy, moreOrLessEquals(pillRect.center.dy));
+  });
+
+  testWidgets('tapping a grouped weather pill opens the forecast overlay', (
+    tester,
+  ) async {
+    await pumpBarHarness(
+      tester,
+      settings: const BarSettings(
+        modules: ['clock', 'weather'],
+        moduleGroups: [
+          ['clock', 'weather'],
+        ],
+      ),
+      settle: const Duration(milliseconds: 500),
+    );
+    final forecast = tester
+        .element(find.byType(TricksterBarStrip))
+        .read<WeatherForecastBloc>();
+
+    await tester.tap(find.byType(WeatherPill));
+    await tester.pumpAndSettle();
+
+    expect(forecast.state.isOpen, isTrue);
+    expect(forecast.state.session!.side, SystemBarSide.top);
+    expect(forecast.state.session!.thickness, 32);
   });
 
   testWidgets('the strip shows the pill and hides it when unavailable', (

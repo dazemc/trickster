@@ -1091,7 +1091,41 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get weatherHint => 'Opens wttr.in';
+  String get weatherHint => 'Opens the forecast';
+
+  @override
+  String get weatherForecastTitle => 'Weather forecast';
+
+  @override
+  String get weatherUnavailable => 'Weather unavailable';
+
+  @override
+  String get weatherForecastOpenWttr => 'Open wttr.in';
+
+  @override
+  String weatherChanceOfRain(int value) {
+    return 'Rain $value%';
+  }
+
+  @override
+  String weatherHigh(String temperature) {
+    return 'High $temperature';
+  }
+
+  @override
+  String weatherLow(String temperature) {
+    return 'Low $temperature';
+  }
+
+  @override
+  String weatherSunrise(String time) {
+    return 'Sunrise $time';
+  }
+
+  @override
+  String weatherSunset(String time) {
+    return 'Sunset $time';
+  }
 
   @override
   String weatherDegrees(String value) {

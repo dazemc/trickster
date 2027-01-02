@@ -921,7 +921,7 @@ void main() {
           BlocProvider<OutputsBloc>(create: (_) => OutputsBloc()),
           BlocProvider<WeatherBloc>(
             create: (_) => WeatherBloc(
-              initial: const WeatherSample(
+              initial: WeatherSample(
                 available: true,
                 celsius: 12,
                 fahrenheit: 53.6,
@@ -929,6 +929,20 @@ void main() {
                 code: 116,
                 condition: 'Partly cloudy',
                 location: 'Tokyo',
+                forecast: [
+                  WeatherForecastDay(
+                    date: DateTime(2027, 1, 1),
+                    minCelsius: 4,
+                    maxCelsius: 15,
+                    minFahrenheit: 39.2,
+                    maxFahrenheit: 59,
+                    code: 113,
+                    condition: 'Sunny',
+                    chanceOfRain: 10,
+                    sunrise: '07:00',
+                    sunset: '16:30',
+                  ),
+                ],
               ),
             ),
           ),
@@ -965,6 +979,20 @@ void main() {
       'weather_code': 116,
       'condition': 'Partly cloudy',
       'location': 'Tokyo',
+      'forecast': [
+        {
+          'date': '2027-01-01T00:00:00.000',
+          'min_celsius': 4.0,
+          'max_celsius': 15.0,
+          'min_fahrenheit': 39.2,
+          'max_fahrenheit': 59.0,
+          'weather_code': 113,
+          'condition': 'Sunny',
+          'chance_of_rain': 10,
+          'sunrise': '07:00',
+          'sunset': '16:30',
+        },
+      ],
     });
     expect(state['seat_idle'], {'idle': false});
     expect(jsonEncode(reply), isA<String>());

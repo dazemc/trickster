@@ -10,6 +10,7 @@ import 'package:trickster/src/state/calendar_bloc.dart';
 import 'package:trickster/src/state/overlay_tooltip.dart';
 import 'package:trickster/src/state/tray_menu.dart';
 import 'package:trickster/src/state/volume_slider_bloc.dart';
+import 'package:trickster/src/state/weather_forecast_bloc.dart';
 import 'package:trickster/src/theme/accent.dart';
 
 const _accent = WallpaperAccent(Color(0xffd0bcff));
@@ -115,6 +116,18 @@ void _requestCalendar(CalendarBloc bloc) {
   );
 }
 
+void _requestForecast(WeatherForecastBloc bloc) {
+  bloc.add(
+    const WeatherForecastRequested(
+      barViewId: 0,
+      accent: _accent,
+      click: _click,
+      side: SystemBarSide.top,
+      thickness: 32,
+    ),
+  );
+}
+
 void _requestSlider(VolumeSliderBloc bloc) {
   bloc.add(
     const VolumeSliderRequested(
@@ -173,6 +186,65 @@ void main() {
     expect(
       shell.events.indexOf('close-menu-$menuView'),
       lessThan(shell.events.indexOf('open-menu-$calendarView')),
+    );
+  });
+
+  test('opening the forecast dismisses the open tray menu first', () async {
+    final shell = _FakeLayerShell();
+    final coordinator = OverlayCoordinator(
+      dismissTimeout: const Duration(milliseconds: 50),
+    );
+    final menu = TrayMenuBloc(layerShell: shell, coordinator: coordinator);
+    final forecast = WeatherForecastBloc(
+      layerShell: shell,
+      coordinator: coordinator,
+    );
+    addTearDown(coordinator.dispose);
+    addTearDown(menu.close);
+    addTearDown(forecast.close);
+
+    _requestMenu(menu);
+    await _settle();
+    final menuView = menu.state.session!.viewId;
+
+    _requestForecast(forecast);
+    await _settle();
+
+    expect(menu.state.session, isNull);
+    expect(forecast.state.isOpen, isTrue);
+    expect(shell.closedMenus, contains(menuView));
+    final forecastView = forecast.state.session!.viewId;
+    expect(
+      shell.events.indexOf('close-menu-$menuView'),
+      lessThan(shell.events.indexOf('open-menu-$forecastView')),
+    );
+  });
+
+  test('a tooltip request is refused while a forecast modal is open', () async {
+    final shell = _FakeLayerShell();
+    final coordinator = OverlayCoordinator();
+    final forecast = WeatherForecastBloc(
+      layerShell: shell,
+      coordinator: coordinator,
+    );
+    final tooltip = OverlayTooltipBloc(
+      layerShell: shell,
+      coordinator: coordinator,
+    );
+    addTearDown(coordinator.dispose);
+    addTearDown(forecast.close);
+    addTearDown(tooltip.close);
+
+    _requestForecast(forecast);
+    await _settle();
+    _requestTooltip(tooltip);
+    await _settle();
+
+    expect(forecast.state.isOpen, isTrue);
+    expect(tooltip.state.session, isNull);
+    expect(
+      shell.events.where((event) => event.startsWith('open-tooltip')),
+      isEmpty,
     );
   });
 

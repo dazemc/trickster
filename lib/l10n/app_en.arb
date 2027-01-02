@@ -1686,9 +1686,71 @@
       }
     }
   },
-  "weatherHint": "Opens wttr.in",
+  "weatherHint": "Opens the forecast",
   "@weatherHint": {
-    "description": "Hint for clicking the weather pill."
+    "description": "Hint for clicking the weather pill to open the forecast panel."
+  },
+  "weatherForecastTitle": "Weather forecast",
+  "@weatherForecastTitle": {
+    "description": "Accessible label for the weather forecast panel."
+  },
+  "weatherUnavailable": "Weather unavailable",
+  "@weatherUnavailable": {
+    "description": "Message shown in the forecast panel when no live weather sample is available."
+  },
+  "weatherForecastOpenWttr": "Open wttr.in",
+  "@weatherForecastOpenWttr": {
+    "description": "Button text and accessible label for opening the wttr.in page from the forecast panel."
+  },
+  "weatherChanceOfRain": "Rain {value}%",
+  "@weatherChanceOfRain": {
+    "description": "Chance of rain for one forecast day.",
+    "placeholders": {
+      "value": {
+        "type": "int",
+        "example": "40"
+      }
+    }
+  },
+  "weatherHigh": "High {temperature}",
+  "@weatherHigh": {
+    "description": "Forecast high temperature phrase.",
+    "placeholders": {
+      "temperature": {
+        "type": "String",
+        "example": "12°C"
+      }
+    }
+  },
+  "weatherLow": "Low {temperature}",
+  "@weatherLow": {
+    "description": "Forecast low temperature phrase.",
+    "placeholders": {
+      "temperature": {
+        "type": "String",
+        "example": "4°C"
+      }
+    }
+  },
+  "weatherSunrise": "Sunrise {time}",
+  "@weatherSunrise": {
+    "description": "Forecast sunrise time phrase.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "07:00"
+      }
+    }
+  },
+  "weatherSunset": "Sunset {time}",
+  "@weatherSunset": {
+    "description": "Forecast sunset time phrase.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "16:30"
+      }
+    }
   },
   "weatherDegrees": "{value}°",
   "@weatherDegrees": {

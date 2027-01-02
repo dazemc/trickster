@@ -42,6 +42,7 @@ import 'package:trickster/src/state/tray_menu.dart';
 import 'package:trickster/src/state/volume_osd_bloc.dart';
 import 'package:trickster/src/state/volume_slider_bloc.dart';
 import 'package:trickster/src/state/wallpaper_accent.dart';
+import 'package:trickster/src/state/weather_forecast_bloc.dart';
 import 'package:trickster/src/theme/backdrop_blur.dart';
 
 /// Whether a reload needs the native output enumeration. The first apply
@@ -308,6 +309,7 @@ class _TricksterAppState extends State<TricksterApp>
   late final BarMenuBloc _barMenuBloc;
   late final AppsMenuBloc _appsMenuBloc;
   late final CalendarBloc _calendarBloc;
+  late final WeatherForecastBloc _weatherForecastBloc;
   late final VolumeSliderBloc _volumeSliderBloc;
   late final VolumeOsdBloc _volumeOsdBloc;
   late final OverlayTooltipBloc _tooltipBloc;
@@ -389,6 +391,10 @@ class _TricksterAppState extends State<TricksterApp>
       coordinator: _overlayCoordinator,
     );
     _calendarBloc = CalendarBloc(
+      layerShell: _layerShell,
+      coordinator: _overlayCoordinator,
+    );
+    _weatherForecastBloc = WeatherForecastBloc(
       layerShell: _layerShell,
       coordinator: _overlayCoordinator,
     );
@@ -488,6 +494,7 @@ class _TricksterAppState extends State<TricksterApp>
     unawaited(_barMenuBloc.close());
     unawaited(_appsMenuBloc.close());
     unawaited(_calendarBloc.close());
+    unawaited(_weatherForecastBloc.close());
     unawaited(_volumeSliderBloc.close());
     unawaited(_volumeOsdBloc.close());
     unawaited(_tooltipBloc.close());
@@ -518,6 +525,7 @@ class _TricksterAppState extends State<TricksterApp>
     _barMenuBloc.add(BarMenuViewsRetained(liveViewIds));
     _appsMenuBloc.add(AppsMenuViewsRetained(liveViewIds));
     _calendarBloc.add(CalendarViewsRetained(liveViewIds));
+    _weatherForecastBloc.add(WeatherForecastViewsRetained(liveViewIds));
     _volumeSliderBloc.add(VolumeSliderViewsRetained(liveViewIds));
     _volumeOsdBloc.add(VolumeOsdViewsRetained(liveViewIds));
     _tooltipBloc.add(OverlayTooltipViewsRetained(liveViewIds));
@@ -769,6 +777,7 @@ class _TricksterAppState extends State<TricksterApp>
       _barMenuBloc.state.isBarMenuView(viewId) ||
       _appsMenuBloc.state.isAppsMenuView(viewId) ||
       _calendarBloc.state.isCalendarView(viewId) ||
+      _weatherForecastBloc.state.isForecastView(viewId) ||
       _volumeSliderBloc.state.isSliderView(viewId) ||
       _volumeOsdBloc.state.isOsdView(viewId) ||
       _tooltipBloc.state.isTooltipView(viewId);
@@ -854,48 +863,51 @@ class _TricksterAppState extends State<TricksterApp>
                   value: _barMenuBloc,
                   child: BlocProvider<CalendarBloc>.value(
                     value: _calendarBloc,
-                    child: BlocProvider<VolumeSliderBloc>.value(
-                      value: _volumeSliderBloc,
-                      child: BlocProvider<OverlayTooltipBloc>.value(
-                        value: _tooltipBloc,
-                        child: BlocProvider<VolumeOsdBloc>.value(
-                          value: _volumeOsdBloc,
-                          child: BlocProvider<AppsMenuBloc>.value(
-                            value: _appsMenuBloc,
-                            child: ModuleScope(
-                              // The control status handler needs a context below the
-                              // module providers to read their states.
-                              child: Builder(
-                                builder: (context) {
-                                  _moduleContext = context;
-                                  return ViewCollection(
-                                    views: hasActiveBar
-                                        ? <Widget>[
-                                            for (final view in views)
-                                              if (_viewSpec(
-                                                    view.viewId,
-                                                    surfaceByView:
-                                                        surfaceByView,
-                                                    barsById: barsById,
-                                                    liveConnectors:
-                                                        liveConnectors,
-                                                    fallbackBar: fallbackBar,
-                                                  )
-                                                  case final spec?)
-                                                _ViewSurface(
-                                                  key: ValueKey<int>(
-                                                    view.viewId,
+                    child: BlocProvider<WeatherForecastBloc>.value(
+                      value: _weatherForecastBloc,
+                      child: BlocProvider<VolumeSliderBloc>.value(
+                        value: _volumeSliderBloc,
+                        child: BlocProvider<OverlayTooltipBloc>.value(
+                          value: _tooltipBloc,
+                          child: BlocProvider<VolumeOsdBloc>.value(
+                            value: _volumeOsdBloc,
+                            child: BlocProvider<AppsMenuBloc>.value(
+                              value: _appsMenuBloc,
+                              child: ModuleScope(
+                                // The control status handler needs a context below the
+                                // module providers to read their states.
+                                child: Builder(
+                                  builder: (context) {
+                                    _moduleContext = context;
+                                    return ViewCollection(
+                                      views: hasActiveBar
+                                          ? <Widget>[
+                                              for (final view in views)
+                                                if (_viewSpec(
+                                                      view.viewId,
+                                                      surfaceByView:
+                                                          surfaceByView,
+                                                      barsById: barsById,
+                                                      liveConnectors:
+                                                          liveConnectors,
+                                                      fallbackBar: fallbackBar,
+                                                    )
+                                                    case final spec?)
+                                                  _ViewSurface(
+                                                    key: ValueKey<int>(
+                                                      view.viewId,
+                                                    ),
+                                                    view: view,
+                                                    layerShell: _layerShell,
+                                                    blur: blur,
+                                                    output: spec.output,
+                                                    bar: spec.bar,
                                                   ),
-                                                  view: view,
-                                                  layerShell: _layerShell,
-                                                  blur: blur,
-                                                  output: spec.output,
-                                                  bar: spec.bar,
-                                                ),
-                                          ]
-                                        : const <Widget>[],
-                                  );
-                                },
+                                            ]
+                                          : const <Widget>[],
+                                    );
+                                  },
+                                ),
                               ),
                             ),
                           ),
@@ -961,6 +973,9 @@ class _ViewSurfaceState extends State<_ViewSurface> {
         context.read<BarMenuBloc>().state.isBarMenuView(widget.view.viewId) ||
         context.read<AppsMenuBloc>().state.isAppsMenuView(widget.view.viewId) ||
         context.read<CalendarBloc>().state.isCalendarView(widget.view.viewId) ||
+        context.read<WeatherForecastBloc>().state.isForecastView(
+          widget.view.viewId,
+        ) ||
         context.read<VolumeSliderBloc>().state.isSliderView(
           widget.view.viewId,
         ) ||

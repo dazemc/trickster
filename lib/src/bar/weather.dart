@@ -26,6 +26,16 @@ double? weatherFeelsLikeFor(WeatherSample sample, WeatherUnits units) {
       : sample.feelsLikeFahrenheit;
 }
 
+/// The selected scale's forecast high for one day.
+double? weatherForecastHighFor(WeatherForecastDay day, WeatherUnits units) {
+  return units == WeatherUnits.celsius ? day.maxCelsius : day.maxFahrenheit;
+}
+
+/// The selected scale's forecast low for one day.
+double? weatherForecastLowFor(WeatherForecastDay day, WeatherUnits units) {
+  return units == WeatherUnits.celsius ? day.minCelsius : day.minFahrenheit;
+}
+
 /// Full temperature with its unit, used by the tooltip and semantics.
 String weatherTemperatureLabel(
   AppLocalizations l10n,
@@ -76,7 +86,7 @@ String weatherTooltipLabel(
 /// The weather pill: a condition glyph and the selected scale's rounded
 /// temperature (`12°`; the unit lives in the tooltip and semantics). The pill
 /// hides whenever the sample is unavailable or the selected temperature is
-/// missing. Tapping opens wttr.in when [onPressed] is supplied.
+/// missing. Tapping invokes [onPressed] (the strip opens the forecast panel).
 class WeatherPill extends StatelessWidget {
   const WeatherPill({
     required this.accent,

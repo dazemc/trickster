@@ -10,6 +10,7 @@ import 'package:trickster/src/state/calendar_bloc.dart';
 import 'package:trickster/src/state/overlay_tooltip.dart';
 import 'package:trickster/src/state/tray_menu.dart';
 import 'package:trickster/src/state/volume_slider_bloc.dart';
+import 'package:trickster/src/state/weather_forecast_bloc.dart';
 import 'package:trickster/src/theme/accent.dart';
 
 const _accent = WallpaperAccent(Color(0xffd0bcff));
@@ -116,6 +117,18 @@ void _requestCalendar(CalendarBloc bloc) {
   );
 }
 
+void _requestForecast(WeatherForecastBloc bloc) {
+  bloc.add(
+    const WeatherForecastRequested(
+      barViewId: 0,
+      accent: _accent,
+      click: _click,
+      side: SystemBarSide.top,
+      thickness: 32,
+    ),
+  );
+}
+
 void _requestSlider(VolumeSliderBloc bloc) {
   bloc.add(
     const VolumeSliderRequested(
@@ -151,11 +164,13 @@ void main() {
     final bar = BarMenuBloc(layerShell: shell);
     final apps = AppsMenuBloc(layerShell: shell);
     final calendar = CalendarBloc(layerShell: shell);
+    final forecast = WeatherForecastBloc(layerShell: shell);
     final slider = VolumeSliderBloc(layerShell: shell);
     addTearDown(tray.close);
     addTearDown(bar.close);
     addTearDown(apps.close);
     addTearDown(calendar.close);
+    addTearDown(forecast.close);
     addTearDown(slider.close);
 
     _requestMenu(tray);
@@ -214,6 +229,15 @@ void main() {
     await _settle();
     expect(calendar.state.session?.viewId, calendarView);
 
+    _requestForecast(forecast);
+    await _settle();
+    final forecastView = forecast.state.session!.viewId;
+    forecast.add(const WeatherForecastDismissed());
+    await _settle();
+    _requestForecast(forecast);
+    await _settle();
+    expect(forecast.state.session?.viewId, forecastView);
+
     _requestSlider(slider);
     await _settle();
     final sliderView = slider.state.session!.viewId;
@@ -224,8 +248,15 @@ void main() {
     expect(slider.state.session?.viewId, sliderView);
 
     expect(
-      <int>{trayView, barView, appsView, calendarView, sliderView},
-      hasLength(5),
+      <int>{
+        trayView,
+        barView,
+        appsView,
+        calendarView,
+        forecastView,
+        sliderView,
+      },
+      hasLength(6),
       reason: 'no view id is ever shared between overlay blocs',
     );
     expect(shell.openedKinds, <MenuSurfaceKind>[
@@ -237,6 +268,8 @@ void main() {
       MenuSurfaceKind.appsMenu,
       MenuSurfaceKind.calendar,
       MenuSurfaceKind.calendar,
+      MenuSurfaceKind.weatherForecast,
+      MenuSurfaceKind.weatherForecast,
       MenuSurfaceKind.volumeSlider,
       MenuSurfaceKind.volumeSlider,
     ], reason: 'each bloc names its own retained surface kind');
@@ -258,6 +291,18 @@ void main() {
     final shell = _FakeLayerShell();
     final bloc = CalendarBloc(layerShell: shell);
     _requestCalendar(bloc);
+    await _settle();
+    final viewId = bloc.state.session!.viewId;
+
+    await bloc.close();
+
+    expect(shell.closedMenus, <int>[viewId]);
+  });
+
+  test('closing the weather forecast closes its native overlay', () async {
+    final shell = _FakeLayerShell();
+    final bloc = WeatherForecastBloc(layerShell: shell);
+    _requestForecast(bloc);
     await _settle();
     final viewId = bloc.state.session!.viewId;
 
@@ -318,6 +363,20 @@ void main() {
     expect(bloc.state.calendarViewIds, isEmpty);
   });
 
+  test('a missing retained forecast view clears the session', () async {
+    final shell = _FakeLayerShell();
+    final bloc = WeatherForecastBloc(layerShell: shell);
+    addTearDown(bloc.close);
+    _requestForecast(bloc);
+    await _settle();
+
+    bloc.add(const WeatherForecastViewsRetained(<int>{999}));
+    await _settle();
+
+    expect(bloc.state.session, isNull);
+    expect(bloc.state.forecastViewIds, isEmpty);
+  });
+
   test('a missing retained slider view clears the session', () async {
     final shell = _FakeLayerShell();
     final bloc = VolumeSliderBloc(layerShell: shell);
@@ -359,6 +418,11 @@ void main() {
       _requestCalendar(calendar);
       await _settle();
 
+      final forecastShell = _FakeLayerShell(throwOnClose: true);
+      final forecast = WeatherForecastBloc(layerShell: forecastShell);
+      _requestForecast(forecast);
+      await _settle();
+
       final sliderShell = _FakeLayerShell(throwOnClose: true);
       final slider = VolumeSliderBloc(layerShell: sliderShell);
       _requestSlider(slider);
@@ -371,6 +435,7 @@ void main() {
 
       await expectLater(menu.close(), completes);
       await expectLater(calendar.close(), completes);
+      await expectLater(forecast.close(), completes);
       await expectLater(slider.close(), completes);
       await expectLater(tooltip.close(), completes);
     },

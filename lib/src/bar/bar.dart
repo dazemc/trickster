@@ -31,7 +31,6 @@ import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/platform/layer_shell.dart';
 import 'package:trickster/src/platform/opencode_app.dart';
-import 'package:trickster/src/platform/weather_url.dart';
 import 'package:trickster/src/services/battery.dart';
 import 'package:trickster/src/services/brightness.dart';
 import 'package:trickster/src/services/cpu.dart';
@@ -63,6 +62,7 @@ import 'package:trickster/src/state/temperature_bloc.dart';
 import 'package:trickster/src/state/tray_bloc.dart';
 import 'package:trickster/src/state/wallpaper_accent.dart';
 import 'package:trickster/src/state/weather_bloc.dart';
+import 'package:trickster/src/state/weather_forecast_bloc.dart';
 import 'package:trickster/src/state/windows_bloc.dart';
 import 'package:trickster/src/state/workspaces_bloc.dart';
 import 'package:trickster/src/theme/accent.dart';
@@ -663,13 +663,16 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
                   ? const EdgeInsets.only(bottom: TricksterBarStrip._cardGap)
                   : const EdgeInsets.only(right: TricksterBarStrip._cardGap),
               child: RepaintBoundary(
-                child: WeatherPill(
-                  accent: accent,
-                  sample: sample,
-                  units: settings.weather.units,
-                  vertical: vertical,
-                  onPressed: () => unawaited(
-                    launchWeatherPage(location: settings.weather.location),
+                child: Builder(
+                  builder: (pillContext) => WeatherPill(
+                    accent: accent,
+                    sample: sample,
+                    units: settings.weather.units,
+                    vertical: vertical,
+                    onPressed: () => openWeatherForecast(
+                      context: pillContext,
+                      accent: accent,
+                    ),
                   ),
                 ),
               ),
@@ -964,13 +967,14 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
               weatherTemperatureFor(sample, settings.weather.units) == null) {
             return const SizedBox.shrink();
           }
-          return WeatherPill(
-            accent: accent,
-            sample: sample,
-            units: settings.weather.units,
-            vertical: vertical,
-            onPressed: () => unawaited(
-              launchWeatherPage(location: settings.weather.location),
+          return Builder(
+            builder: (pillContext) => WeatherPill(
+              accent: accent,
+              sample: sample,
+              units: settings.weather.units,
+              vertical: vertical,
+              onPressed: () =>
+                  openWeatherForecast(context: pillContext, accent: accent),
             ),
           );
         },
@@ -1534,6 +1538,26 @@ bool _moduleVisible(
     default:
       return false;
   }
+}
+
+/// Opens the weather forecast overlay anchored at the pill [context].
+void openWeatherForecast({
+  required BuildContext context,
+  required WallpaperAccent accent,
+}) {
+  final geometry = StripGeometry.maybeOf(context);
+  final box = context.findRenderObject() as RenderBox?;
+  context.read<WeatherForecastBloc>().add(
+    WeatherForecastRequested(
+      barViewId: View.of(context).viewId,
+      accent: accent,
+      click: box == null || !box.hasSize
+          ? Offset.zero
+          : box.localToGlobal(box.size.center(Offset.zero)),
+      side: geometry?.side ?? SystemBarSide.top,
+      thickness: geometry?.thickness ?? 32,
+    ),
+  );
 }
 
 void _noop() {}

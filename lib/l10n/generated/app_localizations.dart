@@ -1974,11 +1974,59 @@ abstract class AppLocalizations {
   /// **'Weather, {temperature}'**
   String weatherPill(String temperature);
 
-  /// Hint for clicking the weather pill.
+  /// Hint for clicking the weather pill to open the forecast panel.
   ///
   /// In en, this message translates to:
-  /// **'Opens wttr.in'**
+  /// **'Opens the forecast'**
   String get weatherHint;
+
+  /// Accessible label for the weather forecast panel.
+  ///
+  /// In en, this message translates to:
+  /// **'Weather forecast'**
+  String get weatherForecastTitle;
+
+  /// Message shown in the forecast panel when no live weather sample is available.
+  ///
+  /// In en, this message translates to:
+  /// **'Weather unavailable'**
+  String get weatherUnavailable;
+
+  /// Button text and accessible label for opening the wttr.in page from the forecast panel.
+  ///
+  /// In en, this message translates to:
+  /// **'Open wttr.in'**
+  String get weatherForecastOpenWttr;
+
+  /// Chance of rain for one forecast day.
+  ///
+  /// In en, this message translates to:
+  /// **'Rain {value}%'**
+  String weatherChanceOfRain(int value);
+
+  /// Forecast high temperature phrase.
+  ///
+  /// In en, this message translates to:
+  /// **'High {temperature}'**
+  String weatherHigh(String temperature);
+
+  /// Forecast low temperature phrase.
+  ///
+  /// In en, this message translates to:
+  /// **'Low {temperature}'**
+  String weatherLow(String temperature);
+
+  /// Forecast sunrise time phrase.
+  ///
+  /// In en, this message translates to:
+  /// **'Sunrise {time}'**
+  String weatherSunrise(String time);
+
+  /// Forecast sunset time phrase.
+  ///
+  /// In en, this message translates to:
+  /// **'Sunset {time}'**
+  String weatherSunset(String time);
 
   /// Compact temperature value with the degree symbol only.
   ///

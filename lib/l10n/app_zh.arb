@@ -1686,9 +1686,71 @@
       }
     }
   },
-  "weatherHint": "打开 wttr.in",
+  "weatherHint": "打开天气预报",
   "@weatherHint": {
-    "description": "Hint for clicking the weather pill."
+    "description": "Hint for clicking the weather pill to open the forecast panel."
+  },
+  "weatherForecastTitle": "天气预报",
+  "@weatherForecastTitle": {
+    "description": "Accessible label for the weather forecast panel."
+  },
+  "weatherUnavailable": "天气数据不可用",
+  "@weatherUnavailable": {
+    "description": "Message shown in the forecast panel when no live weather sample is available."
+  },
+  "weatherForecastOpenWttr": "打开 wttr.in",
+  "@weatherForecastOpenWttr": {
+    "description": "Button text and accessible label for opening the wttr.in page from the forecast panel."
+  },
+  "weatherChanceOfRain": "降水概率 {value}%",
+  "@weatherChanceOfRain": {
+    "description": "Chance of rain for one forecast day.",
+    "placeholders": {
+      "value": {
+        "type": "int",
+        "example": "40"
+      }
+    }
+  },
+  "weatherHigh": "最高 {temperature}",
+  "@weatherHigh": {
+    "description": "Forecast high temperature phrase.",
+    "placeholders": {
+      "temperature": {
+        "type": "String",
+        "example": "12°C"
+      }
+    }
+  },
+  "weatherLow": "最低 {temperature}",
+  "@weatherLow": {
+    "description": "Forecast low temperature phrase.",
+    "placeholders": {
+      "temperature": {
+        "type": "String",
+        "example": "4°C"
+      }
+    }
+  },
+  "weatherSunrise": "日出 {time}",
+  "@weatherSunrise": {
+    "description": "Forecast sunrise time phrase.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "07:00"
+      }
+    }
+  },
+  "weatherSunset": "日落 {time}",
+  "@weatherSunset": {
+    "description": "Forecast sunset time phrase.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "16:30"
+      }
+    }
   },
   "weatherDegrees": "{value}°",
   "@weatherDegrees": {

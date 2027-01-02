@@ -8,6 +8,7 @@ import 'package:trickster/src/bar/overlay_tooltip.dart';
 import 'package:trickster/src/bar/tray_menu.dart';
 import 'package:trickster/src/bar/volume_osd.dart';
 import 'package:trickster/src/bar/volume_slider.dart';
+import 'package:trickster/src/bar/weather_forecast.dart';
 import 'package:trickster/src/state/apps_menu.dart';
 import 'package:trickster/src/state/bar_menu_bloc.dart';
 import 'package:trickster/src/state/calendar_bloc.dart';
@@ -15,6 +16,7 @@ import 'package:trickster/src/state/overlay_tooltip.dart';
 import 'package:trickster/src/state/tray_menu.dart';
 import 'package:trickster/src/state/volume_osd_bloc.dart';
 import 'package:trickster/src/state/volume_slider_bloc.dart';
+import 'package:trickster/src/state/weather_forecast_bloc.dart';
 
 /// The slice of an overlay state that belongs to one view: whether the view
 /// hosts this kind of overlay surface, and the session it hosts.
@@ -93,14 +95,14 @@ class OverlayViewSlot extends StatelessWidget {
                         },
                         builder: (context, calendar) =>
                             BlocSelector<
-                              VolumeSliderBloc,
-                              VolumeSliderState,
-                              _ViewSession<VolumeSliderSession>
+                              WeatherForecastBloc,
+                              WeatherForecastState,
+                              _ViewSession<WeatherForecastSession>
                             >(
                               selector: (state) {
                                 final session = state.session;
                                 return (
-                                  owns: state.isSliderView(viewId),
+                                  owns: state.isForecastView(viewId),
                                   session:
                                       session != null &&
                                           session.viewId == viewId
@@ -108,16 +110,16 @@ class OverlayViewSlot extends StatelessWidget {
                                       : null,
                                 );
                               },
-                              builder: (context, slider) =>
+                              builder: (context, forecast) =>
                                   BlocSelector<
-                                    OverlayTooltipBloc,
-                                    OverlayTooltipState,
-                                    _ViewSession<OverlayTooltipSession>
+                                    VolumeSliderBloc,
+                                    VolumeSliderState,
+                                    _ViewSession<VolumeSliderSession>
                                   >(
                                     selector: (state) {
                                       final session = state.session;
                                       return (
-                                        owns: state.isTooltipView(viewId),
+                                        owns: state.isSliderView(viewId),
                                         session:
                                             session != null &&
                                                 session.viewId == viewId
@@ -125,77 +127,110 @@ class OverlayViewSlot extends StatelessWidget {
                                             : null,
                                       );
                                     },
-                                    builder: (context, tooltip) =>
+                                    builder: (context, slider) =>
                                         BlocSelector<
-                                          VolumeOsdBloc,
-                                          VolumeOsdState,
-                                          _ViewSession<VolumeOsdSession>
+                                          OverlayTooltipBloc,
+                                          OverlayTooltipState,
+                                          _ViewSession<OverlayTooltipSession>
                                         >(
-                                          selector: (state) => (
-                                            owns: state.isOsdView(viewId),
-                                            session: state.sessionForView(
-                                              viewId,
-                                            ),
-                                          ),
-                                          builder: (context, osd) {
-                                            if (menu.owns) {
-                                              final session = menu.session;
-                                              return session == null
-                                                  ? const SizedBox.shrink()
-                                                  : TrayMenuSurface(
-                                                      session: session,
-                                                    );
-                                            }
-                                            if (barMenu.owns) {
-                                              final session = barMenu.session;
-                                              return session == null
-                                                  ? const SizedBox.shrink()
-                                                  : BarMenuSurface(
-                                                      session: session,
-                                                    );
-                                            }
-                                            if (appsMenu.owns) {
-                                              final session = appsMenu.session;
-                                              return session == null
-                                                  ? const SizedBox.shrink()
-                                                  : AppsMenuSurface(
-                                                      session: session,
-                                                    );
-                                            }
-                                            if (calendar.owns) {
-                                              final session = calendar.session;
-                                              return session == null
-                                                  ? const SizedBox.shrink()
-                                                  : CalendarSurface(
-                                                      session: session,
-                                                    );
-                                            }
-                                            if (slider.owns) {
-                                              final session = slider.session;
-                                              return session == null
-                                                  ? const SizedBox.shrink()
-                                                  : VolumeSliderSurface(
-                                                      session: session,
-                                                    );
-                                            }
-                                            if (tooltip.owns) {
-                                              final session = tooltip.session;
-                                              return session == null
-                                                  ? const SizedBox.shrink()
-                                                  : OverlayTooltipSurface(
-                                                      session: session,
-                                                    );
-                                            }
-                                            if (osd.owns) {
-                                              final session = osd.session;
-                                              return session == null
-                                                  ? const SizedBox.shrink()
-                                                  : VolumeOsdSurface(
-                                                      session: session,
-                                                    );
-                                            }
-                                            return strip(context);
+                                          selector: (state) {
+                                            final session = state.session;
+                                            return (
+                                              owns: state.isTooltipView(viewId),
+                                              session:
+                                                  session != null &&
+                                                      session.viewId == viewId
+                                                  ? session
+                                                  : null,
+                                            );
                                           },
+                                          builder: (context, tooltip) =>
+                                              BlocSelector<
+                                                VolumeOsdBloc,
+                                                VolumeOsdState,
+                                                _ViewSession<VolumeOsdSession>
+                                              >(
+                                                selector: (state) => (
+                                                  owns: state.isOsdView(viewId),
+                                                  session: state.sessionForView(
+                                                    viewId,
+                                                  ),
+                                                ),
+                                                builder: (context, osd) {
+                                                  if (menu.owns) {
+                                                    final session =
+                                                        menu.session;
+                                                    return session == null
+                                                        ? const SizedBox.shrink()
+                                                        : TrayMenuSurface(
+                                                            session: session,
+                                                          );
+                                                  }
+                                                  if (barMenu.owns) {
+                                                    final session =
+                                                        barMenu.session;
+                                                    return session == null
+                                                        ? const SizedBox.shrink()
+                                                        : BarMenuSurface(
+                                                            session: session,
+                                                          );
+                                                  }
+                                                  if (appsMenu.owns) {
+                                                    final session =
+                                                        appsMenu.session;
+                                                    return session == null
+                                                        ? const SizedBox.shrink()
+                                                        : AppsMenuSurface(
+                                                            session: session,
+                                                          );
+                                                  }
+                                                  if (calendar.owns) {
+                                                    final session =
+                                                        calendar.session;
+                                                    return session == null
+                                                        ? const SizedBox.shrink()
+                                                        : CalendarSurface(
+                                                            session: session,
+                                                          );
+                                                  }
+                                                  if (forecast.owns) {
+                                                    final session =
+                                                        forecast.session;
+                                                    return session == null
+                                                        ? const SizedBox.shrink()
+                                                        : WeatherForecastSurface(
+                                                            session: session,
+                                                          );
+                                                  }
+                                                  if (slider.owns) {
+                                                    final session =
+                                                        slider.session;
+                                                    return session == null
+                                                        ? const SizedBox.shrink()
+                                                        : VolumeSliderSurface(
+                                                            session: session,
+                                                          );
+                                                  }
+                                                  if (tooltip.owns) {
+                                                    final session =
+                                                        tooltip.session;
+                                                    return session == null
+                                                        ? const SizedBox.shrink()
+                                                        : OverlayTooltipSurface(
+                                                            session: session,
+                                                          );
+                                                  }
+                                                  if (osd.owns) {
+                                                    final session = osd.session;
+                                                    return session == null
+                                                        ? const SizedBox.shrink()
+                                                        : VolumeOsdSurface(
+                                                            session: session,
+                                                          );
+                                                  }
+                                                  return strip(context);
+                                                },
+                                              ),
                                         ),
                                   ),
                             ),

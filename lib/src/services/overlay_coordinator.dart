@@ -4,6 +4,7 @@ enum OverlayKind {
   barMenu,
   appsMenu,
   calendar,
+  weatherForecast,
   volumeSlider,
   tooltip,
 }

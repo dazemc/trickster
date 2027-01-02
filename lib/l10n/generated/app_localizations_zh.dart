@@ -1067,7 +1067,41 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get weatherHint => '打开 wttr.in';
+  String get weatherHint => '打开天气预报';
+
+  @override
+  String get weatherForecastTitle => '天气预报';
+
+  @override
+  String get weatherUnavailable => '天气数据不可用';
+
+  @override
+  String get weatherForecastOpenWttr => '打开 wttr.in';
+
+  @override
+  String weatherChanceOfRain(int value) {
+    return '降水概率 $value%';
+  }
+
+  @override
+  String weatherHigh(String temperature) {
+    return '最高 $temperature';
+  }
+
+  @override
+  String weatherLow(String temperature) {
+    return '最低 $temperature';
+  }
+
+  @override
+  String weatherSunrise(String time) {
+    return '日出 $time';
+  }
+
+  @override
+  String weatherSunset(String time) {
+    return '日落 $time';
+  }
 
   @override
   String weatherDegrees(String value) {

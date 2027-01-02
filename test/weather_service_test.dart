@@ -6,6 +6,47 @@ import 'package:trickster/src/platform/weather_url.dart';
 import 'package:trickster/src/services/weather.dart';
 import 'package:trickster/src/state/weather_bloc.dart';
 
+Map<String, Object?> _forecastDay({
+  required String date,
+  String minC = '4',
+  String maxC = '12',
+  String minF = '39.2',
+  String maxF = '53.6',
+  String code = '113',
+  String description = 'Sunny',
+  List<String> rain = const ['10', '20', '40', '15', '35', '5', '0', '0'],
+  String? sunrise = '07:00',
+  String? sunset = '16:30',
+}) {
+  return <String, Object?>{
+    'date': date,
+    'mintempC': minC,
+    'maxtempC': maxC,
+    'mintempF': minF,
+    'maxtempF': maxF,
+    // Only the noon slot (index 4) carries the day condition; the other
+    // slots prove the parser picks the noon entry and the maximum rain.
+    'hourly': <Object?>[
+      for (var index = 0; index < rain.length; index++)
+        <String, Object?>{
+          'time': '${index * 300}',
+          'chanceofrain': rain[index],
+          'weatherCode': index == 4 ? code : '999',
+          'weatherDesc': <Object?>[
+            <String, Object?>{'value': index == 4 ? description : 'Wrong'},
+          ],
+        },
+    ],
+    if (sunrise != null || sunset != null)
+      'astronomy': <Object?>[
+        <String, Object?>{
+          'sunrise': ?sunrise,
+          'sunset': ?sunset,
+        },
+      ],
+  };
+}
+
 Map<String, Object?> _payload({
   String tempC = '12',
   String tempF = '53.6',
@@ -43,6 +84,33 @@ Map<String, Object?> _payload({
         ],
       },
     ],
+    'weather': <Object?>[
+      _forecastDay(date: '2027-01-01'),
+      _forecastDay(
+        date: '2027-01-02',
+        minC: '6',
+        maxC: '14',
+        minF: '42.8',
+        maxF: '57.2',
+        code: '116',
+        description: 'Partly cloudy',
+        rain: const ['5', '10', '20', '15', '25', '5', '0', '0'],
+        sunrise: '07:01',
+        sunset: '16:31',
+      ),
+      _forecastDay(
+        date: '2027-01-03',
+        minC: '5',
+        maxC: '11',
+        minF: '41',
+        maxF: '51.8',
+        code: '296',
+        description: 'Light rain',
+        rain: const ['30', '60', '80', '70', '60', '40', '20', '10'],
+        sunrise: '07:02',
+        sunset: '16:32',
+      ),
+    ],
   };
 }
 
@@ -73,6 +141,79 @@ void main() {
     expect(sample.location, 'Tokyo');
   });
 
+  test('parses the three-day forecast with units, rain, and astronomy', () {
+    final sample = parseWeatherResponse(_payload());
+    expect(sample.forecast, hasLength(3));
+
+    final first = sample.forecast[0];
+    expect(first.date, DateTime(2027, 1, 1));
+    expect(first.minCelsius, 4);
+    expect(first.maxCelsius, 12);
+    expect(first.minFahrenheit, 39.2);
+    expect(first.maxFahrenheit, 53.6);
+    expect(first.code, 113);
+    expect(first.condition, 'Sunny');
+    expect(first.chanceOfRain, 40);
+    expect(first.sunrise, '07:00');
+    expect(first.sunset, '16:30');
+
+    final second = sample.forecast[1];
+    expect(second.date, DateTime(2027, 1, 2));
+    expect(second.maxCelsius, 14);
+    expect(second.maxFahrenheit, 57.2);
+    expect(second.code, 116);
+    expect(second.condition, 'Partly cloudy');
+    expect(second.chanceOfRain, 25);
+
+    final third = sample.forecast[2];
+    expect(third.date, DateTime(2027, 1, 3));
+    expect(third.code, 296);
+    expect(third.condition, 'Light rain');
+    expect(third.chanceOfRain, 80);
+    expect(third.sunrise, '07:02');
+    expect(third.sunset, '16:32');
+  });
+
+  test('missing forecast sections yield an empty or partial forecast', () {
+    final withoutWeather = _payload()..remove('weather');
+    expect(parseWeatherResponse(withoutWeather).forecast, isEmpty);
+
+    final malformed = _payload()..['weather'] = 'nope';
+    expect(parseWeatherResponse(malformed).forecast, isEmpty);
+
+    final partial = _payload()
+      ..['weather'] = <Object?>[
+        <String, Object?>{'date': '2027-01-02'},
+        <String, Object?>{'date': 'not-a-date'},
+        'nope',
+        <String, Object?>{
+          'date': '2027-01-03',
+          // A shorter hourly list falls back to its first entry.
+          'hourly': <Object?>[
+            <String, Object?>{
+              'weatherCode': '119',
+              'weatherDesc': <Object?>[
+                <String, Object?>{'value': 'Cloudy'},
+              ],
+              'chanceofrain': '25',
+            },
+          ],
+        },
+      ];
+    final sample = parseWeatherResponse(partial);
+    expect(sample.available, isTrue);
+    expect(sample.forecast, hasLength(2));
+    expect(sample.forecast[0].date, DateTime(2027, 1, 2));
+    expect(sample.forecast[0].minCelsius, isNull);
+    expect(sample.forecast[0].condition, isNull);
+    expect(sample.forecast[0].chanceOfRain, isNull);
+    expect(sample.forecast[0].sunrise, isNull);
+    expect(sample.forecast[1].date, DateTime(2027, 1, 3));
+    expect(sample.forecast[1].condition, 'Cloudy');
+    expect(sample.forecast[1].code, 119);
+    expect(sample.forecast[1].chanceOfRain, 25);
+  });
+
   test('malformed wttr.in responses yield unavailable', () {
     for (final json in <Object?>[
       null,
@@ -99,6 +240,17 @@ void main() {
       updatedAt: DateTime.fromMillisecondsSinceEpoch(1794121576000),
     );
     expect(WeatherSample.fromJson(sample.toJson()), sample);
+    expect((sample.toJson()['forecast']! as List), hasLength(3));
+    expect(
+      WeatherSample.fromJson(<String, dynamic>{
+        'available': true,
+        'celsius': 1,
+        'forecast': 'not a list',
+      }).forecast,
+      isEmpty,
+    );
+    expect(WeatherForecastDay.fromJson('not a day'), isNull);
+    expect(WeatherForecastDay.fromJson(<String, Object?>{}), isNull);
     const unavailable = WeatherSample.unavailable();
     expect(WeatherSample.fromJson(const <String, dynamic>{}), unavailable);
     expect(unavailable.toJson(), {'available': false});
@@ -167,6 +319,9 @@ void main() {
       expect(autoSamples.single.celsius, 12);
       expect(autoSamples.single.location, 'Tokyo');
       expect(autoSamples.single.updatedAt, DateTime(2027, 1, 1, 12, 3));
+      // One fetch carries both the current condition and the forecast.
+      expect(autoUris, hasLength(1));
+      expect(autoSamples.single.forecast, hasLength(3));
 
       final cityUris = <Uri>[];
       final city = WeatherService(

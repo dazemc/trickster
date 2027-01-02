@@ -9,8 +9,97 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:trickster/src/cli.dart';
 import 'package:trickster/src/services/sample_clock.dart';
 
+/// One day of the wttr.in three-day forecast (`weather` array).
+///
+/// Both scales are kept, so changing units relabels the forecast without
+/// refetching. Absent sections leave the corresponding fields null; the panel
+/// omits missing fields rather than inventing values.
+class WeatherForecastDay extends Equatable {
+  const WeatherForecastDay({
+    required this.date,
+    this.minCelsius,
+    this.maxCelsius,
+    this.minFahrenheit,
+    this.maxFahrenheit,
+    this.code,
+    this.condition,
+    this.chanceOfRain,
+    this.sunrise,
+    this.sunset,
+  });
+
+  /// Local civil date of the forecast day (midnight).
+  final DateTime date;
+  final double? minCelsius;
+  final double? maxCelsius;
+  final double? minFahrenheit;
+  final double? maxFahrenheit;
+
+  /// wttr.in WWO condition code for the day's noon slot.
+  final int? code;
+  final String? condition;
+
+  /// Highest hourly `chanceofrain` percentage across the day.
+  final int? chanceOfRain;
+  final String? sunrise;
+  final String? sunset;
+
+  @override
+  List<Object?> get props => [
+    date,
+    minCelsius,
+    maxCelsius,
+    minFahrenheit,
+    maxFahrenheit,
+    code,
+    condition,
+    chanceOfRain,
+    sunrise,
+    sunset,
+  ];
+
+  Map<String, Object?> toJson() => {
+    'date': date.toIso8601String(),
+    if (minCelsius != null) 'min_celsius': minCelsius,
+    if (maxCelsius != null) 'max_celsius': maxCelsius,
+    if (minFahrenheit != null) 'min_fahrenheit': minFahrenheit,
+    if (maxFahrenheit != null) 'max_fahrenheit': maxFahrenheit,
+    if (code != null) 'weather_code': code,
+    if (condition != null) 'condition': condition,
+    if (chanceOfRain != null) 'chance_of_rain': chanceOfRain,
+    if (sunrise != null) 'sunrise': sunrise,
+    if (sunset != null) 'sunset': sunset,
+  };
+
+  static WeatherForecastDay? fromJson(Object? json) {
+    final map = _map(json);
+    if (map == null) {
+      return null;
+    }
+    final date = _forecastDate(map['date']);
+    if (date == null) {
+      return null;
+    }
+    final code = _number(map['weather_code']);
+    final rain = _number(map['chance_of_rain']);
+    return WeatherForecastDay(
+      date: date,
+      minCelsius: _number(map['min_celsius']),
+      maxCelsius: _number(map['max_celsius']),
+      minFahrenheit: _number(map['min_fahrenheit']),
+      maxFahrenheit: _number(map['max_fahrenheit']),
+      code: code?.round(),
+      condition: _trimmedText(map['condition']),
+      chanceOfRain: rain?.round(),
+      sunrise: _trimmedText(map['sunrise']),
+      sunset: _trimmedText(map['sunset']),
+    );
+  }
+}
+
 /// One wttr.in reading. Both temperature scales and both wind speeds are kept
-/// so the pill can switch units from settings without refetching.
+/// so the pill can switch units from settings without refetching. The
+/// three-day forecast rides the same response.
 ///
 /// Unavailable means the fetch failed, timed out, returned a non-200 status,
 /// or carried no usable current condition. The pill hides in that state; the
@@ -30,6 +119,7 @@ class WeatherSample extends Equatable {
     this.condition,
     this.location,
     this.updatedAt,
+    this.forecast = const <WeatherForecastDay>[],
   });
 
   const WeatherSample.unavailable() : this();
@@ -53,6 +143,9 @@ class WeatherSample extends Equatable {
   final String? location;
   final DateTime? updatedAt;
 
+  /// Ordered day forecasts from wttr.in's `weather` array (normally three).
+  final List<WeatherForecastDay> forecast;
+
   @override
   List<Object?> get props => [
     available,
@@ -68,6 +161,7 @@ class WeatherSample extends Equatable {
     condition,
     location,
     updatedAt,
+    ...forecast,
   ];
 
   Map<String, Object?> toJson() => {
@@ -85,6 +179,8 @@ class WeatherSample extends Equatable {
     if (condition != null) 'condition': condition,
     if (location != null) 'location': location,
     if (updatedAt != null) 'updated_at': updatedAt!.millisecondsSinceEpoch,
+    if (forecast.isNotEmpty)
+      'forecast': [for (final day in forecast) day.toJson()],
   };
 
   static WeatherSample fromJson(Map<String, dynamic> json) {
@@ -99,6 +195,11 @@ class WeatherSample extends Equatable {
       return trimmed.isEmpty ? null : trimmed;
     }
 
+    final rawForecast = json['forecast'];
+    final forecast = <WeatherForecastDay>[
+      if (rawForecast is List)
+        for (final entry in rawForecast) ?WeatherForecastDay.fromJson(entry),
+    ];
     return WeatherSample(
       available: json['available'] == true,
       celsius: _number(json['celsius']),
@@ -115,6 +216,7 @@ class WeatherSample extends Equatable {
       updatedAt: updatedAt is num
           ? DateTime.fromMillisecondsSinceEpoch(updatedAt.toInt())
           : null,
+      forecast: List<WeatherForecastDay>.unmodifiable(forecast),
     );
   }
 }
@@ -156,6 +258,77 @@ String? _trimmedText(Object? value) {
   return trimmed.isEmpty ? null : trimmed;
 }
 
+DateTime? _forecastDate(Object? value) {
+  final text = _trimmedText(value);
+  if (text == null) {
+    return null;
+  }
+  final parsed = DateTime.tryParse(text);
+  if (parsed == null) {
+    return null;
+  }
+  return DateTime(parsed.year, parsed.month, parsed.day);
+}
+
+/// Decodes the three-day `weather` array. Each day's condition comes from its
+/// noon (`hourly[4]`) entry, falling back to the first hourly entry when the
+/// noon slot is absent; the rain chance is the maximum hourly percentage.
+List<WeatherForecastDay> _parseForecast(Object? value) {
+  if (value is! List) {
+    return const <WeatherForecastDay>[];
+  }
+  final days = <WeatherForecastDay>[];
+  for (final entry in value) {
+    final day = _map(entry);
+    if (day == null) {
+      continue;
+    }
+    final date = _forecastDate(day['date']);
+    if (date == null) {
+      continue;
+    }
+    final hourly = day['hourly'];
+    Map<String, dynamic>? noon;
+    if (hourly is List && hourly.isNotEmpty) {
+      noon = _map(hourly.length > 4 ? hourly[4] : hourly.first);
+    }
+    final description = _map(_first(noon?['weatherDesc']));
+    final code = _number(noon?['weatherCode']);
+    int? chanceOfRain;
+    if (hourly is List) {
+      var highest = -1;
+      for (final slot in hourly) {
+        final chance = _number(_map(slot)?['chanceofrain']);
+        if (chance != null) {
+          final rounded = chance.round();
+          if (rounded > highest) {
+            highest = rounded;
+          }
+        }
+      }
+      if (highest >= 0) {
+        chanceOfRain = highest;
+      }
+    }
+    final astronomy = _map(_first(day['astronomy']));
+    days.add(
+      WeatherForecastDay(
+        date: date,
+        minCelsius: _number(day['mintempC']),
+        maxCelsius: _number(day['maxtempC']),
+        minFahrenheit: _number(day['mintempF']),
+        maxFahrenheit: _number(day['maxtempF']),
+        code: code?.round(),
+        condition: _trimmedText(description?['value']),
+        chanceOfRain: chanceOfRain,
+        sunrise: _trimmedText(astronomy?['sunrise']),
+        sunset: _trimmedText(astronomy?['sunset']),
+      ),
+    );
+  }
+  return List<WeatherForecastDay>.unmodifiable(days);
+}
+
 /// The wttr.in JSON endpoint for [location]; an empty location asks wttr.in to
 /// resolve the caller's address automatically.
 Uri weatherEndpoint(String? location) {
@@ -164,9 +337,9 @@ Uri weatherEndpoint(String? location) {
   return Uri.parse('https://wttr.in/$query?format=j1');
 }
 
-/// Decodes the `current_condition` and `nearest_area` slices of a wttr.in
-/// `format=j1` document. Malformed input yields an unavailable sample, never
-/// an exception and never a partially invented reading.
+/// Decodes the `current_condition`, `nearest_area`, and `weather` slices of a
+/// wttr.in `format=j1` document. Malformed input yields an unavailable sample,
+/// never an exception and never a partially invented reading.
 @visibleForTesting
 WeatherSample parseWeatherResponse(Object? json, {DateTime? updatedAt}) {
   final root = _map(json);
@@ -199,6 +372,7 @@ WeatherSample parseWeatherResponse(Object? json, {DateTime? updatedAt}) {
     condition: condition,
     location: _trimmedText(area?['value']),
     updatedAt: updatedAt,
+    forecast: _parseForecast(root?['weather']),
   );
 }
 

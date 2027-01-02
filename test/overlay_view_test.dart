@@ -15,6 +15,8 @@ import 'package:trickster/src/state/sink_volume_bloc.dart';
 import 'package:trickster/src/state/tray_menu.dart';
 import 'package:trickster/src/state/volume_osd_bloc.dart';
 import 'package:trickster/src/state/volume_slider_bloc.dart';
+import 'package:trickster/src/state/weather_bloc.dart';
+import 'package:trickster/src/state/weather_forecast_bloc.dart';
 import 'package:trickster/src/theme/accent.dart';
 
 import 'support/fake_volume.dart';
@@ -82,6 +84,40 @@ class _TrayMenuBloc extends TrayMenuBloc {
   }
 }
 
+/// A calendar bloc that can own a retained view without a session.
+class _CalendarOwnerBloc extends CalendarBloc {
+  _CalendarOwnerBloc() : super(layerShell: SilentLayerShell());
+
+  void ownWithoutSession(int viewId) {
+    emit(CalendarState(calendarViewIds: {viewId}));
+  }
+}
+
+/// A weather forecast bloc that can be handed a session or retained ownership
+/// without going through the native surface path.
+class _ForecastBloc extends WeatherForecastBloc {
+  _ForecastBloc() : super(layerShell: SilentLayerShell());
+
+  void open(int viewId) {
+    emit(
+      WeatherForecastState(
+        session: WeatherForecastSession(
+          viewId: viewId,
+          accent: const WallpaperAccent(Color(0xffd0bcff)),
+          click: const Offset(20, 8),
+          side: SystemBarSide.top,
+          thickness: 32,
+        ),
+        forecastViewIds: {viewId},
+      ),
+    );
+  }
+
+  void ownWithoutSession(int viewId) {
+    emit(WeatherForecastState(forecastViewIds: {viewId}));
+  }
+}
+
 /// A volume OSD bloc that can be handed a session or retained ownership
 /// without going through the native surface path.
 class _OsdBloc extends VolumeOsdBloc {
@@ -138,6 +174,8 @@ Future<void> _pumpSlots(
   BarMenuBloc? barMenu,
   TrayMenuBloc? trayMenu,
   VolumeOsdBloc? osd,
+  CalendarBloc? calendar,
+  WeatherForecastBloc? forecast,
 }) {
   final shell = SilentLayerShell();
   return tester.pumpWidget(
@@ -151,6 +189,7 @@ Future<void> _pumpSlots(
         BlocProvider(
           create: (_) => SinkVolumeBloc(volume: FakePipeWireVolume()),
         ),
+        BlocProvider(create: (_) => WeatherBloc(initial: harnessWeatherSample)),
         if (trayMenu == null)
           BlocProvider<TrayMenuBloc>(
             create: (_) => TrayMenuBloc(layerShell: shell),
@@ -166,9 +205,18 @@ Future<void> _pumpSlots(
         BlocProvider<AppsMenuBloc>(
           create: (_) => AppsMenuBloc(layerShell: shell),
         ),
-        BlocProvider<CalendarBloc>(
-          create: (_) => CalendarBloc(layerShell: shell),
-        ),
+        if (calendar == null)
+          BlocProvider<CalendarBloc>(
+            create: (_) => CalendarBloc(layerShell: shell),
+          )
+        else
+          BlocProvider<CalendarBloc>.value(value: calendar),
+        if (forecast == null)
+          BlocProvider<WeatherForecastBloc>(
+            create: (_) => WeatherForecastBloc(layerShell: shell),
+          )
+        else
+          BlocProvider<WeatherForecastBloc>.value(value: forecast),
         BlocProvider<VolumeSliderBloc>(
           create: (_) => VolumeSliderBloc(layerShell: shell),
         ),
@@ -391,6 +439,71 @@ void main() {
       findsNothing,
     );
     expect(builds['b'], 1);
+  });
+
+  testWidgets('a weather forecast belongs only to its own view and never '
+      'claims a retained calendar view', (tester) async {
+    final builds = <String, int>{};
+    final tooltip = _TooltipBloc();
+    final calendar = _CalendarOwnerBloc();
+    final forecast = _ForecastBloc();
+    addTearDown(tooltip.close);
+    addTearDown(calendar.close);
+    addTearDown(forecast.close);
+    await _pumpSlots(
+      tester,
+      builds: builds,
+      tooltip: tooltip,
+      calendar: calendar,
+      forecast: forecast,
+      viewA: 100,
+      viewB: 200,
+    );
+
+    calendar.ownWithoutSession(100);
+    forecast.open(200);
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    final a = find.byKey(const ValueKey<String>('view-a'));
+    final b = find.byKey(const ValueKey<String>('view-b'));
+    expect(
+      find.descendant(
+        of: a,
+        matching: find.byKey(const ValueKey<String>('weather-forecast-panel')),
+      ),
+      findsNothing,
+      reason: 'a retained calendar view must never render a forecast session',
+    );
+    expect(
+      find.descendant(of: a, matching: find.text('strip-a')),
+      findsNothing,
+      reason: 'a retained calendar surface never falls back to a strip',
+    );
+    expect(
+      find.descendant(
+        of: b,
+        matching: find.byKey(const ValueKey<String>('weather-forecast-panel')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: b, matching: find.text('strip-b')),
+      findsNothing,
+    );
+    expect(builds, <String, int>{'a': 1, 'b': 1});
+
+    forecast.ownWithoutSession(200);
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey<String>('weather-forecast-panel')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: b, matching: find.text('strip-b')),
+      findsNothing,
+    );
   });
 
   testWidgets('a volume OSD belongs only to its own view and never owns a '
