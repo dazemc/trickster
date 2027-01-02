@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:trickster/src/bar/apps.dart';
 import 'package:trickster/src/bar/bar_menu.dart';
 import 'package:trickster/src/bar/battery.dart';
+import 'package:trickster/src/bar/blur_region.dart';
 import 'package:trickster/src/bar/brightness.dart';
 import 'package:trickster/src/bar/clock.dart';
 import 'package:trickster/src/bar/cpu.dart';
@@ -146,6 +147,7 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
       settings,
       context.read<OutputsBloc>().state,
     );
+    final blurRegions = BlurRegionScope.maybeOf(context);
     final stations = definition?.moduleStations ?? settings.moduleStations;
     bool includesModule(String module) =>
         definition?.includes(module) ?? settings.includes(module);
@@ -1042,6 +1044,7 @@ class _TricksterBarStripState extends State<TricksterBarStrip> {
                   delegate: _StripZoneLayout(
                     horizontal: horizontal,
                     onNeeded: _requestThickness,
+                    onLayout: blurRegions?.resend,
                   ),
                   children: [
                     LayoutId(
@@ -1174,7 +1177,11 @@ Widget _zoneWrap({
 /// delegate reports the cross extent its wrapped content needs so the strip
 /// can grow past the configured thickness.
 class _StripZoneLayout extends MultiChildLayoutDelegate {
-  _StripZoneLayout({required this.horizontal, required this.onNeeded});
+  _StripZoneLayout({
+    required this.horizontal,
+    required this.onNeeded,
+    this.onLayout,
+  });
 
   static const Object leadingId = 'leading';
   static const Object centerId = 'center';
@@ -1182,6 +1189,11 @@ class _StripZoneLayout extends MultiChildLayoutDelegate {
 
   final bool horizontal;
   final ValueChanged<double> onNeeded;
+
+  /// Called after every zone layout so blur regions re-query pill bounds
+  /// moved inside the relayout boundary. The controller skips rebuilds and
+  /// native updates when geometry is unchanged.
+  final VoidCallback? onLayout;
 
   @override
   void performLayout(Size size) {
@@ -1226,6 +1238,7 @@ class _StripZoneLayout extends MultiChildLayoutDelegate {
         Offset(cross(trailing.width), size.height - trailing.height),
       );
     }
+    onLayout?.call();
   }
 
   /// Loose along the main axis (up to the clamped width) and unbounded
@@ -1239,7 +1252,7 @@ class _StripZoneLayout extends MultiChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_StripZoneLayout oldDelegate) =>
-      oldDelegate.horizontal != horizontal;
+      oldDelegate.horizontal != horizontal || oldDelegate.onLayout != onLayout;
 }
 
 class _WorkspacesRail extends StatelessWidget {

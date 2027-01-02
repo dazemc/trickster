@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trickster/src/bar/bar.dart';
+import 'package:trickster/src/bar/blur_region.dart';
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/locale.dart';
@@ -277,7 +278,23 @@ Future<void> pumpBarHarness(
   Stream<bool>? seatIdleChanges,
   SeatIdleState? initialSeatIdle,
   Duration settle = Duration.zero,
+  BlurRegionController? blurRegions,
+  bool disableAnimations = false,
 }) async {
+  Widget strip() {
+    Widget result = _band(side, thickness, output, definition: definition);
+    if (blurRegions != null) {
+      result = BlurRegionScope(controller: blurRegions, child: result);
+    }
+    if (disableAnimations) {
+      result = MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: result,
+      );
+    }
+    return result;
+  }
+
   await tester.pumpWidget(
     MultiBlocProvider(
       providers: [
@@ -430,21 +447,11 @@ Future<void> pumpBarHarness(
             child: wallpaperAccent == null
                 ? BlocProvider<WallpaperAccentBloc>(
                     create: (_) => WallpaperAccentBloc(watch: false),
-                    child: _band(
-                      side,
-                      thickness,
-                      output,
-                      definition: definition,
-                    ),
+                    child: strip(),
                   )
                 : BlocProvider<WallpaperAccentBloc>.value(
                     value: wallpaperAccent,
-                    child: _band(
-                      side,
-                      thickness,
-                      output,
-                      definition: definition,
-                    ),
+                    child: strip(),
                   ),
           ),
         ),

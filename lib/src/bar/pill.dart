@@ -189,10 +189,24 @@ class _SystemBarEntranceState extends State<SystemBarEntrance>
   );
   Timer? _delay;
   var _started = false;
+  BlurRegionController? _blurRegions;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onAnimationTick);
+  }
+
+  /// The entrance translates the pill inside its repaint boundary, so the
+  /// blur region must re-query the moving bounds on every animation frame.
+  void _onAnimationTick() {
+    _blurRegions?.resend();
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _blurRegions = BlurRegionScope.maybeOf(context);
     if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
       _delay?.cancel();
       _delay = null;
@@ -214,6 +228,7 @@ class _SystemBarEntranceState extends State<SystemBarEntrance>
   @override
   void dispose() {
     _delay?.cancel();
+    _controller.removeListener(_onAnimationTick);
     _controller.dispose();
     super.dispose();
   }
