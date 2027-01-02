@@ -1013,6 +1013,113 @@ void main() {
     expect(free, contains('g_source_remove(surface->frame_request_source)'));
   });
 
+  test('a strip has at most one FlView even when Dart re-enters activate', () {
+    final configure = _functionBody(
+      source,
+      'static void trickster_surface_configure',
+    );
+    expect(
+      source,
+      contains(
+        'static void trickster_surface_configure(MyApplication* self,\n'
+        '                                        TricksterSurface* surface)',
+      ),
+    );
+    expect(configure, contains('surface->view != nullptr'));
+    expect(configure, contains('gtk_bin_get_child(GTK_BIN(surface->window))'));
+    final viewGuard = configure.indexOf('surface->view != nullptr');
+    final childGuard = configure.indexOf(
+      'gtk_bin_get_child(GTK_BIN(surface->window))',
+    );
+    final create = configure.indexOf('fl_view_new_for_engine(self->engine)');
+    final add = configure.indexOf(
+      'gtk_container_add(GTK_CONTAINER(surface->window), GTK_WIDGET(view))',
+    );
+    expect(viewGuard, isNonNegative);
+    expect(childGuard, isNonNegative);
+    expect(create, isNonNegative);
+    expect(add, isNonNegative);
+    expect(
+      viewGuard,
+      lessThan(create),
+      reason: 'an already configured surface must never get a second view',
+    );
+    expect(childGuard, lessThan(create));
+    expect(create, lessThan(add));
+    expect(
+      _count(configure, 'fl_view_new_for_engine('),
+      1,
+      reason: 'the FlView is allocated only inside the guarded configure',
+    );
+    expect(
+      _count(source, 'fl_view_new_for_engine('),
+      2,
+      reason:
+          'only the guarded strip configure and the overlay surface create '
+          'views; a call site that builds a view before configure can add a '
+          'second FlView to a window that already contains one',
+    );
+    expect(
+      configure,
+      contains('if (trickster_surface_tracked(self, surface))'),
+      reason:
+          'showing the window blocks in the subsurface frame wait and drains '
+          'Dart platform calls, so a reentrant surfaceDestroy must be noticed',
+    );
+
+    final activate = _functionBody(
+      source,
+      'static void my_application_activate',
+    );
+    expect(
+      activate,
+      contains('GPtrArray* initial_surfaces = g_ptr_array_new();'),
+    );
+    expect(activate, contains('g_ptr_array_add(initial_surfaces, surface);'));
+    final loop = activate.indexOf(
+      'for (guint i = 0; i < initial_surfaces->len; i++)',
+    );
+    expect(
+      loop,
+      isNonNegative,
+      reason:
+          'activate must iterate the surfaces it created before Dart could '
+          'run, not the live self->surfaces Dart appends to',
+    );
+    final loopEnd = activate.indexOf('if (initial_surfaces->len > 0)');
+    expect(loopEnd, greaterThan(loop));
+    final configureLoop = activate.substring(loop, loopEnd);
+    expect(
+      configureLoop,
+      contains('trickster_surface_configure(self, surface);'),
+    );
+    expect(
+      configureLoop,
+      isNot(contains('self->surfaces')),
+      reason:
+          'a reentrant surfaceCreate appends and configures bar-2 itself; '
+          'iterating the live array configured it a second time and blanked '
+          'its strip (Gtk already-contains-FlView WARN + realize assertion)',
+    );
+    expect(activate, contains('g_ptr_array_free(initial_surfaces, TRUE);'));
+    expect(
+      source,
+      isNot(contains('trickster_surface_configure(surface,')),
+      reason: 'callers no longer pass a pre-built view past the guard',
+    );
+
+    final tracked = _functionBody(
+      source,
+      'static gboolean trickster_surface_tracked',
+    );
+    expect(
+      tracked,
+      contains('(TricksterSurface*)g_ptr_array_index(self->surfaces, i)'),
+    );
+    expect(tracked, contains('return TRUE;'));
+    expect(tracked, contains('return FALSE;'));
+  });
+
   test('a remapped strip requests a frame and requires a matching ack', () {
     final request = _functionBody(
       source,

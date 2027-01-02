@@ -425,8 +425,8 @@ static void trickster_apply_blur(MyApplication* self, TricksterSurface* surface,
 static TricksterSurface* trickster_surface_new(MyApplication* self,
                                                const gchar* bar_id,
                                                GdkMonitor* monitor);
-static void trickster_surface_configure(TricksterSurface* surface,
-                                        FlView* view);
+static void trickster_surface_configure(MyApplication* self,
+                                        TricksterSurface* surface);
 static gboolean trickster_first_frame_watchdog(gpointer data);
 static void trickster_surface_cancel_watchdog(TricksterSurface* surface);
 static void trickster_surface_arm_watchdog(TricksterSurface* surface);
@@ -976,6 +976,26 @@ static void trickster_surface_detach(TricksterSurface* surface) {
   surface->monitor = nullptr;
 }
 
+// True while [surface] is still owned by this application. Flutter's
+// subsurface renderer blocks the GTK thread in wait_for_frame() (up to
+// 100 ms) from size-allocate while resizing, and fl_task_runner_wait drains
+// pending Flutter platform tasks during that wait. Dart method calls therefore
+// run reentrantly on the GTK thread, including surfaceDestroy, so a caller
+// that just returned from a GTK show or configure must re-check ownership
+// before touching the surface again.
+static gboolean trickster_surface_tracked(MyApplication* self,
+                                          TricksterSurface* surface) {
+  if (self == nullptr || surface == nullptr) {
+    return FALSE;
+  }
+  for (guint i = 0; i < self->surfaces->len; i++) {
+    if ((TricksterSurface*)g_ptr_array_index(self->surfaces, i) == surface) {
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
 // Remaps a retained strip on the monitor that now owns its connector:
 // re-apply the layer-shell placement and size for the new output, then restore
 // the map state it had before the disconnect. The FlView itself is reused so
@@ -1001,6 +1021,9 @@ static void trickster_surface_reattach(MyApplication* self,
       gtk_window_resize(GTK_WINDOW(surface->window), 1, 1);
     }
     gtk_widget_show(GTK_WIDGET(surface->window));
+    if (!trickster_surface_tracked(self, surface)) {
+      return;
+    }
     if (surface->blur_enabled && surface->blur_regions != nullptr) {
       trickster_apply_blur(self, surface, surface->blur_regions);
     }
@@ -1581,19 +1604,21 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
           TricksterSurface* surface = retained;
           if (surface != nullptr) {
             trickster_surface_reattach(self, surface, monitor);
-            trickster_reattach_overlays_for_connector(self, monitor,
-                                                      surface->connector);
+            if (trickster_surface_tracked(self, surface)) {
+              trickster_reattach_overlays_for_connector(self, monitor,
+                                                        surface->connector);
+            }
           } else {
             surface = trickster_surface_new(self, bar_id, monitor);
             g_ptr_array_add(self->surfaces, surface);
-            if (self->engine != nullptr) {
-              trickster_surface_configure(surface,
-                                          fl_view_new_for_engine(self->engine));
+            trickster_surface_configure(self, surface);
+            if (trickster_surface_tracked(self, surface)) {
+              trickster_reattach_overlays_for_connector(
+                  self, monitor, surface->connector);
             }
-            trickster_reattach_overlays_for_connector(
-                self, monitor, surface->connector);
           }
-          if (surface->view != nullptr) {
+          if (trickster_surface_tracked(self, surface) &&
+              surface->view != nullptr) {
             new_view_id = fl_view_get_id(surface->view);
           }
         }
@@ -2119,8 +2144,28 @@ static void trickster_surface_after_map_show(TricksterSurface* surface) {
   trickster_surface_schedule_frame_request(surface);
 }
 
-static void trickster_surface_configure(TricksterSurface* surface,
-                                        FlView* view) {
+// Creates and attaches this surface's single FlView. The view is allocated
+// here, after the guards, so no caller can create a view for a surface that
+// already has one. That matters because Dart runs reentrantly on the GTK
+// thread while GTK's size-allocate blocks in Flutter's subsurface
+// wait_for_frame: a Dart surfaceCreate can configure its new surface while
+// my_application_activate is still mapping the bootstrap window. Without the
+// guard, the activate loop later configured that same surface again, which
+// made GtkApplicationWindow warn that it already contains an FlView, left the
+// new FlView unparented and unrealized (gtk_widget_realize assertion), and
+// left surface->view pointing at a view that could never render while the
+// actually parented view had no Dart widget.
+static void trickster_surface_configure(MyApplication* self,
+                                        TricksterSurface* surface) {
+  if (self == nullptr || self->engine == nullptr || surface == nullptr ||
+      surface->window == nullptr) {
+    return;
+  }
+  if (surface->view != nullptr ||
+      gtk_bin_get_child(GTK_BIN(surface->window)) != nullptr) {
+    return;
+  }
+  FlView* view = fl_view_new_for_engine(self->engine);
   surface->view = view;
   GdkRGBA background_color;
   gdk_rgba_parse(&background_color, "#00000000");
@@ -2130,9 +2175,13 @@ static void trickster_surface_configure(TricksterSurface* surface,
   gtk_widget_realize(GTK_WIDGET(view));
   g_signal_connect(view, "first-frame",
                    G_CALLBACK(trickster_surface_first_frame), surface);
-  // The view can produce frames now; map the strip.
+  // The view can produce frames now; map the strip. This show can block in
+  // the engine's frame wait and run Dart calls reentrantly, so re-check that
+  // the surface still exists before touching it again.
   gtk_widget_show(GTK_WIDGET(surface->window));
-  trickster_surface_after_map_show(surface);
+  if (trickster_surface_tracked(self, surface)) {
+    trickster_surface_after_map_show(surface);
+  }
 }
 
 static gboolean trickster_outputs_changed_idle(gpointer data) {
@@ -2249,10 +2298,7 @@ static void trickster_reconcile_monitors(MyApplication* self) {
     TricksterSurface* surface =
         trickster_surface_new(self, "default", monitor);
     g_ptr_array_add(self->surfaces, surface);
-    if (self->engine != nullptr) {
-      trickster_surface_configure(surface,
-                                  fl_view_new_for_engine(self->engine));
-    }
+    trickster_surface_configure(self, surface);
     trickster_reattach_overlays_for_connector(self, monitor, connector);
   }
 
@@ -2591,14 +2637,20 @@ static void my_application_activate(GApplication* application) {
                        G_CALLBACK(trickster_monitors_changed_cb), self);
     }
   }
-  // Map every layer surface before the engine starts; see
+  // Create every initial strip before the engine starts; see
   // trickster_surface_new for why the initial-configure handshake must finish
-  // first.
+  // first. Keep our own snapshot: reentrant Dart calls (pumped inside GTK
+  // size-allocate by Flutter's subsurface frame wait) can append to
+  // self->surfaces while the bootstrap window is shown, and the configure
+  // loop below must configure only the surfaces this activation created.
+  GPtrArray* initial_surfaces = g_ptr_array_new();
   for (int i = 0; i < monitor_count; i++) {
     GdkMonitor* monitor =
         display != nullptr ? gdk_display_get_monitor(display, i) : nullptr;
-    g_ptr_array_add(self->surfaces,
-                    trickster_surface_new(self, "default", monitor));
+    TricksterSurface* surface =
+        trickster_surface_new(self, "default", monitor);
+    g_ptr_array_add(self->surfaces, surface);
+    g_ptr_array_add(initial_surfaces, surface);
   }
 
   // The engine's implicit view lives on a mapped 1x1 background surface,
@@ -2652,19 +2704,22 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_show(GTK_WIDGET(bootstrap_window));
   fl_register_plugins(FL_PLUGIN_REGISTRY(bootstrap_view));
 
-  for (guint i = 0; i < self->surfaces->len; i++) {
+  for (guint i = 0; i < initial_surfaces->len; i++) {
     TricksterSurface* surface =
-        (TricksterSurface*)g_ptr_array_index(self->surfaces, i);
-    trickster_surface_configure(surface, fl_view_new_for_engine(self->engine));
+        (TricksterSurface*)g_ptr_array_index(initial_surfaces, i);
+    if (trickster_surface_tracked(self, surface)) {
+      trickster_surface_configure(self, surface);
+    }
   }
 
-  if (self->surfaces->len > 0) {
+  if (initial_surfaces->len > 0) {
     TricksterSurface* first =
-        (TricksterSurface*)g_ptr_array_index(self->surfaces, 0);
-    if (first->view != nullptr) {
+        (TricksterSurface*)g_ptr_array_index(initial_surfaces, 0);
+    if (trickster_surface_tracked(self, first) && first->view != nullptr) {
       gtk_widget_grab_focus(GTK_WIDGET(first->view));
     }
   }
+  g_ptr_array_free(initial_surfaces, TRUE);
 }
 
 static gboolean my_application_local_command_line(GApplication* application,
