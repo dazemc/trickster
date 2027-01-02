@@ -24,6 +24,7 @@ Modules are enabled by name in `settings.json` → `modules` (or per bar in its 
 | `apps` | The single unifying module: system-tray icons, one twin-crescent divider, then one apps segment with pinned launcher icons in config order and unpinned running windows; the divider appears only when tray and apps are both non-empty. Every running app cell shows a tapered accent-colored crescent moon wrapping outside its icon with a clear ~2 px gap: running pins wrap the bottom (thickest at bottom center, pointed tips up the sides), unpinned running windows wrap the right side (thickest at right middle, pointed tips top and bottom), and tray items wrap the top (thickest at top center, pointed tips down the sides). Hovering any app or tray icon pops a 2x copy (150 ms ease-out) above the card and siblings without shifting layout; the divider is a crossed twin-crescent X. Left-click launches an idle pin, focuses a running pin's window, or focuses a running window; right-click opens Launch/Unpin for a pin, Close/Send to workspace/Pin to bar for a window, or the D-Bus menu for a tray item with an appended Trickster pin/unpin footer when the tray item matches an installed app or pin (an app with no D-Bus menu keeps the native context menu; Settings → Modules → Apps remains the pin editor). A pinned app's windows are not duplicated as running icons; a tray item representing an app wins over duplicate pins and windows | StatusNotifier watcher (SNI) and `com.canonical.dbusmenu` for tray items, desktop entries from the XDG `applications` roots, and the same Sway/Hyprland/niri IPC backends as `workspaces`; event-driven | Hidden when there are no tray items, no pins, and no running windows (or when every app entry is represented by a tray item) |
 | `media` | Live equalizer mark (band levels from the sink monitor; bar count configurable) or music glyph when the equalizer is hidden, now-playing text, transport keys, and the sink volume readout (level glyph, accent while muted, wheel to step, click for a slider) in full/semi/compact modes; left-click controls, right-click cycles and saves. Sink volume or mute changes after the first reading also show an automatic click-through volume OSD as a centered column with accent-colored glyph, percentage, optional muted label, and accent-filled level track (auto-hide ~1.5 s), toggleable with `media.volume_osd` | MPRIS (`org.mpris.MediaPlayer2.*`) and the default sink (monitor and volume), event-driven; the OSD reuses the same reference-counted sink watcher and exists only while `media` is configured | Hidden with no playing or paused player |
 | `opencode` | Terminal glyph + remaining percent for the selected OpenCode Go allowance window (rolling, weekly, or monthly); the newest session's cost joins the headline, and hovering lists all three windows, reset times, and session tokens | OpenCode's local server (`$XDG_STATE_HOME/opencode/service.json` for URL and password), `/api/experimental/usage/limits` plus the newest session, 60 s poll only while configured | Hidden with no running server or no signed-in workspace |
+| `weather` | Condition glyph (mapped from the wttr.in weather code) + compact temperature (`12°`; the unit lives in the tooltip and semantics); hover adds the resolved place, condition, full `°C`/`°F` reading, feels-like, humidity, and wind speed/direction; clicking opens wttr.in | wttr.in JSON (`https://wttr.in/<city>?format=j1`, or `https://wttr.in/?format=j1` for automatic IP-based location) with a `trickster/<version>` User-Agent, 15 min refresh aligned to the wall-clock quarter-hour, paused while the seat idles | Hidden while unavailable (fetch failure, timeout, non-200, malformed response) or when the selected unit's temperature is missing |
 
 Measurement metric pills paint a Lucide glyph in their caption slot (`metric_icons.dart`): generic captions are glyph-only, configured device or custom captions keep their text beside the glyph, and tooltips and semantics retain the full readable label. Network and battery glyphs reflect their current state. Clock and workspaces keep their date/time and pip-rail presentation without a caption glyph.
 
@@ -31,6 +32,23 @@ Clicking the `opencode` pill opens the companion
 [opencode-usage](https://github.com/dazemc/opencode-usage) window. When that
 app is not installed, the click opens the workspace's OpenCode console URL
 instead.
+
+The `weather` module fetches wttr.in's `format=j1` JSON over HTTPS with a plain
+`trickster/<version>` User-Agent. With no `weather.location`, the endpoint is
+`https://wttr.in/?format=j1` and wttr.in resolves the caller's location by IP; a
+configured city is URL-encoded into the path (`https://wttr.in/<city>?format=j1`).
+The first periodic tick aligns to the 15-minute wall-clock boundary after the
+immediate start/resume sample, and the timer pauses while the seat is idle. A
+failed fetch (HTTP error, timeout, malformed document, or missing current
+condition) emits an unavailable sample that hides the pill instead of showing
+stale weather; nothing is cached to disk. The pill paints the condition's Lucide
+glyph plus the selected scale's rounded temperature (`12°`); the hover tooltip
+and semantics carry the full unit (`°C`/`°F`), the wttr.in-resolved place,
+condition, feels-like, humidity, and wind (`km/h` with Celsius, `mph` with
+Fahrenheit). Clicking opens `https://wttr.in/<city>` (or `https://wttr.in/` for
+automatic location) through `xdg-open`. `weather.location` and `weather.units`
+live in the global module options; changing the location recycles the module's
+sampler, while changing units only relabels the existing sample.
 
 By default the Apps module leads the strip, the workspace rail is centered, and the remaining modules trail. `module_placement` moves any module between the leading, center, and trailing zones.
 
@@ -47,10 +65,10 @@ The settings application keeps this same zone order and probes the machine for m
 The `apps` options gear lists the current pins with their icons and move-up, move-down, and remove controls. Searching the installed desktop entries by name or desktop-file id adds a pin for an application that is not running; the catalog loads once when the panel opens and the search filters in memory.
 
 <Info>
-The `ram`, `vram`, `temperature`, `disk`, `keyboard_layout`, `brightness`, and
-`network` modules are user-requested additions. Denial has no memory,
-temperature, disk, brightness, or network module, and owns keyboard input
-directly; do not describe these modules as Denial parity.
+The `ram`, `vram`, `temperature`, `disk`, `keyboard_layout`, `brightness`,
+`network`, and `weather` modules are user-requested additions. Denial has no
+memory, temperature, disk, brightness, network, or weather module, and owns
+keyboard input directly; do not describe these modules as Denial parity.
 
 `network` never spawns `nmcli` or `iw`: NetworkManager or iwd is read directly
 over the system bus when one owns it, and a name-owner change switches or
@@ -74,18 +92,18 @@ The tray segment of Apps is StatusNotifier only. Denial's XEmbed merge came from
 
 ## Building a new module
 
-Every module follows the same three-file pattern. For a hypothetical `weather` pill:
+Every module follows the same three-file pattern. For a hypothetical `stocks` pill:
 
-**1. Service** (`lib/src/services/weather.dart`) — a sampler exposing a broadcast `snapshots` stream with `start()`/`dispose()`, shaped like `CpuSampler`:
+**1. Service** (`lib/src/services/stocks.dart`) — a sampler exposing a broadcast `snapshots` stream with `start()`/`dispose()`, shaped like `CpuSampler`:
 
 ```dart
-class WeatherSampler {
-  WeatherSampler({this.interval = const Duration(minutes: 10)});
+class StocksSampler {
+  StocksSampler({this.interval = const Duration(minutes: 10)});
 
   final Duration interval;
-  final _controller = StreamController<Weather>.broadcast();
+  final _controller = StreamController<Stocks>.broadcast();
 
-  Stream<Weather> get snapshots => _controller.stream;
+  Stream<Stocks> get snapshots => _controller.stream;
 
   void start() {
     _sample();
@@ -99,21 +117,21 @@ class WeatherSampler {
 }
 ```
 
-**2. Pill** (`lib/src/bar/weather.dart`) — a `StatelessWidget` taking `accent` + state, wrapped in `SystemBarCard`, text in `ShellText.systemBarValue`, and every visible string from the arb catalogs:
+**2. Pill** (`lib/src/bar/stocks.dart`) — a `StatelessWidget` taking `accent` + state, wrapped in `SystemBarCard`, text in `ShellText.systemBarValue`, and every visible string from the arb catalogs:
 
 ```dart
-class WeatherPill extends StatelessWidget {
-  const WeatherPill({required this.accent, required this.weather, super.key});
+class StocksPill extends StatelessWidget {
+  const StocksPill({required this.accent, required this.stocks, super.key});
 
   final WallpaperAccent accent;
-  final Weather weather;
+  final Stocks stocks;
 
   @override
   Widget build(BuildContext context) {
     return SystemBarCard(
       accent: accent,
       child: Text(
-        context.l10n.weatherDegrees(weather.degrees),
+        context.l10n.stockPrice(stocks.price),
         style: ShellText.systemBarValue,
       ),
     );
@@ -128,20 +146,20 @@ No hardcoded UI text. Strings live in `lib/l10n/app_en.arb` and
 accessible labels, values, and hints.
 </Warning>
 
-**3. Wiring** — a `WeatherBloc` in `lib/src/state/weather_bloc.dart` following `CpuBloc` (explicit `Started`/`Stopped`/`Sampled` events, sampler owned by the bloc, `toJson`/`fromJson` on the state from day one), one conditional `BlocProvider` in `ModuleScope` (nothing built when the module is not listed), plus one guarded `BlocBuilder` block in `TricksterBarStrip` with a `SystemBarEntrance` wrapper and `RepaintBoundary`:
+**3. Wiring** — a `StocksBloc` in `lib/src/state/stocks_bloc.dart` following `CpuBloc` (explicit `Started`/`Stopped`/`Sampled` events, sampler owned by the bloc, `toJson`/`fromJson` on the state from day one), one conditional `BlocProvider` in `ModuleScope` (nothing built when the module is not listed), plus one guarded `BlocBuilder` block in `TricksterBarStrip` with a `SystemBarEntrance` wrapper and `RepaintBoundary`:
 
 ```dart
 // ModuleScope: no bloc, no subscription, no timer when disabled.
-if (settings.includes('weather'))
-  BlocProvider<WeatherBloc>(
-    create: (_) => WeatherBloc()..add(const WeatherStarted()),
+if (settings.includes('stocks'))
+  BlocProvider<StocksBloc>(
+    create: (_) => StocksBloc()..add(const StocksStarted()),
   ),
 ```
 
 ```dart
 // TricksterBarStrip: empty state hides the pill until data arrives.
-if (settings.includes('weather'))
-  BlocBuilder<WeatherBloc, WeatherState>(
+if (settings.includes('stocks'))
+  BlocBuilder<StocksBloc, StocksState>(
     builder: (context, state) {
       if (state.current == null) {
         return const SizedBox.shrink();
@@ -154,7 +172,7 @@ if (settings.includes('weather'))
               ? const EdgeInsets.only(right: _cardGap)
               : const EdgeInsets.only(bottom: _cardGap),
           child: RepaintBoundary(
-            child: WeatherPill(accent: accent, weather: state),
+            child: StocksPill(accent: accent, stocks: state),
           ),
         ),
       );
@@ -162,4 +180,4 @@ if (settings.includes('weather'))
   ),
 ```
 
-Then add `'weather'` to the defaults in `settings.dart`, its copy to both arb catalogs, and a mapping test in `test/` mirroring the existing ones. The bar, theme, and config layers never change — that is the point of the seams.
+Then add `'stocks'` to the defaults in `settings.dart`, its copy to both arb catalogs, and a mapping test in `test/` mirroring the existing ones. The bar, theme, and config layers never change — that is the point of the seams.
