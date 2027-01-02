@@ -52,10 +52,11 @@ overlay surface instead of a browser: a fullscreen transparent panel anchored
 flush at the triggering strip's inner border, keyboard-focusable and dismissed
 by Escape or an outside tap. It reads live `WeatherBloc` and `SettingsBloc`
 state, so the 15-minute refresh, unit changes, and location changes update an
-open panel in place. The header shows the resolved place, current condition,
-and full temperature; three day rows show the localized weekday/date, the
-condition's Lucide glyph, high/low in the configured units (`°`), condition
-text, maximum chance of rain, and sunrise/sunset when present. Missing forecast
+open panel in place. The header shows the resolved place, current condition
+icon and text, and full temperature; beneath it three equal columns placed side
+by side show the localized weekday/date, the condition's Lucide glyph, high/low
+in the configured units (`°`), condition text, maximum chance of rain, and
+sunrise/sunset when present. Missing forecast
 sections are omitted rather than invented; if the live sample becomes
 unavailable the panel stays open with a Weather unavailable message until
 dismissed. Screen readers receive a summary label for the panel and header,
