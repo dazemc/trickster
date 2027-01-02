@@ -235,6 +235,12 @@ The document carries:
   level track. Production `PipeWireVolume` handles share one reference-counted
   process-wide core (native start on 0→1, stop on 1→0, latest reading
   replayed), so a media-provider swap cannot stop or clear a live watcher;
+- `media.auto_hide`: bool, default `true` — hide the media pill while no
+  player is playing or paused. When `false` the pill stays visible in an idle
+  state (disabled transport controls, resting equalizer or music glyph,
+  localized "Nothing playing" text in full mode, and the live sink volume
+  readout). The key is always written with the other media options and decode
+  is strict (`settings.media.auto_hide must be a boolean`);
 - `weather.location` (trimmed city/place string or null) and `weather.units`
   (`celsius` or `fahrenheit`, default `celsius`). Absent defaults are omitted
   from the encoded `weather` object; decode is strict (non-object block,

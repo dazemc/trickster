@@ -338,9 +338,13 @@ to the settings process environment.
   readout moves the sink. `media.volume_osd` (bool, default `true`) shows a
   non-modal click-through overlay with a centered accent-colored sink glyph,
   percentage, optional mute label, and accent-filled level track whenever the
-  default sink level or mute changes; it auto-hides after about 1.5 s. The OSD
-  exists only while the media module is configured and reuses that module's
-  sink watcher — no second volume watcher. The shared watcher is
+  default sink level or mute changes; it auto-hides after about 1.5 s.
+  `media.auto_hide` (bool, default `true`) hides the media pill while no
+  player is playing or paused; when `false` the pill stays visible in an idle
+  state with disabled controls, resting equalizer or music glyph, localized
+  "Nothing playing" text in full mode, and the live sink volume readout. The
+  OSD exists only while the media module is configured and reuses that
+  module's sink watcher — no second volume watcher. The shared watcher is
   reference-counted across media blocs, so a provider swap cannot stop a live
   replacement and a new handle replays the latest reading.
 - `opencode.meter` (`rolling`, `weekly`, or `monthly`, default `rolling`) —
