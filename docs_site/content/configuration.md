@@ -353,6 +353,25 @@ to the settings process environment.
   the `opencode-usage` companion window (found in the XDG bin directory,
   `~/.local/bin`, `/usr/local/bin`, `/usr/bin`, or `PATH`), falling back to
   the workspace console URL when it is not installed.
+- `weather.location` (city/place string, optional) — a wttr.in location query
+  (for example `Tokyo` or `New York,US`), URL-encoded into the request path;
+  absent or empty asks wttr.in to resolve the caller's location by IP. The
+  settings field trims whitespace and treats an empty value as automatic; its
+  reset control clears back to automatic.
+- `weather.units` (`celsius` or `fahrenheit`, default `celsius`) — selects the
+  temperature scale and wind unit (`km/h` with Celsius, `mph` with
+  Fahrenheit). The pill shows the rounded temperature with the degree sign
+  (`12°`), while the tooltip and semantics carry the full unit (`12°C` or
+  `54°F`). Units only affect presentation; the sample keeps both scales so
+  switching does not refetch.
+- `weather` is included in the default module list and trails the strip. It
+  fetches wttr.in `format=j1` over HTTPS every 15 minutes with a
+  `trickster/<version>` User-Agent; the first periodic tick aligns to the
+  wall-clock quarter-hour and the timer pauses while the seat idles. A failed
+  fetch hides the pill and nothing is cached to disk. Clicking the pill opens
+  the forecast page on wttr.in. Encoded defaults omit `location` and `units`;
+  a non-object `weather` block, non-string `location`, or unknown unit rejects
+  the document.
 - The retired `meter` object (shared caption source and sparkline) is read
   once as a fallback for `cpu` and `gpu` and never written again.
 
