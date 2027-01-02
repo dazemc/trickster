@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trickster/src/bar/overlay_panel.dart';
 import 'package:trickster/src/config/settings.dart';
+import 'package:trickster/src/layout/system_bar.dart';
 import 'package:trickster/src/state/capabilities_bloc.dart';
 import 'package:trickster/src/state/settings_bloc.dart';
 import 'package:trickster/src/theme/accent.dart';
@@ -46,6 +47,148 @@ Future<BoxDecoration> _decoration(
 }
 
 void main() {
+  test('default placement keeps the 8 px margin with zero offset', () {
+    const delegate = OverlayPanelLayoutDelegate(
+      anchor: Offset(400, 32),
+      side: SystemBarSide.top,
+    );
+    final position = delegate.getPositionForChild(
+      const Size(800, 600),
+      const Size(200, 100),
+    );
+
+    expect(delegate.margin, OverlayPanelLayoutDelegate.defaultMargin);
+    expect(delegate.offset, 0);
+    expect(position, const Offset(300, 40));
+  });
+
+  test('offset places the panel away from the strip along every side', () {
+    const size = Size(800, 600);
+    const child = Size(200, 100);
+    Offset position({
+      required Offset anchor,
+      required SystemBarSide side,
+      required double offset,
+    }) {
+      return OverlayPanelLayoutDelegate(
+        anchor: anchor,
+        side: side,
+        margin: 0,
+        offset: offset,
+      ).getPositionForChild(size, child);
+    }
+
+    // Top strip thickness 34: panel top edge = 2 * 34.
+    expect(
+      position(
+        anchor: const Offset(400, 34),
+        side: SystemBarSide.top,
+        offset: 34,
+      ),
+      const Offset(300, 68),
+    );
+    // Bottom strip thickness 32: panel bottom edge = 600 - 2 * 32.
+    expect(
+      position(
+        anchor: const Offset(400, 568),
+        side: SystemBarSide.bottom,
+        offset: 32,
+      ),
+      const Offset(300, 436),
+    );
+    // Left strip thickness 30: panel left edge = 2 * 30.
+    expect(
+      position(
+        anchor: const Offset(30, 300),
+        side: SystemBarSide.left,
+        offset: 30,
+      ),
+      const Offset(60, 250),
+    );
+    // Right strip thickness 32: panel right edge = 800 - 2 * 32.
+    expect(
+      position(
+        anchor: const Offset(768, 300),
+        side: SystemBarSide.right,
+        offset: 32,
+      ),
+      const Offset(536, 250),
+    );
+  });
+
+  test('offset positions still clamp inside the output with margin', () {
+    const size = Size(800, 600);
+    const child = Size(200, 100);
+    Offset position({
+      required Offset anchor,
+      required SystemBarSide side,
+      required double offset,
+      required double margin,
+    }) {
+      return OverlayPanelLayoutDelegate(
+        anchor: anchor,
+        side: side,
+        margin: margin,
+        offset: offset,
+      ).getPositionForChild(size, child);
+    }
+
+    expect(
+      position(
+        anchor: const Offset(10, 32),
+        side: SystemBarSide.top,
+        offset: 32,
+        margin: 0,
+      ),
+      const Offset(0, 64),
+    );
+    expect(
+      position(
+        anchor: const Offset(10, 32),
+        side: SystemBarSide.top,
+        offset: 32,
+        margin: 8,
+      ),
+      const Offset(8, 72),
+    );
+    expect(
+      position(
+        anchor: const Offset(790, 568),
+        side: SystemBarSide.bottom,
+        offset: 32,
+        margin: 8,
+      ),
+      const Offset(592, 428),
+    );
+  });
+
+  test('shouldRelayout reacts to offset changes', () {
+    const base = OverlayPanelLayoutDelegate(
+      anchor: Offset.zero,
+      side: SystemBarSide.top,
+    );
+
+    expect(
+      base.shouldRelayout(
+        const OverlayPanelLayoutDelegate(
+          anchor: Offset.zero,
+          side: SystemBarSide.top,
+          offset: 32,
+        ),
+      ),
+      isTrue,
+    );
+    expect(
+      base.shouldRelayout(
+        const OverlayPanelLayoutDelegate(
+          anchor: Offset.zero,
+          side: SystemBarSide.top,
+        ),
+      ),
+      isFalse,
+    );
+  });
+
   testWidgets('explicit opacity scales the accent fill alpha and clamps', (
     tester,
   ) async {

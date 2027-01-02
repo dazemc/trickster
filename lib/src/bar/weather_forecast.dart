@@ -47,8 +47,8 @@ String weatherForecastDaySemantics(
 }
 
 /// The contents of one weather forecast surface: a fullscreen transparent
-/// overlay with the forecast panel sitting flush at the strip's inner edge.
-/// Tapping the empty area or pressing Escape dismisses it.
+/// overlay with the forecast panel offset from the strip's inner edge by the
+/// strip's thickness. Tapping the empty area or pressing Escape dismisses it.
 class WeatherForecastSurface extends StatefulWidget {
   const WeatherForecastSurface({required this.session, super.key});
 
@@ -123,8 +123,11 @@ class _WeatherForecastSurfaceState extends State<WeatherForecastSurface> {
           delegate: OverlayPanelLayoutDelegate(
             anchor: anchor,
             side: session.side,
-            // The forecast sits flush against the strip's inner border.
+            // Leave a gap the width of the strip so the panel never covers
+            // the bar; margin stays 0 so clamping still reaches the output
+            // edges.
             margin: 0,
+            offset: session.thickness,
           ),
           child: Focus(
             key: const ValueKey<String>('weather-forecast-focus'),

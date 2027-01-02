@@ -13,18 +13,22 @@ import 'package:trickster/src/theme/tokens.dart';
 /// corner never pushes it off screen.
 ///
 /// [margin] is the gap kept between the panel and the strip's inner edge,
-/// and from the output's other edges; `0` places the panel flush against the
-/// strip.
+/// and from the output's other edges when clamping; `0` places the panel
+/// flush against the strip. [offset] moves the panel this much further from
+/// the strip's inner edge along the side's approaching axis; `0` leaves the
+/// [margin] placement unchanged.
 class OverlayPanelLayoutDelegate extends SingleChildLayoutDelegate {
   const OverlayPanelLayoutDelegate({
     required this.anchor,
     required this.side,
     this.margin = defaultMargin,
+    this.offset = 0,
   });
 
   final Offset anchor;
   final SystemBarSide side;
   final double margin;
+  final double offset;
 
   /// Gap used by overlays that float away from the strip edge.
   static const double defaultMargin = 8;
@@ -43,18 +47,18 @@ class OverlayPanelLayoutDelegate extends SingleChildLayoutDelegate {
     return switch (side) {
       SystemBarSide.top || SystemBarSide.hidden => Offset(
         clampX(anchor.dx - childSize.width / 2),
-        clampY(anchor.dy + margin),
+        clampY(anchor.dy + margin + offset),
       ),
       SystemBarSide.bottom => Offset(
         clampX(anchor.dx - childSize.width / 2),
-        clampY(anchor.dy - childSize.height - margin),
+        clampY(anchor.dy - childSize.height - margin - offset),
       ),
       SystemBarSide.left => Offset(
-        clampX(anchor.dx + margin),
+        clampX(anchor.dx + margin + offset),
         clampY(anchor.dy - childSize.height / 2),
       ),
       SystemBarSide.right => Offset(
-        clampX(anchor.dx - childSize.width - margin),
+        clampX(anchor.dx - childSize.width - margin - offset),
         clampY(anchor.dy - childSize.height / 2),
       ),
     };
@@ -64,7 +68,8 @@ class OverlayPanelLayoutDelegate extends SingleChildLayoutDelegate {
   bool shouldRelayout(OverlayPanelLayoutDelegate oldDelegate) {
     return oldDelegate.anchor != anchor ||
         oldDelegate.side != side ||
-        oldDelegate.margin != margin;
+        oldDelegate.margin != margin ||
+        oldDelegate.offset != offset;
   }
 }
 

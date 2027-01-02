@@ -200,6 +200,7 @@ void main() {
     );
 
     expect(delegate.margin, OverlayPanelLayoutDelegate.defaultMargin);
+    expect(delegate.offset, 0);
     expect(position.dx, 300);
     expect(position.dy, 32 + 8);
   });
@@ -302,21 +303,24 @@ void main() {
     expect(shell.closed, isEmpty);
   });
 
-  testWidgets('the panel sits flush against a top strip and centers on click', (
-    tester,
-  ) async {
-    final calendar = CalendarBloc(layerShell: _RecordingLayerShell());
-    addTearDown(calendar.close);
-    await _pumpSurface(tester, calendar, click: const Offset(400, 16));
+  testWidgets(
+    'the panel sits offset from a top strip and centers on click',
+    (tester) async {
+      final calendar = CalendarBloc(layerShell: _RecordingLayerShell());
+      addTearDown(calendar.close);
+      await _pumpSurface(tester, calendar, click: const Offset(400, 16));
 
-    final rect = _panelRect(tester);
-    expect(rect.top, 32);
-    expect(rect.bottom, greaterThan(32));
-    expect(rect.center.dx, moreOrLessEquals(400));
-  });
+      final rect = _panelRect(tester);
+      // 32 px strip: top edge = strip thickness + gap of the same thickness.
+      expect(rect.top, 32 + 32);
+      expect(rect.top, isNot(32));
+      expect(rect.bottom, greaterThan(32 + 32));
+      expect(rect.center.dx, moreOrLessEquals(400));
+    },
+  );
 
   testWidgets(
-    'the panel sits flush against a bottom strip and centers on click',
+    'the panel sits offset from a bottom strip and centers on click',
     (tester) async {
       final calendar = CalendarBloc(layerShell: _RecordingLayerShell());
       addTearDown(calendar.close);
@@ -328,13 +332,14 @@ void main() {
       );
 
       final rect = _panelRect(tester);
-      expect(rect.bottom, 600 - 32);
-      expect(rect.top, lessThan(600 - 32));
+      expect(rect.bottom, 600 - 32 - 32);
+      expect(rect.bottom, isNot(600 - 32));
+      expect(rect.top, lessThan(600 - 32 - 32));
       expect(rect.center.dx, moreOrLessEquals(400));
     },
   );
 
-  testWidgets('the panel sits flush against a left strip and centers', (
+  testWidgets('the panel sits offset from a left strip and centers', (
     tester,
   ) async {
     final calendar = CalendarBloc(layerShell: _RecordingLayerShell());
@@ -347,12 +352,13 @@ void main() {
     );
 
     final rect = _panelRect(tester);
-    expect(rect.left, 32);
-    expect(rect.right, greaterThan(32));
+    expect(rect.left, 32 + 32);
+    expect(rect.left, isNot(32));
+    expect(rect.right, greaterThan(32 + 32));
     expect(rect.center.dy, moreOrLessEquals(300));
   });
 
-  testWidgets('the panel sits flush against a right strip and centers', (
+  testWidgets('the panel sits offset from a right strip and centers', (
     tester,
   ) async {
     final calendar = CalendarBloc(layerShell: _RecordingLayerShell());
@@ -365,12 +371,13 @@ void main() {
     );
 
     final rect = _panelRect(tester);
-    expect(rect.right, 800 - 32);
-    expect(rect.left, lessThan(800 - 32));
+    expect(rect.right, 800 - 32 - 32);
+    expect(rect.right, isNot(800 - 32));
+    expect(rect.left, lessThan(800 - 32 - 32));
     expect(rect.center.dy, moreOrLessEquals(300));
   });
 
-  testWidgets('the old 8 px gap is gone for each strip thickness', (
+  testWidgets('the offset follows the triggering strip thickness', (
     tester,
   ) async {
     // The live multi-bar layout has a 34 px top bar and a 32 px bottom bar;
@@ -384,7 +391,8 @@ void main() {
       thickness: 34,
     );
     final topRect = _panelRect(tester);
-    expect(topRect.top, 34);
+    expect(topRect.top, 34 + 34);
+    expect(topRect.top, isNot(34));
     expect(topRect.top, isNot(34 + 8));
 
     final bottom = CalendarBloc(layerShell: _RecordingLayerShell());
@@ -394,10 +402,25 @@ void main() {
       bottom,
       click: const Offset(400, 588),
       side: SystemBarSide.bottom,
+      thickness: 32,
     );
     final bottomRect = _panelRect(tester);
-    expect(bottomRect.bottom, 600 - 32);
+    expect(bottomRect.bottom, 600 - 32 - 32);
+    expect(bottomRect.bottom, isNot(600 - 32));
     expect(bottomRect.bottom, isNot(600 - 32 - 8));
+
+    final vertical = CalendarBloc(layerShell: _RecordingLayerShell());
+    addTearDown(vertical.close);
+    await _pumpSurface(
+      tester,
+      vertical,
+      click: const Offset(16, 300),
+      side: SystemBarSide.left,
+      thickness: 30,
+    );
+    final verticalRect = _panelRect(tester);
+    expect(verticalRect.left, 30 + 30);
+    expect(verticalRect.left, isNot(30));
   });
 
   testWidgets('the panel clamps inside the output near either side edge', (
@@ -409,7 +432,7 @@ void main() {
     final rightRect = _panelRect(tester);
     expect(rightRect.right, 800);
     expect(rightRect.left, 800 - rightRect.width);
-    expect(rightRect.top, 32);
+    expect(rightRect.top, 32 + 32);
 
     final left = CalendarBloc(layerShell: _RecordingLayerShell());
     addTearDown(left.close);
@@ -417,7 +440,7 @@ void main() {
     final leftRect = _panelRect(tester);
     expect(leftRect.left, 0);
     expect(leftRect.right, leftRect.width);
-    expect(leftRect.top, 32);
+    expect(leftRect.top, 32 + 32);
   });
 
   testWidgets('the panel clamps inside the output for vertical strips', (
@@ -433,7 +456,7 @@ void main() {
     );
     final topRect = _panelRect(tester);
     expect(topRect.top, 0);
-    expect(topRect.left, 32);
+    expect(topRect.left, 32 + 32);
 
     final bottom = CalendarBloc(layerShell: _RecordingLayerShell());
     addTearDown(bottom.close);
@@ -445,7 +468,7 @@ void main() {
     );
     final bottomRect = _panelRect(tester);
     expect(bottomRect.bottom, 600);
-    expect(bottomRect.right, 800 - 32);
+    expect(bottomRect.right, 800 - 32 - 32);
   });
 
   testWidgets('a clock in a strip passes that strip geometry to the calendar', (

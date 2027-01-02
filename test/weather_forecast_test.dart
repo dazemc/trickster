@@ -733,7 +733,7 @@ void main() {
     expect(shell.closed, [100]);
   });
 
-  testWidgets('the panel sits flush against a 34 px top strip', (tester) async {
+  testWidgets('the panel sits offset from a 34 px top strip', (tester) async {
     final forecast = WeatherForecastBloc(layerShell: _RecordingLayerShell());
     addTearDown(forecast.close);
     await _pumpSurface(
@@ -744,12 +744,15 @@ void main() {
     );
 
     final rect = _panelRect(tester);
-    expect(rect.top, 34);
+    expect(rect.top, 34 + 34);
+    expect(rect.top, isNot(34));
     expect(rect.top, isNot(34 + 8));
     expect(rect.center.dx, moreOrLessEquals(400));
   });
 
-  testWidgets('the panel sits flush against a bottom strip', (tester) async {
+  testWidgets('the panel sits offset from a 32 px bottom strip', (
+    tester,
+  ) async {
     final forecast = WeatherForecastBloc(layerShell: _RecordingLayerShell());
     addTearDown(forecast.close);
     await _pumpSurface(
@@ -757,12 +760,45 @@ void main() {
       forecast,
       click: const Offset(400, 588),
       side: SystemBarSide.bottom,
+      thickness: 32,
     );
 
     final rect = _panelRect(tester);
-    expect(rect.bottom, 600 - 32);
+    expect(rect.bottom, 600 - 32 - 32);
+    expect(rect.bottom, isNot(600 - 32));
     expect(rect.bottom, isNot(600 - 32 - 8));
     expect(rect.center.dx, moreOrLessEquals(400));
+  });
+
+  testWidgets('the panel sits offset from a vertical strip', (tester) async {
+    final left = WeatherForecastBloc(layerShell: _RecordingLayerShell());
+    addTearDown(left.close);
+    await _pumpSurface(
+      tester,
+      left,
+      click: const Offset(16, 300),
+      side: SystemBarSide.left,
+      thickness: 30,
+    );
+
+    final leftRect = _panelRect(tester);
+    expect(leftRect.left, 30 + 30);
+    expect(leftRect.left, isNot(30));
+
+    final right = WeatherForecastBloc(layerShell: _RecordingLayerShell());
+    addTearDown(right.close);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pumpSurface(
+      tester,
+      right,
+      click: const Offset(784, 300),
+      side: SystemBarSide.right,
+      thickness: 32,
+    );
+
+    final rightRect = _panelRect(tester);
+    expect(rightRect.right, 800 - 32 - 32);
+    expect(rightRect.right, isNot(800 - 32));
   });
 
   testWidgets('the panel clamps inside the output near strip edges', (
@@ -773,7 +809,7 @@ void main() {
     await _pumpSurface(tester, right, click: const Offset(790, 16));
     final rightRect = _panelRect(tester);
     expect(rightRect.right, 800);
-    expect(rightRect.top, 32);
+    expect(rightRect.top, 32 + 32);
 
     final left = WeatherForecastBloc(layerShell: _RecordingLayerShell());
     addTearDown(left.close);
@@ -781,7 +817,7 @@ void main() {
     await _pumpSurface(tester, left, click: const Offset(5, 16));
     final leftRect = _panelRect(tester);
     expect(leftRect.left, 0);
-    expect(leftRect.top, 32);
+    expect(leftRect.top, 32 + 32);
   });
 
   testWidgets('the panel is fully opaque at default popup opacity', (
