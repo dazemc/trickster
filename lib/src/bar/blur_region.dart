@@ -123,31 +123,39 @@ class BlurRegionController {
       if (provider == null) {
         continue;
       }
-      final bounds = provider();
-      final cached = _cache[id];
-      if (bounds == null) {
-        if (cached != null) {
-          _cache.remove(id);
+      try {
+        final bounds = provider();
+        final cached = _cache[id];
+        if (bounds == null || !_isValidBounds(bounds)) {
+          if (cached != null) {
+            _cache.remove(id);
+            changed = true;
+          }
+          continue;
+        }
+        final radius = bounds.shortestSide / 2;
+        if (cached != null &&
+            cached.bounds == bounds &&
+            cached.radius == radius) {
+          continue;
+        }
+        _cache[id] = _CachedBlurRegion(
+          bounds: bounds,
+          radius: radius,
+          regions: _roundedRegion(bounds),
+        );
+        assert(() {
+          _debugRegionBuilds += 1;
+          return true;
+        }());
+        changed = true;
+      } on Object {
+        // A provider or region build that throws must not abort the rest of
+        // the flush; drop its cached region and skip it this pass.
+        if (_cache.remove(id) != null) {
           changed = true;
         }
-        continue;
       }
-      final radius = bounds.shortestSide / 2;
-      if (cached != null &&
-          cached.bounds == bounds &&
-          cached.radius == radius) {
-        continue;
-      }
-      _cache[id] = _CachedBlurRegion(
-        bounds: bounds,
-        radius: radius,
-        regions: _roundedRegion(bounds),
-      );
-      assert(() {
-        _debugRegionBuilds += 1;
-        return true;
-      }());
-      changed = true;
     }
     _dirty.clear();
     _structural = false;
@@ -164,6 +172,10 @@ class BlurRegionController {
     onRegions(regions);
   }
 }
+
+/// Blur bounds must be finite and non-empty: a layout pass can briefly hand a
+/// pill an infinite or NaN rect, which cannot become a `wl_region` row.
+bool _isValidBounds(Rect bounds) => bounds.isFinite && !bounds.isEmpty;
 
 /// Provides the strip's [BlurRegionController] to the pills inside it.
 class BlurRegionScope extends InheritedWidget {
@@ -218,10 +230,14 @@ class _BlurRegionState extends State<BlurRegion> {
 
   Rect? _currentBounds() {
     final box = context.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) {
+    if (box == null || !box.hasSize || !box.size.isFinite) {
       return null;
     }
-    return box.localToGlobal(Offset.zero) & box.size;
+    final origin = box.localToGlobal(Offset.zero);
+    if (!origin.isFinite) {
+      return null;
+    }
+    return origin & box.size;
   }
 
   @override
@@ -271,6 +287,9 @@ class _RenderBlurRegionReporter extends RenderProxyBox {
 /// follows the rounded ends; `wl_region` takes only axis-aligned rects, so
 /// a single rectangle would show squared corners.
 List<Rect> _roundedRegion(Rect bounds) {
+  if (!_isValidBounds(bounds)) {
+    return const <Rect>[];
+  }
   final radius = bounds.shortestSide / 2;
   if (radius <= 0.5 || bounds.width <= 1 || bounds.height <= 1) {
     return <Rect>[bounds];

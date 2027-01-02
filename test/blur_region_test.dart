@@ -250,6 +250,46 @@ void main() {
     expect(sent, hasLength(1));
   });
 
+  testWidgets('disabled or degenerate bounds are skipped safely', (
+    tester,
+  ) async {
+    final sent = <List<Rect>>[];
+    final controller = BlurRegionController(onRegions: sent.add);
+    addTearDown(controller.dispose);
+    var providerBounds = const Rect.fromLTWH(0, 0, 40, 10);
+
+    controller.register('valid', () => const Rect.fromLTWH(0, 0, 40, 10));
+    controller.register(
+      'infinite',
+      () => const Rect.fromLTWH(0, 0, double.infinity, 10),
+    );
+    controller.register(
+      'infiniteY',
+      () => const Rect.fromLTWH(0, 0, 40, double.infinity),
+    );
+    controller.register('nan', () => const Rect.fromLTWH(0, 0, double.nan, 10));
+    controller.register('zero', () => const Rect.fromLTWH(0, 0, 0, 10));
+    controller.register('empty', () => const Rect.fromLTWH(0, 0, 10, 0));
+    controller.register('changing', () => providerBounds);
+    controller.register('throwing', () => throw StateError('layout gone'));
+
+    tester.binding.scheduleFrame();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(sent, hasLength(1));
+    expect(sent.last, hasLength(20));
+    expect(sent.last.every((rect) => rect.height == 1), isTrue);
+
+    // A previously valid provider turning non-finite drops its cached rows
+    // without aborting the others or throwing.
+    providerBounds = const Rect.fromLTWH(0, 0, double.nan, double.infinity);
+    controller.refresh();
+    tester.binding.scheduleFrame();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(sent.last, hasLength(10));
+  });
+
   testWidgets('without a scope pills keep rendering', (tester) async {
     await tester.pumpWidget(
       const Directionality(

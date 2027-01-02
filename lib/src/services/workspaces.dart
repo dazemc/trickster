@@ -249,6 +249,14 @@ abstract class WorkspaceBackend {
   /// Backends without a window model leave this empty.
   Stream<List<WindowInfo>> get windows => const Stream.empty();
 
+  /// Latest workspace snapshot emitted on [snapshots], or null before the
+  /// first one. [WorkspaceMonitor] replays it to late subscribers.
+  List<Workspace>? get latestWorkspaces => null;
+
+  /// Latest window snapshot emitted on [windows], or null before the first
+  /// one. [WorkspaceMonitor] replays it to late subscribers.
+  List<WindowInfo>? get latestWindows => null;
+
   /// Switches to the workspace that hosts [window], or focuses the window
   /// itself when the compositor exposes a window selector.
   Future<bool> focusWindowWorkspace(WindowInfo window) async => false;
@@ -276,11 +284,25 @@ class WorkspaceMonitor {
   /// callers only subscribe to the already-live streams.
   var _started = false;
 
-  Stream<List<Workspace>> get snapshots =>
-      _backend?.snapshots ?? const Stream.empty();
+  /// Late subscribers (a bloc recreated when the module union changes, or a
+  /// module enabled after the monitor is already running) receive the latest
+  /// snapshot first, then live updates. The backend updates its latest
+  /// snapshot on every refresh, so the replay never goes stale.
+  Stream<List<Workspace>> get snapshots {
+    final backend = _backend;
+    if (backend == null) {
+      return const Stream.empty();
+    }
+    return _replayLatest(backend.snapshots, () => backend.latestWorkspaces);
+  }
 
-  Stream<List<WindowInfo>> get windows =>
-      _backend?.windows ?? const Stream.empty();
+  Stream<List<WindowInfo>> get windows {
+    final backend = _backend;
+    if (backend == null) {
+      return const Stream.empty();
+    }
+    return _replayLatest(backend.windows, () => backend.latestWindows);
+  }
 
   Future<void> start() async {
     if (_started) {
@@ -327,6 +349,26 @@ class WorkspaceMonitor {
     }
     return null;
   }
+}
+
+/// Rebroadcasts [source], replaying `latest()` to each new listener before
+/// forwarding live source values. `latest` is read at listen time and each
+/// listener gets its own source subscription, cancelled when it leaves, so
+/// another subscriber's replay never reaches existing listeners and a backend
+/// with no listeners does no work.
+Stream<T> _replayLatest<T>(Stream<T> source, T? Function() latest) {
+  return Stream<T>.multi((controller) {
+    final initial = latest();
+    if (initial != null) {
+      controller.add(initial);
+    }
+    final subscription = source.listen(
+      controller.add,
+      onError: controller.addError,
+      onDone: controller.close,
+    );
+    controller.onCancel = subscription.cancel;
+  }, isBroadcast: true);
 }
 
 /// Hyprland workspace state over its unix sockets. Transport follows the
@@ -378,6 +420,12 @@ class HyprlandWorkspaces extends WorkspaceBackend {
 
   @override
   Stream<List<WindowInfo>> get windows => _windowsController.stream;
+
+  @override
+  List<Workspace>? get latestWorkspaces => _lastEmission;
+
+  @override
+  List<WindowInfo>? get latestWindows => _lastWindowEmission;
 
   /// Event names that can change the window list. `activewindow` and the
   /// title/class lines carry no workspace token, so they need their own
@@ -889,6 +937,12 @@ class SwayWorkspaces extends WorkspaceBackend {
   @override
   Stream<List<WindowInfo>> get windows => _windowsController.stream;
 
+  @override
+  List<Workspace>? get latestWorkspaces => _lastEmission;
+
+  @override
+  List<WindowInfo>? get latestWindows => _lastWindowEmission;
+
   String? get _path => _socketPath ?? Platform.environment['SWAYSOCK'];
 
   @override
@@ -1353,6 +1407,12 @@ class NiriWorkspaces extends WorkspaceBackend {
 
   @override
   Stream<List<WindowInfo>> get windows => _windowsController.stream;
+
+  @override
+  List<Workspace>? get latestWorkspaces => _lastEmission;
+
+  @override
+  List<WindowInfo>? get latestWindows => _lastWindowEmission;
 
   String? get _path => _socketPath ?? Platform.environment['NIRI_SOCKET'];
 

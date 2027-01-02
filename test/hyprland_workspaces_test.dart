@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trickster/src/services/workspaces.dart';
+import 'package:trickster/src/state/windows_bloc.dart';
 import 'package:trickster/src/state/workspaces_bloc.dart';
 
 // Canned replies shaped like the real Hyprland IPC: `j/workspaces` carries
@@ -437,6 +438,93 @@ void main() {
       bloc.add(const WorkspacesStarted());
       await expectation.timeout(const Duration(seconds: 5));
       await bloc.close();
+    } finally {
+      await server.dispose();
+    }
+  });
+
+  test('late WorkspacesBloc subscriber receives the latest snapshot', () async {
+    final server = await _FakeHyprlandServer.bind(keepOpen: true);
+    try {
+      final monitor = WorkspaceMonitor(
+        backend: HyprlandWorkspaces(socketDir: server.dir),
+      );
+      await monitor.start().timeout(const Duration(seconds: 5));
+      await _settleCommands(server);
+      final bloc = WorkspacesBloc(monitor: monitor);
+      final seen = <WorkspacesState>[];
+      final subscription = bloc.stream.listen(seen.add);
+      bloc.add(const WorkspacesStarted());
+      final deadline = DateTime.now().add(const Duration(milliseconds: 500));
+      while (seen.isEmpty && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(seen, isNotEmpty, reason: 'late bloc got no replayed snapshot');
+      expect(seen.last.workspaces.map((workspace) => workspace.id), ['1', '2']);
+      await subscription.cancel();
+      await bloc.close();
+      await monitor.dispose();
+    } finally {
+      await server.dispose();
+    }
+  });
+
+  test('late WindowsBloc subscriber receives the latest snapshot', () async {
+    final server = await _FakeHyprlandServer.bind(keepOpen: true);
+    try {
+      final monitor = WorkspaceMonitor(
+        backend: HyprlandWorkspaces(socketDir: server.dir),
+      );
+      await monitor.start().timeout(const Duration(seconds: 5));
+      await _settleCommands(server);
+      final bloc = WindowsBloc(monitor: monitor);
+      final seen = <WindowsState>[];
+      final subscription = bloc.stream.listen(seen.add);
+      bloc.add(const WindowsStarted());
+      final deadline = DateTime.now().add(const Duration(milliseconds: 500));
+      while (seen.isEmpty && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(seen, isNotEmpty, reason: 'late bloc got no replayed snapshot');
+      expect(seen.last.windows.map((window) => window.id), ['0x1', '0x2']);
+      await subscription.cancel();
+      await bloc.close();
+      await monitor.dispose();
+    } finally {
+      await server.dispose();
+    }
+  });
+
+  test('late subscriber sees the refreshed snapshot after reconnect', () async {
+    final server = await _FakeHyprlandServer.bind(
+      keepOpen: false,
+      withEvents: true,
+    );
+    try {
+      final monitor = WorkspaceMonitor(
+        backend: HyprlandWorkspaces(socketDir: server.dir),
+      );
+      final seen = <List<Workspace>>[];
+      final sub = monitor.snapshots.listen(seen.add);
+      await monitor.start().timeout(const Duration(seconds: 5));
+      await _waitUntil(() => seen.isNotEmpty);
+
+      server.replies['j/clients'] = utf8.encode(_clientsUrgentReply);
+      await server.dropEvents();
+      await _waitUntil(() => seen.length >= 2);
+      expect(seen[1][1].focused, isTrue);
+      expect(seen[1][0].urgent, isTrue);
+
+      final late = <List<Workspace>>[];
+      final lateSub = monitor.snapshots.listen(late.add);
+      await _waitUntil(() => late.isNotEmpty);
+      expect(late, hasLength(1));
+      expect(late.single[0].urgent, isTrue);
+      expect(late.single[1].focused, isTrue);
+
+      await lateSub.cancel();
+      await sub.cancel();
+      await monitor.dispose();
     } finally {
       await server.dispose();
     }

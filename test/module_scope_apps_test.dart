@@ -5,10 +5,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trickster/src/config/settings.dart';
 import 'package:trickster/src/services/app_launcher.dart';
+import 'package:trickster/src/services/status_notifier.dart';
 import 'package:trickster/src/services/workspaces.dart';
 import 'package:trickster/src/state/apps_bloc.dart';
+import 'package:trickster/src/state/clock_bloc.dart';
 import 'package:trickster/src/state/module_scope.dart';
 import 'package:trickster/src/state/settings_bloc.dart';
+import 'package:trickster/src/state/tray_bloc.dart';
 import 'package:trickster/src/state/windows_bloc.dart';
 import 'package:trickster/src/state/workspaces_bloc.dart';
 
@@ -92,6 +95,49 @@ class _RecordingAppsBloc extends AppsBloc {
   }
 }
 
+class _SnapshotBackend extends WorkspaceBackend {
+  final snapshotsController = StreamController<List<Workspace>>.broadcast();
+  final windowsController = StreamController<List<WindowInfo>>.broadcast();
+  List<Workspace>? _latestWorkspaces;
+  List<WindowInfo>? _latestWindows;
+  var starts = 0;
+  var disposes = 0;
+
+  @override
+  Stream<List<Workspace>> get snapshots => snapshotsController.stream;
+
+  @override
+  Stream<List<WindowInfo>> get windows => windowsController.stream;
+
+  @override
+  List<Workspace>? get latestWorkspaces => _latestWorkspaces;
+
+  @override
+  List<WindowInfo>? get latestWindows => _latestWindows;
+
+  @override
+  Future<void> start() async {
+    starts += 1;
+  }
+
+  @override
+  Future<void> dispose() async {
+    disposes += 1;
+    await snapshotsController.close();
+    await windowsController.close();
+  }
+
+  void emitWorkspaces(List<Workspace> workspaces) {
+    _latestWorkspaces = workspaces;
+    snapshotsController.add(workspaces);
+  }
+
+  void emitWindows(List<WindowInfo> windows) {
+    _latestWindows = windows;
+    windowsController.add(windows);
+  }
+}
+
 class _Captured {
   AppsBloc? apps;
   WindowsBloc? windows;
@@ -115,6 +161,8 @@ Future<void> _pumpScope(
   AppsBloc Function()? appsBuilder,
   WindowsBloc Function(WorkspaceMonitor monitor)? windowsBuilder,
   WorkspacesBloc Function()? workspacesBuilder,
+  ClockBloc Function()? clockBuilder,
+  TrayBloc Function()? trayBuilder,
 }) async {
   await tester.pumpWidget(
     BlocProvider<SettingsBloc>.value(
@@ -124,6 +172,8 @@ Future<void> _pumpScope(
         appsBuilder: appsBuilder,
         windowsBuilder: windowsBuilder,
         workspacesBuilder: workspacesBuilder,
+        clockBuilder: clockBuilder,
+        trayBuilder: trayBuilder,
         child: Builder(
           builder: (context) {
             captured
@@ -242,6 +292,104 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
       expect(monitor.disposes, 1);
+    });
+
+    testWidgets('removing a module before workspaces replays the snapshot', (
+      tester,
+    ) async {
+      const workspace = Workspace(
+        id: '2',
+        name: '2',
+        output: 'HDMI-A-2',
+        focused: true,
+      );
+      final settingsBloc = SettingsBloc(
+        const BarSettings(modules: ['clock', 'workspaces']),
+      );
+      addTearDown(settingsBloc.close);
+      final backend = _SnapshotBackend();
+      final monitor = WorkspaceMonitor(backend: backend);
+      final captured = _Captured();
+
+      await _pumpScope(
+        tester,
+        settingsBloc: settingsBloc,
+        captured: captured,
+        workspaceMonitorBuilder: () => monitor,
+        clockBuilder: () => ClockBloc(tick: const Duration(hours: 1)),
+      );
+      await tester.pump();
+      backend.emitWorkspaces(const [workspace]);
+      await tester.pump();
+      await tester.pump();
+      final first = captured.workspaces;
+      expect(first, isNotNull);
+      expect(first!.state.workspaces, const [workspace]);
+
+      // Removing clock shifts the provider chain positionally: the
+      // WorkspacesBloc provider moves from index 1 to index 0, so Flutter
+      // creates a fresh WorkspacesBloc. The new bloc must receive the latest
+      // snapshot from the shared monitor without waiting for a compositor
+      // event.
+      settingsBloc.add(const SettingsModulesChanged(['workspaces']));
+      await tester.pump();
+      await tester.pump();
+      final second = captured.workspaces;
+      expect(second, isNotNull);
+      expect(second, isNot(same(first)));
+      expect(second!.state.workspaces, const [workspace]);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+
+    testWidgets('removing a module before apps replays the windows snapshot', (
+      tester,
+    ) async {
+      const window = WindowInfo(
+        id: '0x1',
+        title: 'Docs',
+        appId: 'firefox',
+        workspaceId: '2',
+        workspaceName: '2',
+        output: 'HDMI-A-2',
+        pid: 101,
+      );
+      final settingsBloc = SettingsBloc(
+        const BarSettings(modules: ['clock', 'apps']),
+      );
+      addTearDown(settingsBloc.close);
+      final backend = _SnapshotBackend();
+      final monitor = WorkspaceMonitor(backend: backend);
+      final captured = _Captured();
+
+      await _pumpScope(
+        tester,
+        settingsBloc: settingsBloc,
+        captured: captured,
+        workspaceMonitorBuilder: () => monitor,
+        clockBuilder: () => ClockBloc(tick: const Duration(hours: 1)),
+        appsBuilder: () => _RecordingAppsBloc(initial: const AppsState()),
+        trayBuilder: () => TrayBloc(initial: const TrayState()),
+      );
+      await tester.pump();
+      backend.emitWindows(const [window]);
+      await tester.pump();
+      await tester.pump();
+      final first = captured.windows;
+      expect(first, isNotNull);
+      expect(first!.state.windows, const [window]);
+
+      settingsBloc.add(const SettingsModulesChanged(['apps']));
+      await tester.pump();
+      await tester.pump();
+      final second = captured.windows;
+      expect(second, isNotNull);
+      expect(second, isNot(same(first)));
+      expect(second!.state.windows, const [window]);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
     });
 
     testWidgets('a pin-list change reaches AppsBloc once', (tester) async {
