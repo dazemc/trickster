@@ -38,6 +38,9 @@ const _grayPng =
     'aoR8kwAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0wOS0xNFQwMjo0MDoxNCswMDow'
     'MD2RXUwAAAAQSURBVAjXY2xgYGBgYkAhAAnkAIiZfyDFAAAAAElFTkSuQmCC';
 
+WallpaperDaemon _noDaemon() =>
+    WallpaperDaemon(run: (executable, args) async => (exitCode: 1, stdout: ''));
+
 Future<void> _waitFor(bool Function() condition) async {
   final deadline = DateTime.now().add(const Duration(seconds: 5));
   while (!condition()) {
@@ -292,6 +295,111 @@ void main() {
     });
   });
 
+  group('parseWallpaperQuery', () {
+    test('maps multiple output lines and preserves spaces in paths', () {
+      final entries = parseWallpaperQuery(
+        ': HDMI-A-2: 1920x1080, scale: 2, currently displaying: '
+        'image: /home/daze/Personal/Pictures/night city.gif\n'
+        ': eDP-1: 2560x1600, scale: 1, currently displaying: '
+        'image: /tmp/wall paper.png\r\n',
+      );
+      expect(entries, hasLength(2));
+      expect(entries[0].output, 'HDMI-A-2');
+      expect(entries[0].path, '/home/daze/Personal/Pictures/night city.gif');
+      expect(entries[1].output, 'eDP-1');
+      expect(entries[1].path, '/tmp/wall paper.png');
+    });
+
+    test('ignores color-only, malformed, and duplicate lines', () {
+      final entries = parseWallpaperQuery(
+        'noise line\n'
+        ': HDMI-A-1: 1920x1080, scale: 1, currently displaying: '
+        'color: 101010\n'
+        ': : 1920x1080, scale: 1, currently displaying: image: /tmp/no.png\n'
+        ': DP-1 no marker\n'
+        ': DP-2: 1280x720, scale: 1, currently displaying: image: \n'
+        ': DP-3: 1280x720, scale: 1, currently displaying: '
+        'image: /tmp/one.png\n'
+        ': DP-3: 1280x720, scale: 1, currently displaying: '
+        'image: /tmp/two.png\n',
+      );
+      expect(entries, hasLength(1));
+      expect(entries.single.output, 'DP-3');
+      expect(entries.single.path, '/tmp/one.png');
+      expect(parseWallpaperQuery(''), isEmpty);
+    });
+  });
+
+  group('WallpaperDaemon', () {
+    test('tries awww first and falls back to swww', () async {
+      final calls = <String>[];
+      final daemon = WallpaperDaemon(
+        run: (executable, args) async {
+          calls.add('$executable ${args.join(' ')}');
+          if (executable == 'awww') {
+            return (exitCode: 1, stdout: '');
+          }
+          return (
+            exitCode: 0,
+            stdout:
+                ': HDMI-A-2: 1920x1080, scale: 2, currently displaying: '
+                'image: /tmp/wall one.png',
+          );
+        },
+      );
+      final entries = await daemon.entries();
+      expect(calls, <String>['awww query', 'swww query']);
+      expect(entries.single.output, 'HDMI-A-2');
+      expect(entries.single.path, '/tmp/wall one.png');
+    });
+
+    test('a successful awww query does not invoke swww', () async {
+      final calls = <String>[];
+      final daemon = WallpaperDaemon(
+        run: (executable, args) async {
+          calls.add(executable);
+          return (
+            exitCode: 0,
+            stdout:
+                ': HDMI-A-1: 1920x1080, scale: 1, currently displaying: '
+                'image: /tmp/wall.png',
+          );
+        },
+      );
+      final entries = await daemon.entries();
+      expect(calls, <String>['awww']);
+      expect(entries.single.output, 'HDMI-A-1');
+    });
+
+    test(
+      'missing binaries, non-zero exits, and timeouts yield no entries',
+      () async {
+        final missing = WallpaperDaemon(
+          run: (executable, args) async =>
+              throw ProcessException(executable, args),
+        );
+        expect(await missing.entries(), isEmpty);
+
+        final failing = WallpaperDaemon(
+          run: (executable, args) async => (
+            exitCode: 2,
+            stdout:
+                ': HDMI-A-1: 1920x1080, scale: 1, currently displaying: '
+                'image: /tmp/wall.png',
+          ),
+        );
+        expect(await failing.entries(), isEmpty);
+
+        final hanging = WallpaperDaemon(
+          timeout: const Duration(milliseconds: 20),
+          run: (executable, args) =>
+              Completer<({int exitCode, String stdout})>().future,
+        );
+        expect(await hanging.entries(), isEmpty);
+      },
+    );
+  });
+
   test('samples the cache and follows wallpaper changes', () async {
     final directory = await Directory.systemTemp.createTemp('trickster-wall');
     addTearDown(() => directory.delete(recursive: true));
@@ -344,6 +452,7 @@ void main() {
     var grimRuns = 0;
     final controller = WallpaperAccentBloc(
       cache: WallpaperCache(root: directory),
+      daemon: _noDaemon(),
       outputs: () => const [
         LayerOutput(name: 'HDMI-A-1', width: 1920, height: 1080),
       ],
@@ -386,6 +495,7 @@ void main() {
     var subscriptions = 0;
     final controller = WallpaperAccentBloc(
       cache: WallpaperCache(root: directory),
+      daemon: _noDaemon(),
       watchFactory: (_) {
         subscriptions += 1;
         final stream = StreamController<FileSystemEvent>();
@@ -418,6 +528,7 @@ void main() {
       var secondOutputWidth = 2560;
       final controller = WallpaperAccentBloc(
         cache: WallpaperCache(root: cacheFile.parent),
+        daemon: _noDaemon(),
         outputs: () => [
           const LayerOutput(name: 'HDMI-A-1', width: 1920, height: 1080),
           LayerOutput(name: 'HDMI-A-2', width: secondOutputWidth, height: 1440),
@@ -469,6 +580,7 @@ void main() {
       var grimRuns = 0;
       final controller = WallpaperAccentBloc(
         cache: WallpaperCache(root: root),
+        daemon: _noDaemon(),
         outputs: () => const [
           LayerOutput(name: 'HDMI-A-1', width: 1920, height: 1080),
         ],
@@ -871,6 +983,7 @@ void main() {
     var grimRuns = 0;
     final controller = WallpaperAccentBloc(
       cache: WallpaperCache(root: directory),
+      daemon: _noDaemon(),
       outputs: () => const [
         LayerOutput(name: 'HDMI-A-1', width: 1920, height: 1080),
       ],
@@ -1209,6 +1322,7 @@ void main() {
       final streams = <StreamController<FileSystemEvent>>[];
       final controller = WallpaperAccentBloc(
         cache: WallpaperCache(root: root),
+        daemon: _noDaemon(),
         outputs: () => const [
           LayerOutput(name: 'HDMI-A-1', width: 1920, height: 1080),
           LayerOutput(name: 'HDMI-A-2', width: 2560, height: 1440),
@@ -1416,5 +1530,307 @@ void main() {
     await _waitFor(() => controller.state.hasCandidates);
     expect(controller.state.candidatesFor('HDMI-A-1'), const <Color>[blue]);
     expect(controller.state.color, blue);
+  });
+
+  group('daemon query fallback', () {
+    test('maps queried paths to outputs and dedupes shared images', () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'trickster-query',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final missingCache = Directory('${directory.path}/missing');
+      const shared = '/tmp/night city.gif';
+      var queries = 0;
+      var watchers = 0;
+      final sampled = <String>[];
+      final controller = WallpaperAccentBloc(
+        cache: WallpaperCache(root: missingCache),
+        daemon: WallpaperDaemon(
+          run: (executable, args) async {
+            queries += 1;
+            if (executable != 'awww') {
+              return (exitCode: 1, stdout: '');
+            }
+            return (
+              exitCode: 0,
+              stdout:
+                  ': HDMI-A-2: 1920x1080, scale: 2, currently displaying: '
+                  'image: $shared\n'
+                  ': HDMI-A-1: 1920x1080, scale: 2, currently displaying: '
+                  'image: $shared\n',
+            );
+          },
+        ),
+        outputs: () => const [
+          LayerOutput(name: 'HDMI-A-2', width: 1920, height: 1080),
+          LayerOutput(name: 'HDMI-A-1', width: 1920, height: 1080),
+        ],
+        sampleCandidates: (path) async {
+          sampled.add(path);
+          return const <Color>[Color(0xff3868a8), Color(0xffa66f6c)];
+        },
+        watchFactory: (_) {
+          watchers += 1;
+          return const Stream<FileSystemEvent>.empty();
+        },
+      );
+      addTearDown(controller.close);
+
+      controller.add(const WallpaperAccentEnabled(enabled: true));
+      await _waitFor(() => controller.state.hasCandidates);
+
+      expect(sampled, <String>[shared]);
+      expect(queries, 1);
+      expect(watchers, 0);
+      expect(controller.state.candidatesFor('HDMI-A-2'), const <Color>[
+        Color(0xff3868a8),
+        Color(0xffa66f6c),
+      ]);
+      expect(
+        controller.state.candidatesFor('HDMI-A-1'),
+        controller.state.candidatesFor('HDMI-A-2'),
+      );
+      expect(controller.state.color, const Color(0xff3868a8));
+      expect(controller.state.accentFor('HDMI-A-2'), const Color(0xff3868a8));
+
+      // No periodic polling or watcher appears after the sample.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(queries, 1);
+      expect(watchers, 0);
+    });
+
+    test(
+      'cache entries win per output and the daemon fills missing ones',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'trickster-query',
+        );
+        addTearDown(() => directory.delete(recursive: true));
+        final root = Directory('${directory.path}/awww')..createSync();
+        File('${root.path}/HDMI-A-1').writeAsStringSync('/tmp/cache one.png');
+        final sampled = <String>[];
+        final controller = WallpaperAccentBloc(
+          cache: WallpaperCache(root: root),
+          daemon: WallpaperDaemon(
+            run: (executable, args) async => (
+              exitCode: 0,
+              stdout:
+                  ': HDMI-A-1: 1920x1080, scale: 1, currently displaying: '
+                  'image: /tmp/daemon one.png\n'
+                  ': HDMI-A-2: 2560x1440, scale: 1, currently displaying: '
+                  'image: /tmp/daemon two.png\n',
+            ),
+          ),
+          outputs: () => const [
+            LayerOutput(name: 'HDMI-A-1', width: 1920, height: 1080),
+            LayerOutput(name: 'HDMI-A-2', width: 2560, height: 1440),
+          ],
+          sampleCandidates: (path) async {
+            sampled.add(path);
+            if (path == '/tmp/cache one.png') {
+              return const <Color>[Color(0xffe03040)];
+            }
+            if (path == '/tmp/daemon two.png') {
+              return const <Color>[Color(0xff2050e0)];
+            }
+            return const <Color>[Color(0xff00aa88)];
+          },
+          watch: false,
+        );
+        addTearDown(controller.close);
+
+        controller.add(const WallpaperAccentEnabled(enabled: true));
+        await _waitFor(() => controller.state.hasCandidates);
+
+        expect(sampled, <String>['/tmp/cache one.png', '/tmp/daemon two.png']);
+        expect(controller.state.candidatesFor('HDMI-A-1'), const <Color>[
+          Color(0xffe03040),
+        ]);
+        expect(controller.state.candidatesFor('HDMI-A-2'), const <Color>[
+          Color(0xff2050e0),
+        ]);
+        expect(controller.state.color, const Color(0xffe03040));
+      },
+    );
+
+    test('daemon image samples through the bounded thumbnail path', () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'trickster-query',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final huge = File('${directory.path}/night city gif');
+      final handle = await huge.open(mode: FileMode.write);
+      await handle.setPosition(const WallpaperSourceLimits().maxBytes + 1);
+      await handle.writeByte(0);
+      await handle.close();
+      final thumbnailer = _FakeThumbnailer(base64Decode(_redGif));
+      var grimRuns = 0;
+      final controller = WallpaperAccentBloc(
+        cache: WallpaperCache(root: Directory('${directory.path}/missing')),
+        daemon: WallpaperDaemon(
+          run: (executable, args) async => (
+            exitCode: 0,
+            stdout:
+                ': HDMI-A-2: 1920x1080, scale: 2, currently displaying: '
+                'image: ${huge.path}\n',
+          ),
+        ),
+        outputs: () => const [
+          LayerOutput(name: 'HDMI-A-2', width: 1920, height: 1080),
+        ],
+        strip: () => (side: SystemBarSide.top, thickness: 32),
+        thumbnailer: thumbnailer,
+        grim: GrimSampler(
+          available: true,
+          run: (_) async {
+            grimRuns += 1;
+            return base64Decode(_redPng);
+          },
+        ),
+        watch: false,
+      );
+      addTearDown(controller.close);
+
+      controller.add(const WallpaperAccentEnabled(enabled: true));
+      await _waitFor(
+        () => controller.state.candidatesFor('HDMI-A-2').isNotEmpty,
+      );
+
+      expect(thumbnailer.calls, 1);
+      expect(grimRuns, 0);
+      final candidates = controller.state.candidatesFor('HDMI-A-2');
+      expect(candidates, isNotEmpty);
+      final hue = HSVColor.fromColor(candidates.first).hue;
+      expect(hue, anyOf(closeTo(354, 8), closeTo(0, 8)));
+      expect(controller.state.color, candidates.first);
+    });
+
+    test(
+      'grim samples only outputs missing from both cache and daemon',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'trickster-query',
+        );
+        addTearDown(() => directory.delete(recursive: true));
+        final captures = <List<String>>[];
+        final controller = WallpaperAccentBloc(
+          cache: WallpaperCache(root: Directory('${directory.path}/missing')),
+          daemon: WallpaperDaemon(
+            run: (executable, args) async => (
+              exitCode: 0,
+              stdout:
+                  ': HDMI-A-1: 1920x1080, scale: 1, currently displaying: '
+                  'image: /tmp/daemon one.png\n',
+            ),
+          ),
+          outputs: () => const [
+            LayerOutput(name: 'HDMI-A-1', width: 1920, height: 1080),
+            LayerOutput(name: 'HDMI-A-2', width: 2560, height: 1440),
+          ],
+          strip: () => (side: SystemBarSide.top, thickness: 32),
+          sampleCandidates: (_) async => const <Color>[Color(0xffe03040)],
+          grim: GrimSampler(
+            available: true,
+            run: (args) async {
+              captures.add(args);
+              return base64Decode(_redPng);
+            },
+            extract: (_) async => const <Color>[Color(0xff00aa88)],
+          ),
+          watch: false,
+        );
+        addTearDown(controller.close);
+
+        controller.add(const WallpaperAccentEnabled(enabled: true));
+        await _waitFor(
+          () => controller.state.candidatesFor('HDMI-A-2').isNotEmpty,
+        );
+
+        expect(captures.single, <String>[
+          '-g',
+          '0,32 2560x32',
+          '-t',
+          'png',
+          '-',
+        ]);
+        expect(controller.state.candidatesFor('HDMI-A-1'), const <Color>[
+          Color(0xffe03040),
+        ]);
+        expect(controller.state.candidatesFor('HDMI-A-2'), const <Color>[
+          Color(0xff00aa88),
+        ]);
+      },
+    );
+
+    test(
+      'a grayscale grim capture stays empty without daemon entries',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'trickster-query',
+        );
+        addTearDown(() => directory.delete(recursive: true));
+        final controller = WallpaperAccentBloc(
+          cache: WallpaperCache(root: Directory('${directory.path}/missing')),
+          daemon: _noDaemon(),
+          outputs: () => const [
+            LayerOutput(name: 'HDMI-A-1', width: 1920, height: 1080),
+          ],
+          strip: () => (side: SystemBarSide.top, thickness: 32),
+          grim: GrimSampler(
+            available: true,
+            run: (_) async => base64Decode(_grayPng),
+          ),
+          watch: false,
+        );
+        addTearDown(controller.close);
+
+        controller.add(const WallpaperAccentEnabled(enabled: true));
+        await _waitFor(
+          () => controller.state.candidates.containsKey('HDMI-A-1'),
+        );
+
+        expect(controller.state.candidatesFor('HDMI-A-1'), isEmpty);
+        expect(controller.state.hasCandidates, isFalse);
+        expect(controller.state.accentFor('HDMI-A-1'), isNull);
+        expect(controller.state.color, isNull);
+      },
+    );
+
+    test('a refresh event re-queries the daemon without a timer', () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'trickster-query',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      var queries = 0;
+      final controller = WallpaperAccentBloc(
+        cache: WallpaperCache(root: Directory('${directory.path}/missing')),
+        daemon: WallpaperDaemon(
+          run: (executable, args) async {
+            queries += 1;
+            final path = queries == 1 ? '/tmp/one.png' : '/tmp/two.png';
+            return (
+              exitCode: 0,
+              stdout:
+                  ': HDMI-A-2: 1920x1080, scale: 2, currently displaying: '
+                  'image: $path\n',
+            );
+          },
+        ),
+        outputs: () => const [
+          LayerOutput(name: 'HDMI-A-2', width: 1920, height: 1080),
+        ],
+        sampleCandidates: (path) async => path == '/tmp/one.png'
+            ? const <Color>[Color(0xffe03040)]
+            : const <Color>[Color(0xff2050e0)],
+        watch: false,
+      );
+      addTearDown(controller.close);
+
+      controller.add(const WallpaperAccentEnabled(enabled: true));
+      await _waitFor(() => controller.state.color == const Color(0xffe03040));
+      controller.add(const WallpaperAccentRefreshRequested());
+      await _waitFor(() => controller.state.color == const Color(0xff2050e0));
+      expect(queries, 2);
+    });
   });
 }

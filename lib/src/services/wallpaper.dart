@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -67,6 +69,116 @@ class WallpaperCache {
       }
     }
     return entries;
+  }
+}
+
+/// Asks the running swww/awww daemon which image each output displays, for
+/// setups where the daemon keeps no cache directory. Tries `awww query` and
+/// falls back to `swww query`; a missing binary, non-zero exit, or timeout
+/// yields no entries.
+class WallpaperDaemon {
+  WallpaperDaemon({
+    Future<({int exitCode, String stdout})> Function(
+      String executable,
+      List<String> args,
+    )?
+    run,
+    Duration timeout = const Duration(seconds: 3),
+  }) : _timeout = timeout,
+       _run =
+           run ?? ((executable, args) => _runQuery(executable, args, timeout));
+
+  final Duration _timeout;
+  final Future<({int exitCode, String stdout})> Function(
+    String executable,
+    List<String> args,
+  )
+  _run;
+
+  Future<List<WallpaperEntry>> entries() async {
+    for (final executable in const ['awww', 'swww']) {
+      ({int exitCode, String stdout})? result;
+      try {
+        result = await _run(executable, const <String>[
+          'query',
+        ]).timeout(_timeout);
+      } on Object {
+        continue;
+      }
+      if (result.exitCode == 0) {
+        return parseWallpaperQuery(result.stdout);
+      }
+    }
+    return const <WallpaperEntry>[];
+  }
+}
+
+/// Parses `awww query` / `swww query` output into one entry per output.
+/// Each line is `: OUTPUT: WxH, scale: S, currently displaying: image: PATH`;
+/// the path runs to the end of the line, preserving spaces. Color-only lines
+/// and malformed lines are ignored.
+@visibleForTesting
+List<WallpaperEntry> parseWallpaperQuery(String output) {
+  final entries = <WallpaperEntry>[];
+  final seen = <String>{};
+  for (final rawLine in const LineSplitter().convert(output)) {
+    final line = rawLine.trim();
+    if (!line.startsWith(':')) {
+      continue;
+    }
+    final body = line.substring(1).trimLeft();
+    final separator = body.indexOf(':');
+    if (separator <= 0) {
+      continue;
+    }
+    final name = body.substring(0, separator).trim();
+    if (name.isEmpty) {
+      continue;
+    }
+    final rest = body.substring(separator + 1);
+    const marker = 'currently displaying:';
+    final markerIndex = rest.indexOf(marker);
+    if (markerIndex < 0) {
+      continue;
+    }
+    final display = rest.substring(markerIndex + marker.length).trimLeft();
+    const imagePrefix = 'image:';
+    if (!display.startsWith(imagePrefix)) {
+      continue;
+    }
+    final path = display.substring(imagePrefix.length).trimLeft();
+    if (path.isEmpty) {
+      continue;
+    }
+    if (seen.add(name)) {
+      entries.add(WallpaperEntry(output: name, path: path));
+    }
+  }
+  return entries;
+}
+
+Future<({int exitCode, String stdout})> _runQuery(
+  String executable,
+  List<String> args,
+  Duration timeout,
+) async {
+  final process = await Process.start(executable, args);
+  final bytes = <int>[];
+  final stdoutDone = process.stdout.forEach(bytes.addAll);
+  final stderrDone = process.stderr.drain<void>();
+  try {
+    final exitCode = await process.exitCode.timeout(timeout);
+    await stdoutDone.timeout(timeout);
+    await stderrDone.timeout(timeout);
+    return (
+      exitCode: exitCode,
+      stdout: utf8.decode(bytes, allowMalformed: true),
+    );
+  } on TimeoutException {
+    process.kill(ProcessSignal.sigkill);
+    unawaited(stdoutDone.catchError((Object _) {}));
+    unawaited(stderrDone.catchError((Object _) {}));
+    rethrow;
   }
 }
 

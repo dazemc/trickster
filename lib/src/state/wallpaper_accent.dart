@@ -255,6 +255,7 @@ class WallpaperAccentBloc
     Future<List<Color>> Function(String path)? sampleCandidates,
     WallpaperThumbnailer? thumbnailer,
     GrimSampler? grim,
+    WallpaperDaemon? daemon,
     this._outputs,
     this._strip,
     this._remote,
@@ -272,6 +273,7 @@ class WallpaperAccentBloc
        _samplePathOverride = sampleCandidates,
        _thumbnailer = thumbnailer ?? ProcessWallpaperThumbnailer(),
        _grim = grim ?? GrimSampler(),
+       _daemon = daemon ?? WallpaperDaemon(),
        _watchEnabled = watch,
        super(initial) {
     on<WallpaperAccentEnabled>(_onEnabled);
@@ -310,6 +312,7 @@ class WallpaperAccentBloc
   final Future<List<Color>> Function(String path)? _samplePathOverride;
   final WallpaperThumbnailer _thumbnailer;
   final GrimSampler _grim;
+  final WallpaperDaemon _daemon;
   final List<LayerOutput> Function()? _outputs;
   final ({SystemBarSide side, double thickness}) Function()? _strip;
   final WallpaperAccentRemoteLoader? _remote;
@@ -473,6 +476,7 @@ class WallpaperAccentBloc
       final entries = _cache.wallpaperEntries();
       final candidates = <String, List<Color>>{};
       final accentImage = _accentImage;
+      var primaryEntries = entries;
       if (accentImage != null) {
         final sampled = await _samplePath(accentImage);
         if (!_localCurrent(generation)) {
@@ -491,19 +495,50 @@ class WallpaperAccentBloc
           }
         }
       } else {
-        for (final entry in entries) {
+        final outputs = _outputs?.call() ?? const <LayerOutput>[];
+        final sourceEntries = <WallpaperEntry>[...entries];
+        final covered = <String>{for (final entry in entries) entry.output};
+        final missingOutputs = <String>{
+          for (final output in outputs)
+            if (!covered.contains(output.name)) output.name,
+        };
+        if (entries.isEmpty || missingOutputs.isNotEmpty) {
+          final queried = await _daemon.entries();
           if (!_localCurrent(generation)) {
             return;
           }
-          final sampled = await _samplePath(entry.path);
+          for (final entry in queried) {
+            if (covered.contains(entry.output)) {
+              continue;
+            }
+            if (outputs.isNotEmpty && !missingOutputs.contains(entry.output)) {
+              continue;
+            }
+            covered.add(entry.output);
+            sourceEntries.add(entry);
+          }
+        }
+        primaryEntries = sourceEntries;
+        final sampledByPath = <String, List<Color>?>{};
+        for (final entry in sourceEntries) {
           if (!_localCurrent(generation)) {
             return;
+          }
+          final List<Color>? sampled;
+          if (sampledByPath.containsKey(entry.path)) {
+            sampled = sampledByPath[entry.path];
+          } else {
+            sampled = await _samplePath(entry.path);
+            if (!_localCurrent(generation)) {
+              return;
+            }
+            sampledByPath[entry.path] = sampled;
           }
           if (sampled != null) {
             candidates[entry.output] = sampled;
           }
         }
-        for (final output in _outputs?.call() ?? const <LayerOutput>[]) {
+        for (final output in outputs) {
           if (!_localCurrent(generation)) {
             return;
           }
@@ -547,7 +582,7 @@ class WallpaperAccentBloc
         for (final entry in candidates.entries)
           entry.key: entry.value.isEmpty ? null : entry.value.first,
       };
-      var color = entries
+      var color = primaryEntries
           .map((entry) => accents[entry.output])
           .firstWhere((sampled) => sampled != null, orElse: () => null);
       if (color == null) {
