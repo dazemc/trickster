@@ -228,12 +228,14 @@ The document carries:
   deterministic RGB k-means palette scored by vibrancy and contrast, strongest
   first.
 - `appearance.popup_opacity`: number 0–1, default `1` — opacity of the calendar
-  and weather forecast popup fills, applied by `overlayPanelDecoration`. The
-  glass gradient (`0.30`/`0.26`) or opaque accent fill alpha scales with it;
-  border, radius, and shadow stay unchanged, and the volume slider/OSD ignore
-  it. Decode is strict (`settings.appearance.popup_opacity must be a number`),
-  out-of-range values clamp to 0–1, and the Appearance page offers a percentage
-  slider with reset to 100%.
+  and weather forecast panel fills, applied by `overlayPanelDecoration`. The
+  fill is the accent `cardFill()` with alpha equal to the value (`0` fully
+  transparent, `1` fully opaque), replacing the hosted-blur glass gradient;
+  border, radius, and shadow stay unchanged, and the volume slider/OSD keep
+  their glass look. Decode is strict
+  (`settings.appearance.popup_opacity must be a number`), out-of-range values
+  clamp to 0–1, and the Appearance page offers a percentage slider with reset
+  to 100%.
 - `media.volume_osd`: bool, default `true` — show the click-through volume
   overlay on default-sink level or mute changes. It is wired only while the
   media module is configured and reuses that module's `SinkVolumeBloc`; no
